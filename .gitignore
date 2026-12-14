@@ -6,3 +6,5 @@ node_modules/
 /build/
 # large raw inputs (reference survey XML etc.) stay out of git
 data/raw/
+# reference survey data: built locally (eusurvey rsd ...), not published until cleared
+web/data/rsd.bin
