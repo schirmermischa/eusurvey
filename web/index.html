@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eusurvey demo</title>
+<style>
+  body { margin: 0; padding: 16px; background: #10151b; color: #d5dbe3; font: 14px/1.4 system-ui, sans-serif; }
+  #log { font: 12px ui-monospace, monospace; color: #9fb0c3; margin-top: 8px; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<h1 style="font-size:18px;margin:0 0 10px">eusurvey: Euclid tiles on the sky</h1>
+<div id="sky" data-eusurvey data-skymap="data/skymap.json" style="height:720px;max-width:900px"></div>
+<div id="log"></div>
+<script src="eusurvey.js"></script>
+<script>
+  var box = document.getElementById('sky'), log = document.getElementById('log');
+  box.addEventListener('eusurvey:tileclick', function (e) { log.textContent = e.detail.tile ? 'tile ' + e.detail.tile + ' (' + e.detail.survey + ')' : ''; });
+  box.addEventListener('eusurvey:selection', function (e) { log.textContent = 'lasso: ' + e.detail.tiles.length + ' tiles'; });
+</script>
+</body>
+</html>
