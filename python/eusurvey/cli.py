@@ -27,6 +27,17 @@ def cmd_rsd(a):
         os.path.basename(a.xml), hd['nfields'], hd['npointings'], hd['start'], hd['end'], a.output, size / 1e6, gz / 1e6, time.time() - t))
 
 
+def cmd_depth(a):
+    from .depth import compute
+    t = time.time()
+    hd, tf, ff = compute(a.rsd, a.skymap, a.output, samples=a.samples, workers=a.workers)
+    import numpy as np
+    for name, fr in (('tiles', tf), ('fields', ff)):
+        n = [int((fr[:, k] > 0).sum()) for k in range(fr.shape[1])]
+        print('%s with some area at >= N exposures (N=1..16): %s' % (name, ' '.join(map(str, n))))
+    print('-> %s (%.1f MB) in %.0f s' % (a.output, os.path.getsize(a.output) / 1e6, time.time() - t))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='eusurvey', description=__doc__)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -35,6 +46,13 @@ def main(argv=None):
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'rsd.bin'))
     p.add_argument('--fov', default='0.709,0.787', help='footprint DX,DY in degrees (DX along the position angle); default %(default)s')
     p.set_defaults(fn=cmd_rsd)
+    p = sub.add_parser('depth', help='exposure depth (>= N exposures, N = 1..16) for every DR1 tile and survey field')
+    p.add_argument('--rsd', default=os.path.join('web', 'data', 'rsd.bin'))
+    p.add_argument('--skymap', default=os.path.join('web', 'data', 'skymap.json'))
+    p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'depth.bin'))
+    p.add_argument('--samples', type=int, default=20, help='S x S samples per tile / field (default %(default)s)')
+    p.add_argument('-j', '--workers', type=int, default=None, help='processes (default: min(24, CPUs))')
+    p.set_defaults(fn=cmd_depth)
     a = ap.parse_args(argv)
     return a.fn(a)
 

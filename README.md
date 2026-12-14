@@ -37,6 +37,21 @@ The same events are dispatched on the element as DOM events `eusurvey:tileclick`
 
 A PyQt desktop version follows once the web tool is complete; it will read the same data files.
 
+## Reference survey
+
+The reference survey XML (`RSD_*.xml`, replaced regularly) goes into `data/` (git-ignored). Two commands turn it into
+the files the widget reads; run them from the repository after each new RSD:
+
+    pip install -e .                 # once (numpy; scipy for the depth step)
+    eusurvey rsd                     # newest data/RSD_*.xml -> web/data/rsd.bin (fields and pointings, ~6 MB, 2.4 MB gzipped)
+    eusurvey depth -j 24             # -> web/data/depth.bin: per DR1 tile and field, the area with >= N exposures (N = 1..16)
+
+Footprints are 0.709 x 0.787 deg rectangles centred on the commanded attitude, the 0.709 deg side along the position
+angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" row shows the fields
+(observed and planned at the chosen date), the exposure depth up to the date, a date slider with playback, and "Now":
+the pointing Euclid is executing at this moment. "Tiles with" > "Exposures" lists DR1 tiles with at least N exposures
+over a chosen fraction of their area. `rsd.bin` and `depth.bin` are not in git.
+
 ## License
 
 MIT

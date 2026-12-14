@@ -30,3 +30,26 @@ def test_roundtrip(tmp_path):
     assert hd['npointings'] == 2 and hd['codes']['survey'] == ['WIDE_SURVEY']
     assert list(d['pointings']['t']) == [3803405, 3804471]                        # seconds since 2024-01-01 UTC
     assert abs(float(d['pointings']['lat'][0]) + 56.85) < 1e-5 and list(d['pointings']['dur']) == [996, 1006]
+
+
+def test_depth(tmp_path):
+    """two dithers offset by ~0.03 deg: the tile at their centre is covered twice almost everywhere"""
+    import json
+    import numpy as np
+    from eusurvey.depth import compute, MAGIC
+    from eusurvey.rsd import load_rsd
+    x = tmp_path / 'rsd.xml'; x.write_text(XML)
+    h, f, p = read_rsd(str(x)); write_rsd(str(tmp_path / 'rsd.bin'), h, f, p)
+    # a 0.2 deg tile at the first pointing, in equatorial coordinates
+    from eusurvey.depth import _vec, EPS
+    v = _vec(np.array([51.745]), np.array([-56.84]))[0]
+    c, s = np.cos(EPS), np.sin(EPS)
+    eq = np.array([v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c])
+    ra, dec = np.degrees(np.arctan2(eq[1], eq[0])) % 360, np.degrees(np.arcsin(eq[2]))
+    k = 100 / np.cos(np.radians(dec))
+    sky = {'tileSize': 0.2, 'tiles': {'EWS': [[1, ra, dec, [-k, -100, k, -100, k, 100, -k, 100]]]}}
+    (tmp_path / 'sky.json').write_text(json.dumps(sky))
+    hd, tf, ff = compute(str(tmp_path / 'rsd.bin'), str(tmp_path / 'sky.json'), str(tmp_path / 'depth.bin'), samples=10, workers=1, log=lambda *a: None)
+    assert tf.shape == (1, 16) and tf[0, 0] == 250 and tf[0, 1] == 250 and tf[0, 2] == 0     # 100 % at >= 1 and >= 2, nothing at >= 3
+    h2, d = load_rsd(str(tmp_path / 'depth.bin'), MAGIC)
+    assert list(d['tiles']['id']) == [1] and d['tiles']['nmax'][0] == 2

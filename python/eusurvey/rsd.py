@@ -106,6 +106,11 @@ def read_rsd(path, footprint=FOOTPRINT):
             e.clear()
     if not F['id']:
         raise ValueError('%s: no <ObservationRequest> found; is this an RSD file?' % path)
+    # observations without <MeanAttitude> (e.g. single-pointing calibrations): use their first pointing
+    for i in range(len(F['id'])):
+        if not np.isfinite(F['lon'][i]) and F['npoint'][i]:
+            j = F['first'][i]
+            F['lon'][i], F['lat'][i], F['pa'][i] = Pt['lon'][j], Pt['lat'][j], Pt['pa'][j]
     fields = {
         'id': np.array(F['id'], '<u4'), 'patch': np.array(F['patch'], '<i4'), 'target': np.array(F['target'], '<i4'),
         'survey': np.array(F['survey'], 'u1'), 'otype': np.array(F['otype'], 'u1'), 'npoint': np.array(F['npoint'], '<u2'),
@@ -140,35 +145,40 @@ def _shrink(fields, pointings):
     return f, p
 
 
-def write_rsd(path, header, fields, pointings):
-    f, p = _shrink(fields, pointings)
+def write_columns(path, header, tables, magic=MAGIC):
+    """header dict + {table: {column: array}} -> magic | uint32 header length | header JSON | 8-byte aligned columns"""
     cols, blobs, off = [], [], 0
-    for table, d in (('fields', f), ('pointings', p)):
+    for table, d in tables.items():
         for name, a in d.items():
             a = np.ascontiguousarray(a)
             pad = (-off) % 8
             blobs.append(b'\0' * pad); off += pad
             cols.append({'table': table, 'name': name, 'dtype': a.dtype.str, 'length': int(a.size), 'offset': off})
             b = a.tobytes(); blobs.append(b); off += len(b)
-    hd = dict(header, nfields=int(f['id'].size), npointings=int(p['t'].size), columns=cols)
+    hd = dict(header, columns=cols)
     js = json.dumps(hd, separators=(',', ':')).encode()
-    js += b' ' * ((-(len(MAGIC) + 4 + len(js))) % 8)
+    js += b' ' * ((-(len(magic) + 4 + len(js))) % 8)
     with open(path, 'wb') as fh:
-        fh.write(MAGIC); fh.write(np.uint32(len(js)).astype('<u4').tobytes()); fh.write(js)
+        fh.write(magic); fh.write(np.uint32(len(js)).astype('<u4').tobytes()); fh.write(js)
         for b in blobs:
             fh.write(b)
     return hd
 
 
-def load_rsd(path):
-    """Read a file written by write_rsd -> (header, {'fields': {...}, 'pointings': {...}})"""
+def write_rsd(path, header, fields, pointings):
+    f, p = _shrink(fields, pointings)
+    return write_columns(path, dict(header, nfields=int(f['id'].size), npointings=int(p['t'].size)), {'fields': f, 'pointings': p})
+
+
+def load_rsd(path, magic=MAGIC):
+    """Read a file written by write_columns -> (header, {table: {column: array}})"""
     raw = open(path, 'rb').read()
-    if raw[:8] != MAGIC:
+    if raw[:8] != magic:
         raise ValueError('%s is not an eusurvey RSD file' % path)
     n = int(np.frombuffer(raw[8:12], '<u4')[0])
     hd = json.loads(raw[12:12 + n])
     base = 12 + n
-    out = {'fields': {}, 'pointings': {}}
+    out = {}
     for c in hd['columns']:
-        out[c['table']][c['name']] = np.frombuffer(raw, c['dtype'], c['length'], base + c['offset'])
+        out.setdefault(c['table'], {})[c['name']] = np.frombuffer(raw, c['dtype'], c['length'], base + c['offset'])
     return hd, out

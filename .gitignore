@@ -10,3 +10,4 @@ data/raw/
 web/data/rsd.bin
 data/*.xml
 data/*.xml.gz
+web/data/depth.bin
