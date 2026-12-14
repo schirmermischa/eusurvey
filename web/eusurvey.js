@@ -296,6 +296,7 @@
       e.preventDefault(); (g.win || root).cancelAnimationFrame(g._raf); setR(g.st.R * Math.exp(-e.deltaY * 0.0015));
     }, { passive: false });
     g.cv.addEventListener('dblclick', function () { if (Date.now() - (g._dtap || 0) > 600) self._globeGoTo(g, true); });   // not twice for a touch double-tap
+    this._globeLayout(g);
     return (this._gd = g);
   };
   // Sky shading, sampled per screen pixel (3 px blocks) and composed bottom to top:
@@ -312,7 +313,7 @@
   CLOUDS.forEach(function (m) { var a = m.ra * D2R, d = m.dec * D2R; m.sa = Math.sin(a); m.ca = Math.cos(a); m.sd = Math.sin(d); m.cd = Math.cos(d); m.v = [m.cd * m.ca, m.cd * m.sa, m.sd]; });
   P._globeMW = function (g, ctx, w, h, cx, cy, R) {
     var m = g.mwImg, E = g.ebvImg, useEcl = g.layers.ecl, useMc = g.layers.mc, useEbv = g.layers.ebv && E; if (!m && !useEcl && !useMc && !useEbv) return;
-    var st = 3, sw = Math.ceil(w / st), sh = Math.ceil(h / st), s = g.st, sp = Math.sin(s.phi), cp = Math.cos(s.phi);
+    var st = g.fast ? 6 : 3, sw = Math.ceil(w / st), sh = Math.ceil(h / st), s = g.st, sp = Math.sin(s.phi), cp = Math.cos(s.phi);
     var cv = g.mwCv || (g.mwCv = document.createElement('canvas'));
     if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; g.mwId = cv.getContext('2d').createImageData(sw, sh); }
     var id = g.mwId, d = id.data, W = m ? m.w : 0, H = m ? m.h : 0, bmax = m ? m.bmax * D2R : 0;
@@ -618,7 +619,7 @@
         var q = g.proj(r.t[1], r.t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (edge < 3) { ctx.moveTo(q[0] + 3.5, q[1]); ctx.arc(q[0], q[1], 3.5, 0, 6.2832); return; }
         var f = self._tileCorners(g, r.t);
-        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.closePath();
+        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
       ctx.fillStyle = 'rgba(182,255,74,.32)'; ctx.strokeStyle = '#b6ff4a'; ctx.lineWidth = 1.5; ctx.fill(); ctx.stroke();
     }
@@ -709,6 +710,21 @@
   };
   P._globeSize = function (g) { return Math.min(g.cv.clientWidth, g.cv.clientHeight) || 400; };
   P._legHere = function (g) { g.leg.firstChild.style.display = g.footprint || this._mosaicIds() || this._tileId() != null ? '' : 'none'; };   // legend entry 'this tile' only when something is highlighted
+  // layout: the globe takes all the room; the controls go to a column on the right (wide panel) or a scrolling strip below (narrow),
+  // and the header button hides them altogether. Cursor readout and the 'now' line stay under the globe.
+  P._globeLayout = function (g) {
+    var self = this, hd = g.root.firstChild, main = el('div', 'eus-main'), left = el('div', 'eus-left', main), ctl = el('div', 'eus-ctl', main), under = el('div', 'eus-under');
+    Array.prototype.slice.call(g.root.children).forEach(function (c) {
+      if (c === hd) return;
+      if (c === g.body) left.appendChild(c); else if (c === g.rd || c === g.rsdTxt) under.appendChild(c); else ctl.appendChild(c);
+    });
+    left.appendChild(under); g.root.appendChild(main); g.main = main; g.ctl = ctl;
+    var tb = el('button', 'eus-dx eus-dctl', hd.querySelector('.eus-dbtns') || hd, '\u2630'); tb.type = 'button'; tb.title = 'Show or hide the controls'; tb.setAttribute('aria-label', 'Show or hide the controls');
+    var bx = hd.querySelector('.eus-dbtns'); if (bx) bx.insertBefore(tb, bx.firstChild);
+    tb.addEventListener('click', function () { g.root.classList.toggle('eus-noctl'); self._globeDraw(); });
+    function fit() { var r = g.root.getBoundingClientRect(); g.root.classList.toggle('eus-wide', r.width >= 760 && r.width >= 1.25 * r.height); }
+    var RO = (g.win || root).ResizeObserver; if (RO) new RO(fit).observe(g.root); fit();
+  };
   P._globeOpen = function () {
     var self = this, o = this.opts, g = this._globeDlg(); if (g.win && !g.win.closed) g.win.focus(); else g.show();
     var c = o.center ? [+o.center[0], +o.center[1]] : null;
@@ -717,7 +733,7 @@
     this._legHere(g);
     g.here = { ra: c ? c[0] : 0, dec: c ? c[1] : 0 };
     g.start = { ra: g.here.ra, dec: g.here.dec, fov: o.fov ? +o.fov : (c || this._mosaicIds() || this._tileId() != null ? 15 : 180) };
-    g.st.lam = g.here.ra * D2R; g.st.phi = g.here.dec * D2R; g.st.R = this._globeSize(g) * 0.42;     // whole sphere first ...
+    g.st.lam = g.here.ra * D2R; g.st.phi = g.here.dec * D2R; g.st.R = this._globeSize(g) * 0.48;     // whole sphere first ...
     if (g.sky) { this._globeDraw(); this._globeGoTo(g, true); return; }
     g.info.textContent = 'Loading sky map \u2026'; this._globeDraw();
     var url = this.opts.skymap || SKYMAP_URL;
@@ -1039,6 +1055,9 @@
   };
   P._globeDraw = function () {
     var g = this._gd; if (!g || !g.visible()) return;
+    // while the view changes quickly (drag, zoom, slew, playback) the raster layers are drawn coarser; one full-quality frame follows when it stops
+    var self0 = this, tnow = performance.now(); g.fast = tnow - (g.lastDraw || 0) < 90; g.lastDraw = tnow;
+    clearTimeout(g.refT); if (g.fast) g.refT = setTimeout(function () { g.lastDraw = 0; self0._globeDraw(); }, 140);
     var cv = g.cv, dpr = (g.win || root).devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     var ctx = g.ctx, s = g.st, cx = w / 2, cy = h / 2, R = s.R, sp = Math.sin(s.phi), cp = Math.cos(s.phi), sky = g.sky;
@@ -1057,8 +1076,13 @@
     if (!step) step = 1e9;
     function path(pts) { var on = false; pts.forEach(function (q) { if (q[2]) { if (on) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; } else on = false; }); }
     var d, r2, pts;
-    if (g.layers.grid) for (d = -90 + step; d < 90; d += step) { pts = []; for (r2 = 0; r2 <= 360; r2 += Math.max(0.25, step / 4)) pts.push(proj(r2, d)); path(pts); }
-    if (g.layers.grid) for (r2 = 0; r2 < 360; r2 += step) { pts = []; for (d = -90; d <= 90; d += Math.max(0.25, step / 4)) pts.push(proj(r2, d)); path(pts); }
+    if (g.layers.grid) {                                                         // only the part of the graticule that can be on screen
+      var vr = Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R)) * R2D + step, dc = s.phi * R2D, dlo = Math.max(-90, dc - vr), dhi = Math.min(90, dc + vr);
+      var full = dlo <= -89.9 || dhi >= 89.9 || vr >= 89, rw = full ? 180 : Math.min(180, vr / Math.max(0.01, Math.cos(Math.max(Math.abs(dlo), Math.abs(dhi)) * D2R)));
+      var lc = s.lam * R2D, rlo = full ? 0 : lc - rw, rhi = full ? 360 : lc + rw, ds = Math.max(0.02, Math.min(step / 4, vr / 60));
+      for (d = Math.ceil(dlo / step) * step; d <= dhi; d += step) { if (d <= -90 || d >= 90) continue; pts = []; for (r2 = rlo; r2 <= rhi + 1e-9; r2 += ds / Math.max(0.05, Math.cos(d * D2R))) pts.push(proj(r2, d)); pts.push(proj(rhi, d)); path(pts); }
+      for (r2 = Math.ceil(rlo / step) * step; r2 < (full ? 360 : rhi + 1e-9); r2 += step) { pts = []; for (d = dlo; d <= dhi + 1e-9; d += ds) pts.push(proj(r2, d)); pts.push(proj(r2, dhi)); path(pts); }
+    }
     ctx.stroke();
     if (!sky) return;
     // Milky Way: galactic brightness raster (see scripts/make_tiling.py), sampled per screen pixel
@@ -1085,7 +1109,7 @@
       [['gal', '#d08fd0', function (x, y) { ctx.moveTo(x + 4.5, y); ctx.ellipse(x, y, 4.5, 2.4, 0, 0, 6.2832); }],
        ['gc', '#3d8bff', function (x, y) { ctx.moveTo(x + 3.6, y); ctx.arc(x, y, 3.6, 0, 6.2832); ctx.moveTo(x - 3.6, y); ctx.lineTo(x + 3.6, y); ctx.moveTo(x, y - 3.6); ctx.lineTo(x, y + 3.6); }],
        ['pn', '#5fd0b0', function (x, y) { ctx.moveTo(x + 2.6, y); ctx.arc(x, y, 2.6, 0, 6.2832); ctx.moveTo(x - 6, y); ctx.lineTo(x - 3.4, y); ctx.moveTo(x + 3.4, y); ctx.lineTo(x + 6, y); ctx.moveTo(x, y - 6); ctx.lineTo(x, y - 3.4); ctx.moveTo(x, y + 3.4); ctx.lineTo(x, y + 6); }],
-       ['cl', '#ff4040', function (x, y) { ctx.moveTo(x, y - 5); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 5, y); ctx.closePath(); }],
+       ['cl', '#ff4040', function (x, y) { ctx.moveTo(x, y - 5); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 5, y); ctx.lineTo(x, y - 5); }],
        ['nb', '#ffb347', function (x, y) { ctx.rect(x - 3.5, y - 3.5, 7, 7); }],
        ['hcg', '#ff8fb8', function (x, y) { [[-3, -3], [3, -3], [-3, 3], [3, 3]].forEach(function (d) { ctx.moveTo(x + d[0] + 1.7, y + d[1]); ctx.arc(x + d[0], y + d[1], 1.7, 0, 6.2832); }); }],
        ['arp', '#7bd88f', function (x, y) { ctx.moveTo(x - 0.5, y); ctx.ellipse(x - 2.5, y, 3, 2, 0.5, 0, 6.2832); ctx.moveTo(x + 5.5, y); ctx.ellipse(x + 2.5, y, 3, 2, -0.5, 0, 6.2832); }],
@@ -1126,7 +1150,7 @@
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (!big && edge < 2) { ctx.rect(q[0] - 1, q[1] - 1, 2, 2); return; }
         var f = self._tileCorners(g, t);
-        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.closePath();
+        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
     });
     ctx.fill(); if (big) ctx.stroke();
@@ -1138,7 +1162,7 @@
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (!big && edge < 2) { ctx.rect(q[0] - 1, q[1] - 1, 2, 2); return; }
         var f = self._tileCorners(g, t);
-        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.closePath();
+        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
       ctx.fillStyle = REL[k][1] + (big ? ',.22)' : ',.6)'); ctx.strokeStyle = REL[k][1] + ',.85)'; ctx.fill(); if (big) ctx.stroke();
     });
@@ -1148,7 +1172,7 @@
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (!big && edge < 2) { ctx.rect(q[0] - 1, q[1] - 1, 2, 2); return; }
         var f = self._tileCorners(g, t);
-        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.closePath();
+        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
       ctx.fillStyle = 'rgba(40,220,255,.35)'; ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1; ctx.fill(); if (big) ctx.stroke(); else { ctx.fillStyle = '#28dcff'; ctx.fill(); }
     }
@@ -1159,7 +1183,7 @@
         var q = proj(r.t[1], r.t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (edge < 3) { ctx.moveTo(q[0] + 3.5, q[1]); ctx.arc(q[0], q[1], 3.5, 0, 6.2832); return; }
         var f = self._tileCorners(g, r.t);
-        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.closePath();
+        ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
       ctx.fillStyle = 'rgba(255,122,217,.30)'; ctx.strokeStyle = '#ff7ad9'; ctx.lineWidth = 1.5; ctx.fill(); ctx.stroke();
     }
@@ -1410,15 +1434,23 @@
     var s = g.st, v0 = Math.cos(s.phi) * Math.cos(s.lam), v1 = Math.cos(s.phi) * Math.sin(s.lam), v2 = Math.sin(s.phi);
     var vmin = Math.cos(Math.min(Math.PI / 2, Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R0)) + 1.2 * D2R)), t = g.rsdT;
     function quad(G, i, c) { var k = 8 * i, a = proj(G.cor[k], G.cor[k + 1]), b = proj(G.cor[k + 2], G.cor[k + 3]), d = proj(G.cor[k + 4], G.cor[k + 5]), e = proj(G.cor[k + 6], G.cor[k + 7]);
-      if (!(a[2] && b[2] && d[2] && e[2])) return false; c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.closePath(); return true; }
+      if (!(a[2] && b[2] && d[2] && e[2])) return false; c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.lineTo(a[0], a[1]); return true; }
     function seen(G, i) { return G.vec[3 * i] * v0 + G.vec[3 * i + 1] * v1 + G.vec[3 * i + 2] * v2 >= vmin; }
     if (g.rsdOn.depth) {
-      var sc = fov > 60 ? 0.5 : 1, W = Math.max(1, Math.round(w * sc)), H = Math.max(1, Math.round(h * sc));
+      var sc = (fov > 60 ? 0.5 : 1) * (g.fast ? 0.5 : 1), W = Math.max(1, Math.round(w * sc)), H = Math.max(1, Math.round(h * sc));
       var oc = g.rsdCv || (g.rsdCv = document.createElement('canvas')); if (oc.width !== W || oc.height !== H) { oc.width = W; oc.height = H; }
       var o = oc.getContext('2d'); o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, W, H); o.setTransform(sc, 0, 0, sc, 0, 0);
       o.globalCompositeOperation = 'lighter'; o.fillStyle = 'rgb(15,0,0)';
-      var np = R.p.t.length;
-      for (var i = 0; i < np && R.p.t[i] <= t; i++) {                                      // pointings are sorted by time
+      var np = R.p.t.length, last = this._rsdPointingAt(g, t); last = last ? last.i : -1;
+      if (fov > 12) {                                                                         // zoomed out: one quad per field, weighted by its pointings up to t
+        var nf = R.f.id.length, fill = ['', 'rgb(15,0,0)', 'rgb(30,0,0)', 'rgb(45,0,0)', 'rgb(60,0,0)'];
+        for (var j = 0; j < nf; j++) {
+          var f0 = R.f.first[j]; if (f0 > last) continue;
+          if (!R.son[R.fsv[j]] || !seen(R.fg, j)) continue;
+          var nd = Math.min(R.f.npoint[j], last - f0 + 1); if (nd <= 0) continue;
+          o.fillStyle = fill[nd] || 'rgb(' + Math.min(255, 15 * nd) + ',0,0)'; o.beginPath(); if (quad(R.fg, j, o)) o.fill();
+        }
+      } else for (var i = 0; i <= last; i++) {                                             // pointings are sorted by time
         if (!R.son[R.psv[i]] || !seen(R.pg, i)) continue;
         o.beginPath(); if (quad(R.pg, i, o)) o.fill();
       }
@@ -1495,7 +1527,9 @@
 
   var CSS = '.eus{position:relative;overflow:hidden;background:#05070a;color:#e8eef5;font:13px/1.35 system-ui,sans-serif;border-radius:4px}' +
     '.eus-dlg.eus-panel{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;border:0;border-radius:0;box-shadow:none;resize:none;min-width:0;min-height:0}' +
-    '.eus-gtwe{display:inline-flex;align-items:center;gap:4px}.eus-gtwe input.eus-gfi{width:44px}.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
+    '.eus-main{flex:1;display:flex;flex-direction:column;min-height:0}.eus-left{flex:1;display:flex;flex-direction:column;min-height:160px;min-width:0}.eus-left>.eus-db{flex:1;min-height:0}' +
+    '.eus-ctl{flex:0 1 auto;max-height:42%;overflow-y:auto;overflow-x:hidden;border-top:1px solid #ffffff20}.eus-wide .eus-main{flex-direction:row}.eus-wide .eus-ctl{width:330px;max-height:none;flex:0 0 330px;border-top:0;border-left:1px solid #ffffff20}' +
+    '.eus-wide .eus-ctl .eus-gsr{flex-wrap:wrap}.eus-ctl .eus-ghint{margin-left:0;white-space:normal}.eus-noctl .eus-ctl{display:none}.eus-dctl{font-size:17px!important}.eus-under{flex:0 0 auto}.eus-gtwe{display:inline-flex;align-items:center;gap:4px}.eus-gtwe input.eus-gfi{width:44px}.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
     '.eus-rsdn{padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.eus-panel .eus-dh{cursor:default}.eus-panel .eus-dt{font-weight:600}' +
     '.eus-globe .eus-db{padding:0;overflow:hidden;position:relative;background:#05070a}' +
