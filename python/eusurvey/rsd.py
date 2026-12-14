@@ -13,6 +13,7 @@ The header names every column with its dtype, length and byte offset, the code t
 grism), T0 and the survey parameters (tile size, FOV offset, ...). Coordinates are kept in the ecliptic frame of
 the RSD (BARYCENTER, J2000 mean ecliptic); the clients rotate them to equatorial.
 """
+import gzip
 import json
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -59,13 +60,17 @@ class _Codes:
         return self.index[name]
 
 
-def read_rsd(path):
+FOOTPRINT = (0.709, 0.787)      # deg: DX along the position angle, DY across (VIS field, plain rectangle)
+
+
+def read_rsd(path, footprint=FOOTPRINT):
     """Parse the RSD XML (streaming) -> (header dict, fields dict of arrays, pointings dict of arrays)."""
     survey, otype, grism = _Codes(), _Codes(), _Codes()
     F = {k: [] for k in ('id', 'patch', 'target', 'survey', 'otype', 'npoint', 'first', 'lon', 'lat', 'pa', 'priority', 'grism')}
     Pt = {k: [] for k in ('t', 'dur', 'slew', 'lon', 'lat', 'pa', 'field', 'dither', 'fieldid', 'grism')}
     head, patches = {}, []
-    for ev, e in ET.iterparse(path, events=('end',)):
+    src = gzip.open(path, 'rb') if str(path).endswith('.gz') else path
+    for ev, e in ET.iterparse(src, events=('end',)):
         tag = _local(e.tag)
         if tag == 'Header':
             head = {c.tag: (c.text or '').strip() for c in e if len(c) == 0}
@@ -120,6 +125,7 @@ def read_rsd(path):
         'parameters': head.get('parameters', {}),
         'codes': {'survey': survey.names, 'otype': otype.names, 'grism': grism.names},
         'patches': patches,
+        'footprint': {'dx': footprint[0], 'dy': footprint[1], 'centre': 'attitude', 'pa': 'deg east of ecliptic north, along dx'},
     }
     return header, fields, pointings
 

@@ -8,3 +8,5 @@ node_modules/
 data/raw/
 # reference survey data: built locally (eusurvey rsd ...), not published until cleared
 web/data/rsd.bin
+data/*.xml
+data/*.xml.gz

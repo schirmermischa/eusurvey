@@ -6,10 +6,20 @@ import sys
 import time
 
 
+def _newest_rsd(folder='data'):
+    import glob
+    files = sorted(glob.glob(os.path.join(folder, 'RSD_*.xml')) + glob.glob(os.path.join(folder, 'RSD_*.xml.gz')))
+    if not files:
+        raise SystemExit('no RSD_*.xml in %s/; give the file name' % folder)
+    return files[-1]                      # RSD_<version>_...: the highest version
+
+
 def cmd_rsd(a):
     from .rsd import read_rsd, write_rsd
     t = time.time()
-    header, fields, pointings = read_rsd(a.xml)
+    a.xml = a.xml or _newest_rsd()
+    dx, dy = (float(v) for v in a.fov.split(','))
+    header, fields, pointings = read_rsd(a.xml, (dx, dy))
     hd = write_rsd(a.output, header, fields, pointings)
     size = os.path.getsize(a.output)
     gz = len(gzip.compress(open(a.output, 'rb').read(), 6))
@@ -21,7 +31,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='eusurvey', description=__doc__)
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('rsd', help='convert a Reference Survey Definition XML into the compact rsd.bin')
-    p.add_argument('xml'); p.add_argument('-o', '--output', default='rsd.bin')
+    p.add_argument('xml', nargs='?', help='RSD XML (or .xml.gz); default: the newest data/RSD_*.xml')
+    p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'rsd.bin'))
+    p.add_argument('--fov', default='0.709,0.787', help='footprint DX,DY in degrees (DX along the position angle); default %(default)s')
     p.set_defaults(fn=cmd_rsd)
     a = ap.parse_args(argv)
     return a.fn(a)

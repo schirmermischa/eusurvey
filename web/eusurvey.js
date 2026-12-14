@@ -205,6 +205,7 @@
     g.selTxt = el('span', 'eus-gsel', g.leg);
     var coarse = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
     g.hint = el('span', 'eus-ghint', g.leg, coarse ? 'pinch: zoom · double-tap: reset' : 'dbl-click: reset · right-click object: copy coords · middle button: lasso tiles'); g._hint0 = g.hint.textContent;
+    this._rsdUI(g);
     var close0 = g.close;
     g.close = function () { (g.win || root).cancelAnimationFrame(g._raf); if (g.win) self._globeDock(g); close0(); };
     // pop-out: the sky map can live in a separate browser window (move it to another screen); the button docks it back
@@ -646,6 +647,7 @@
       for (var i = 0, j = f.length - 1; i < f.length; j = i++) if ((f[i][1] > y) !== (f[j][1] > y) && x < (f[j][0] - f[i][0]) * (y - f[i][1]) / (f[j][1] - f[i][1]) + f[i][0]) ins = !ins;
       return ins;
     }
+    if (g.rsdOn && !g.rsdOn.tiles) return null;
     Object.keys(sky.tiles).forEach(function (k) {
       if (g.off[k]) return;
       sky.tiles[k].forEach(function (t) {
@@ -662,8 +664,13 @@
     return hit ? { t: hit, k: hv, x: x, y: y, r: r } : null;
   };
   P._globeHover = function (g, e) {
-    var h = this._globeHit(g, e); if (!h) { g.tip.style.display = 'none'; return; }
-    g.tip.textContent = h.obj ? this._globeObjText(h.obj) : h.here ? (h.id != null ? 'Tile ' + h.id + ' (this tile)' : 'This tile') : 'Tile ' + h.t[0] + ' \u00b7 ' + h.k;
+    var h = this._globeHit(g, e);
+    if (!h && g.rsd && g.rsdOn.fields) {                                               // no tile or object: the reference-survey field under the pointer
+      var r = g.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, p = this._globeUnproj(g, x, y), ft = p && this._rsdHit(g, p[0], p[1]);
+      if (ft) h = { txt: ft, x: x, y: y, r: r };
+    }
+    if (!h) { g.tip.style.display = 'none'; return; }
+    g.tip.textContent = h.txt ? h.txt : h.obj ? this._globeObjText(h.obj) : h.here ? (h.id != null ? 'Tile ' + h.id + ' (this tile)' : 'This tile') : 'Tile ' + h.t[0] + ' \u00b7 ' + h.k;
     g.tip.style.display = 'block';
     g.tip.style.left = Math.min(h.x + 12, h.r.width - g.tip.offsetWidth - 4) + 'px'; g.tip.style.top = Math.min(h.y + 14, h.r.height - g.tip.offsetHeight - 4) + 'px';
   };
@@ -692,6 +699,7 @@
       var a = p[0] * D2R, d = p[1] * D2R, be = Math.asin(Math.max(-1, Math.min(1, Math.sin(d) * CE - Math.cos(d) * Math.sin(a) * SE))) * R2D;
       maps.push('Zodi=' + Math.round(100 / (1 + (be / ECL_B0) * (be / ECL_B0))) + '% of ecliptic (\u03b2=' + (be >= 0 ? '+' : '\u2212') + Math.abs(be).toFixed(1) + '\u00b0)');
     }
+    var nd = this._rsdDepthAt(g, p[0], p[1]); if (nd !== null) maps.unshift('Exposures: ' + nd);
     g.rd1.textContent = parts.join('   |   '); g.rd2.textContent = maps.join('   |   ');
   };
   P._globeSize = function (g) { return Math.min(g.cv.clientWidth, g.cv.clientHeight) || 400; };
@@ -1105,7 +1113,7 @@
     var edge = g.edge = (sky.tileSize || 0.5333) * D2R * R, big = edge > 5; g.skip = skip;
     ctx.fillStyle = big ? 'rgba(190,170,80,.22)' : 'rgba(190,170,80,.6)'; ctx.strokeStyle = 'rgba(205,185,95,.8)'; ctx.lineWidth = 1; ctx.beginPath();
     Object.keys(sky.tiles).forEach(function (k) {
-      if (g.off[k] || REL[k]) return;
+      if (g.off[k] || REL[k] || (g.rsdOn && !g.rsdOn.tiles)) return;
       sky.tiles[k].forEach(function (t) {
         if (t === skip || t[0] === id || mid[t[0]]) return;
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
@@ -1116,7 +1124,7 @@
     });
     ctx.fill(); if (big) ctx.stroke();
     Object.keys(REL).forEach(function (k) {                                          // later releases: their own colour, only what the layers below do not show
-      if (g.off[k] || !sky.tiles[k] || !sky.tiles[k].length) return;
+      if (g.off[k] || !sky.tiles[k] || !sky.tiles[k].length || (g.rsdOn && !g.rsdOn.tiles)) return;
       ctx.beginPath();
       sky.tiles[k].forEach(function (t) {
         if (t === skip || t[0] === id || mid[t[0]]) return;
@@ -1167,6 +1175,7 @@
       if (so[2]) { ctx.beginPath(); ctx.arc(so[0], so[1], 9, 0, 6.2832); ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1.5; ctx.stroke(); }
     } else g.selPos = null;
     this._globePopPlace(g);
+    this._rsdDraw(g, ctx, proj, w, h, R, fov);
     // this tile (exact footprint from the image WCS) in orange; dark and dashed while it is on the far side of the globe
     g.fp = null;
     if (mos) {                                                                                      // a mosaic: each of its tiles in orange (hovering still names the tile), dark and dashed on the far side
@@ -1191,6 +1200,232 @@
     var ra0 = (s.lam * R2D + 360) % 360, de0 = s.phi * R2D;
     this._globeReadout(g);
     g.info.textContent = fov.toFixed(fov < 10 ? 1 : 0) + '° wide · centre ' + ra0.toFixed(2) + ', ' + (de0 >= 0 ? '+' : '−') + Math.abs(de0).toFixed(2);
+  };
+
+  /* ------------------------------------------------- reference survey (RSD) */
+  // rsd.bin (written by `eusurvey rsd`): fields (observations) and pointings (dithers) of the reference survey, ecliptic
+  // attitude + position angle. Each footprint is a DX x DY rectangle centred on the attitude, DX along the position
+  // angle (east of ecliptic north); corners by gnomonic deprojection, then rotated to equatorial J2000.
+  var RSD_COLORS = { WIDE_SURVEY: '#5fa8ff', DEEP_SURVEY_N: '#ff7a5c', DEEP_SURVEY_S: '#ff5ca8', DEEP_SURVEY_FORNAX: '#c07aff', CALIBRATION: '#7bd88f', NONE: '#9aa4ae' };
+  var RSD_LABELS = { WIDE_SURVEY: 'Wide', DEEP_SURVEY_N: 'Deep N', DEEP_SURVEY_S: 'Deep S', DEEP_SURVEY_FORNAX: 'Deep Fornax', CALIBRATION: 'Calibration', NONE: 'Other' };
+  var EPS = 23.4392911 * D2R, CEPS = Math.cos(EPS), SEPS = Math.sin(EPS), DAY = 86400;
+  // depth colour scale for 1 .. 16 (and more) exposures
+  var DEPTH_RGB = [[40, 52, 120], [45, 90, 170], [40, 130, 200], [35, 165, 200], [40, 190, 170], [70, 205, 130], [120, 215, 90], [165, 220, 60], [205, 215, 50], [235, 200, 50], [250, 175, 50], [255, 145, 55], [255, 115, 70], [250, 90, 100], [240, 80, 150], [235, 110, 210]];
+  function rsdUrl(self) { return self.opts.rsd || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'rsd.bin'; }
+  function isoDay(t0, s) { return new Date(t0 + s * 1000).toISOString().slice(0, 10); }
+  function isoMin(t0, s) { return new Date(t0 + s * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
+  function parseRsd(buf) {
+    var u8 = new Uint8Array(buf), magic = String.fromCharCode.apply(null, u8.subarray(0, 8));
+    if (magic !== 'EUSRSD01') throw new Error('not an eusurvey RSD file');
+    var n = new DataView(buf).getUint32(8, true), hd = JSON.parse(new TextDecoder().decode(u8.subarray(12, 12 + n))), base = 12 + n;
+    var T = { '<f8': Float64Array, '<f4': Float32Array, '<u4': Uint32Array, '<i4': Int32Array, '<u2': Uint16Array, '|u1': Uint8Array, '<u1': Uint8Array };
+    var d = { fields: {}, pointings: {} };
+    hd.columns.forEach(function (c) { var C = T[c.dtype]; if (!C) throw new Error('dtype ' + c.dtype); d[c.table][c.name] = new C(buf, base + c.offset, c.length); });
+    return { hd: hd, f: d.fields, p: d.pointings };
+  }
+  // footprints: per item centre (ra, dec), unit vector, and 4 corners (ra, dec) in equatorial degrees
+  function rsdGeom(lon, lat, pa, DX, DY) {
+    var n = lon.length, cen = new Float32Array(2 * n), vec = new Float32Array(3 * n), cor = new Float32Array(8 * n);
+    var hx = DX / 2 * D2R, hy = DY / 2 * D2R, S = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+    function toEq(L, B, out, k) {
+      var cb = Math.cos(B), x = cb * Math.cos(L), y = cb * Math.sin(L), z = Math.sin(B);
+      var ye = y * CEPS - z * SEPS, ze = y * SEPS + z * CEPS, ra = Math.atan2(ye, x) * R2D; if (ra < 0) ra += 360;
+      out[k] = ra; out[k + 1] = Math.asin(Math.max(-1, Math.min(1, ze))) * R2D; return [x, ye, ze];
+    }
+    for (var i = 0; i < n; i++) {
+      var l0 = lon[i] * D2R, b0 = lat[i] * D2R, a = pa[i] * D2R, sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b0), cb = Math.cos(b0);
+      var v = toEq(l0, b0, cen, 2 * i); vec[3 * i] = v[0]; vec[3 * i + 1] = v[1]; vec[3 * i + 2] = v[2];
+      for (var k = 0; k < 4; k++) {
+        var e = S[k][0] * hx * sa + S[k][1] * hy * ca, nn = S[k][0] * hx * ca - S[k][1] * hy * sa;      // offsets east, north (radians)
+        var xi = Math.tan(e), eta = Math.tan(nn), den = cb - eta * sb;
+        toEq(l0 + Math.atan2(xi, den), Math.atan2(sb + eta * cb, Math.hypot(xi, den)), cor, 8 * i + 2 * k);
+      }
+    }
+    return { cen: cen, vec: vec, cor: cor, rad: Math.hypot(DX, DY) / 2 };
+  }
+  // 2 x 2 degree buckets of item centres (equatorial) for point queries
+  function rsdIndex(cen) {
+    var m = new Map(), n = cen.length / 2;
+    for (var i = 0; i < n; i++) { var k = Math.floor((cen[2 * i + 1] + 90) / 2) * 1000 + Math.floor(cen[2 * i] / 2); var a = m.get(k); if (a) a.push(i); else m.set(k, [i]); }
+    return m;
+  }
+  // items whose footprint contains (ra, dec): bucket search, then the point in the corner polygon (tangent plane at the point)
+  function rsdAt(G, idx, ra, dec, keep) {
+    var out = [], bd = Math.floor((dec + 90) / 2), a0 = ra * D2R, d0 = dec * D2R, sd0 = Math.sin(d0), cd0 = Math.cos(d0);
+    for (var db = bd - 1; db <= bd + 1; db++) {
+      var dc = Math.min(89, Math.abs(db * 2 - 90) + 2), span = Math.min(180, Math.ceil(2 / Math.max(0.02, Math.cos(dc * D2R))) + 1);
+      for (var dr = -span; dr <= span; dr++) {
+        var c = ((Math.floor(ra / 2) + dr) % 180 + 180) % 180, list = idx.get(db * 1000 + c); if (!list) continue;
+        for (var j = 0; j < list.length; j++) {
+          var i = list[j]; if (keep && !keep(i)) continue;
+          var px = [], py = [], ok = true;
+          for (var k = 0; k < 4; k++) {
+            var r = G.cor[8 * i + 2 * k] * D2R, d = G.cor[8 * i + 2 * k + 1] * D2R, cc = sd0 * Math.sin(d) + cd0 * Math.cos(d) * Math.cos(r - a0);
+            if (cc <= 0.9) { ok = false; break; }
+            px.push(Math.cos(d) * Math.sin(r - a0) / cc); py.push((cd0 * Math.sin(d) - sd0 * Math.cos(d) * Math.cos(r - a0)) / cc);
+          }
+          if (!ok) continue;
+          var ins = false;
+          for (var p = 0, q = 3; p < 4; q = p++) if ((py[p] > 0) !== (py[q] > 0) && 0 < (px[q] - px[p]) * (0 - py[p]) / (py[q] - py[p]) + px[p]) ins = !ins;
+          if (ins) out.push(i);
+        }
+      }
+    }
+    return out;
+  }
+
+  P._rsdUI = function (g) {
+    var self = this, row = el('div', 'eus-gpar eus-gtog eus-rsd', g.root); g.root.insertBefore(row, g.leg);
+    el('b', 'eus-gmh', row, 'Reference survey');
+    g.rsdOn = { fields: false, depth: false, planned: true, tiles: true };
+    [['fields', 'Fields', '#5fa8ff'], ['depth', 'Depth', '#f0c040'], ['planned', 'Planned', '#8fa3b8'], ['tiles', 'DR1 tiles', '#b9a64a']].forEach(function (L) {
+      var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = g.rsdOn[L[0]]; cb.dataset.layer = 'rsd-' + L[0];
+      cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]);
+      if (L[0] === 'planned') lb.title = 'Fields observed after the date are drawn as outlines';
+      if (L[0] === 'depth') lb.title = 'Number of overlapping exposures (pointings) up to the date';
+      cb.addEventListener('change', function () { g.rsdOn[L[0]] = cb.checked; if (cb.checked && L[0] !== 'tiles') self._rsdLoad(g); self._globeDraw(); });
+    });
+    g.rsdSv = el('span', 'eus-rsv', row);                         // one checkbox per survey, filled when the data are loaded
+    var tr = g.rsdTime = el('div', 'eus-gpar eus-rsdt', g.root); g.root.insertBefore(tr, g.leg); tr.style.display = 'none';
+    el('span', '', tr, 'Until');
+    g.rsdDate = el('input', 'eus-gfi eus-rsdd', tr); g.rsdDate.type = 'date';
+    g.rsdSl = el('input', 'eus-rsds', tr); g.rsdSl.type = 'range'; g.rsdSl.min = 0; g.rsdSl.max = 1000; g.rsdSl.step = 1;
+    g.rsdPlay = el('button', 'eus-gqb', tr, '▶'); g.rsdPlay.type = 'button'; g.rsdPlay.title = 'Play the survey up to the end';
+    g.rsdNow = el('button', 'eus-gqb', tr, 'Now'); g.rsdNow.type = 'button'; g.rsdNow.title = 'Set the date to now and show where Euclid observes';
+    g.rsdTxt = el('div', 'eus-rsdn', g.root); g.root.insertBefore(g.rsdTxt, g.leg); g.rsdTxt.style.display = 'none';
+    ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.rsdDate.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+    g.rsdSl.addEventListener('input', function () { var R = g.rsd; if (!R) return; self._rsdSetT(g, R.t0s + (R.t1s - R.t0s) * g.rsdSl.value / 1000, true); });
+    g.rsdDate.addEventListener('change', function () { var R = g.rsd, t = Date.parse(g.rsdDate.value + 'T23:59:59Z'); if (R && isFinite(t)) self._rsdSetT(g, (t - R.t0) / 1000); });
+    g.rsdNow.addEventListener('click', function () { self._rsdNowT(g); });
+    g.rsdPlay.addEventListener('click', function () { self._rsdPlay(g); });
+  };
+  P._rsdLoad = function (g) {
+    var self = this; if (g.rsdP) return g.rsdP;
+    var url = rsdUrl(this); g.rsdTxt.style.display = ''; g.rsdTxt.textContent = 'Loading the reference survey …';
+    g.rsdP = fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
+      var d = parseRsd(buf), hd = d.hd, fp = hd.footprint || {}, DX = fp.dx || 0.709, DY = fp.dy || 0.787;
+      var R = { hd: hd, f: d.f, p: d.p, t0: Date.parse(hd.t0), surveys: hd.codes.survey, otypes: hd.codes.otype, grisms: hd.codes.grism };
+      R.fg = rsdGeom(d.f.lon, d.f.lat, d.f.pa, DX, DY); R.pg = rsdGeom(d.p.lon, d.p.lat, d.p.pa, DX, DY);
+      R.fidx = rsdIndex(R.fg.cen); R.pidx = rsdIndex(R.pg.cen);
+      var np = d.p.t.length; R.t0s = d.p.t[0]; R.t1s = d.p.t[np - 1] + d.p.dur[np - 1];
+      R.fsv = new Uint8Array(d.f.id.length); R.psv = new Uint8Array(np);                       // survey code per field, per pointing
+      for (var i = 0; i < d.f.id.length; i++) R.fsv[i] = d.f.survey[i];
+      for (i = 0; i < np; i++) R.psv[i] = d.f.survey[d.p.field[i]];
+      R.ft = new Uint32Array(d.f.id.length); for (i = 0; i < d.f.id.length; i++) R.ft[i] = d.p.t[d.f.first[i]];   // start of each field
+      R.son = R.surveys.map(function () { return true; });
+      g.rsd = R; self._rsdSurveys(g); g.rsdTime.style.display = '';
+      self._rsdNowT(g, true);
+      self._emit('rsd', { fields: d.f.id.length, pointings: np, start: hd.start, end: hd.end, source: hd.source });
+    }).catch(function (e) { g.rsdTxt.textContent = 'Reference survey not available (' + url + '): ' + e.message; g.rsdP = null; });
+    return g.rsdP;
+  };
+  P._rsdSurveys = function (g) {
+    var self = this, R = g.rsd; g.rsdSv.textContent = '';
+    var n = new Uint32Array(R.surveys.length); for (var i = 0; i < R.fsv.length; i++) n[R.fsv[i]]++;
+    R.surveys.map(function (s, k) { return [s, k]; }).sort(function (a, b) { return n[b[1]] - n[a[1]]; }).forEach(function (sk) {
+      var s = sk[0], k = sk[1], lb = el('label', 'eus-gp', g.rsdSv), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = true;
+      cb.style.setProperty('--c', RSD_COLORS[s] || '#9aa4ae'); el('span', '', lb, RSD_LABELS[s] || s); lb.title = s + ': ' + n[k] + ' fields';
+      cb.addEventListener('change', function () { R.son[k] = cb.checked; self._globeDraw(); });
+    });
+  };
+  // the current pointing at time t (seconds since T0): last pointing that started at or before t; null in a slew gap after it
+  P._rsdPointingAt = function (g, t) {
+    var p = g.rsd.p, lo = 0, hi = p.t.length;
+    while (lo < hi) { var m = (lo + hi) >> 1; if (p.t[m] <= t) lo = m + 1; else hi = m; }
+    var i = lo - 1; if (i < 0) return null;
+    return { i: i, during: t < p.t[i] + p.dur[i] };
+  };
+  P._rsdSetT = function (g, t, fromSlider) {
+    var R = g.rsd; if (!R) return;
+    t = Math.max(R.t0s, Math.min(R.t1s, t)); g.rsdT = t;
+    if (!fromSlider) g.rsdSl.value = Math.round((t - R.t0s) / (R.t1s - R.t0s) * 1000);
+    g.rsdDate.value = isoDay(R.t0, t);
+    this._rsdNowText(g); this._globeDraw();
+  };
+  P._rsdNowT = function (g, quiet) {
+    var R = g.rsd; if (!R) { this._rsdLoad(g); return; }
+    this._rsdSetT(g, (Date.now() - R.t0) / 1000);
+    if (!quiet && g.rsdCur) { var c = g.rsdCur; g.searched = true; this._globeGoTo(g, true, { ra: R.pg.cen[2 * c.i], dec: R.pg.cen[2 * c.i + 1], fov: 12 }); }
+  };
+  P._rsdNowText = function (g) {
+    var R = g.rsd, t = g.rsdT, c = this._rsdPointingAt(g, t), p = R.p, f = R.f; g.rsdCur = c; g.rsdTxt.style.display = '';
+    var real = Math.abs(t - (Date.now() - R.t0) / 1000) < 120, head = (real ? 'Now' : 'At ' + isoMin(R.t0, t)) + ': ';
+    if (!c) { g.rsdTxt.textContent = head + 'before the start of the survey (' + R.hd.start + ')'; return; }
+    var i = c.i, fi = p.field[i], s = R.surveys[f.survey[fi]], gr = R.grisms[p.grism[i]];
+    g.rsdTxt.textContent = head + (c.during ? '' : 'slewing after ') + (RSD_LABELS[s] || s) + ' · ' + R.otypes[f.otype[fi]] + (gr ? ' · grism ' + gr : '') +
+      ' · observation ' + f.id[fi] + ', dither ' + p.dither[i] + ' · ' + R.pg.cen[2 * i].toFixed(3) + ', ' + (R.pg.cen[2 * i + 1] >= 0 ? '+' : '') + R.pg.cen[2 * i + 1].toFixed(3) +
+      ' · started ' + isoMin(R.t0, p.t[i]) + ', ' + p.dur[i] + ' s';
+  };
+  P._rsdPlay = function (g) {
+    var self = this, R = g.rsd, w = g.win || root; if (!R) return;
+    if (g.rsdAnim) { w.cancelAnimationFrame(g.rsdAnim); g.rsdAnim = 0; g.rsdPlay.textContent = '▶'; return; }
+    var t = g.rsdT >= R.t1s - DAY ? R.t0s : g.rsdT, last = performance.now(), rate = (R.t1s - R.t0s) / 40;     // the whole survey in 40 s
+    g.rsdPlay.textContent = '❚❚';
+    (function step(now) {
+      t += (now - last) / 1000 * rate; last = now; self._rsdSetT(g, t);
+      if (t < R.t1s) g.rsdAnim = w.requestAnimationFrame(step); else { g.rsdAnim = 0; g.rsdPlay.textContent = '▶'; }
+    })(last);
+  };
+  // drawing: depth (exposure count) under everything else of the survey, then field outlines, then the current pointing
+  P._rsdDraw = function (g, ctx, proj, w, h, R0, fov) {
+    var R = g.rsd; if (!R || !(g.rsdOn.fields || g.rsdOn.depth)) return;
+    var s = g.st, v0 = Math.cos(s.phi) * Math.cos(s.lam), v1 = Math.cos(s.phi) * Math.sin(s.lam), v2 = Math.sin(s.phi);
+    var vmin = Math.cos(Math.min(Math.PI / 2, Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R0)) + 1.2 * D2R)), t = g.rsdT;
+    function quad(G, i, c) { var k = 8 * i, a = proj(G.cor[k], G.cor[k + 1]), b = proj(G.cor[k + 2], G.cor[k + 3]), d = proj(G.cor[k + 4], G.cor[k + 5]), e = proj(G.cor[k + 6], G.cor[k + 7]);
+      if (!(a[2] && b[2] && d[2] && e[2])) return false; c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.closePath(); return true; }
+    function seen(G, i) { return G.vec[3 * i] * v0 + G.vec[3 * i + 1] * v1 + G.vec[3 * i + 2] * v2 >= vmin; }
+    if (g.rsdOn.depth) {
+      var sc = fov > 60 ? 0.5 : 1, W = Math.max(1, Math.round(w * sc)), H = Math.max(1, Math.round(h * sc));
+      var oc = g.rsdCv || (g.rsdCv = document.createElement('canvas')); if (oc.width !== W || oc.height !== H) { oc.width = W; oc.height = H; }
+      var o = oc.getContext('2d'); o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, W, H); o.setTransform(sc, 0, 0, sc, 0, 0);
+      o.globalCompositeOperation = 'lighter'; o.fillStyle = 'rgb(15,0,0)';
+      var np = R.p.t.length;
+      for (var i = 0; i < np && R.p.t[i] <= t; i++) {                                      // pointings are sorted by time
+        if (!R.son[R.psv[i]] || !seen(R.pg, i)) continue;
+        o.beginPath(); if (quad(R.pg, i, o)) o.fill();
+      }
+      var im = o.getImageData(0, 0, W, H), px = im.data;
+      for (var k = 0; k < px.length; k += 4) {
+        var n = Math.round(px[k] / 15); if (!n) { px[k + 3] = 0; continue; }
+        var c = DEPTH_RGB[Math.min(16, n) - 1]; px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = 165;
+      }
+      o.putImageData(im, 0, 0); o.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.imageSmoothingEnabled = sc < 1; ctx.drawImage(oc, 0, 0, W, H, 0, 0, w, h); ctx.restore();
+    }
+    if (g.rsdOn.fields) {
+      var nf = R.f.id.length, big = fov < 40, groups = {};
+      for (var j = 0; j < nf; j++) {
+        var sv = R.fsv[j]; if (!R.son[sv] || !seen(R.fg, j)) continue;
+        var done = R.ft[j] <= t; if (!done && !g.rsdOn.planned) continue;
+        var key = sv * 2 + (done ? 1 : 0); (groups[key] = groups[key] || []).push(j);
+      }
+      Object.keys(groups).forEach(function (key) {
+        var sv = key >> 1, done = key & 1, col = RSD_COLORS[R.surveys[sv]] || '#9aa4ae';
+        ctx.beginPath(); groups[key].forEach(function (j) { quad(R.fg, j, ctx); });
+        if (done) { ctx.globalAlpha = big ? 0.28 : 0.45; ctx.fillStyle = col; ctx.fill(); }
+        ctx.globalAlpha = done ? (big ? 0.9 : 0.5) : 0.35; ctx.strokeStyle = col; ctx.lineWidth = 1; if (big || !done) ctx.stroke(); ctx.globalAlpha = 1;
+      });
+    }
+    var c = g.rsdCur;                                                                          // where Euclid points at the date: bright, with a ring when zoomed out
+    if (c) {
+      ctx.beginPath(); var ok = quad(R.pg, c.i, ctx), q = proj(R.pg.cen[2 * c.i], R.pg.cen[2 * c.i + 1]);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; if (ok) { ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill(); ctx.stroke(); }
+      if (q[2]) { ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 6.2832); ctx.stroke(); }
+    }
+  };
+  // hover: field under the pointer -> its text; readout: number of exposures at the position
+  P._rsdHit = function (g, ra, dec) {
+    var R = g.rsd; if (!R || !g.rsdOn.fields) return null;
+    var t = g.rsdT, hits = rsdAt(R.fg, R.fidx, ra, dec, function (i) { return R.son[R.fsv[i]] && (g.rsdOn.planned || R.ft[i] <= t); });
+    if (!hits.length) return null;
+    hits.sort(function (a, b) { return R.ft[a] - R.ft[b]; });
+    var i = hits[0], s = R.surveys[R.f.survey[i]];
+    return 'Field ' + R.f.id[i] + ' · ' + (RSD_LABELS[s] || s) + ' · ' + R.otypes[R.f.otype[i]] + ' · ' + (R.ft[i] <= t ? 'observed ' : 'planned ') + isoDay(R.t0, R.ft[i]) +
+      ' · ' + R.f.npoint[i] + ' pointings' + (hits.length > 1 ? ' (+' + (hits.length - 1) + ' more fields)' : '');
+  };
+  P._rsdDepthAt = function (g, ra, dec) {
+    var R = g.rsd; if (!R || !g.rsdOn.depth) return null;
+    var t = g.rsdT; return rsdAt(R.pg, R.pidx, ra, dec, function (i) { return R.son[R.psv[i]] && R.p.t[i] <= t; }).length;
   };
 
   /* ---------------------------------------------------------------- public */
@@ -1222,6 +1457,8 @@
 
   var CSS = '.eus{position:relative;overflow:hidden;background:#05070a;color:#e8eef5;font:13px/1.35 system-ui,sans-serif;border-radius:4px}' +
     '.eus-dlg.eus-panel{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;border:0;border-radius:0;box-shadow:none;resize:none;min-width:0;min-height:0}' +
+    '.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
+    '.eus-rsdn{padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.eus-panel .eus-dh{cursor:default}.eus-panel .eus-dt{font-weight:600}' +
     '.eus-globe .eus-db{padding:0;overflow:hidden;position:relative;background:#05070a}' +
     '.eus-gcv{display:block;width:100%;height:100%;cursor:default;touch-action:none}' +
