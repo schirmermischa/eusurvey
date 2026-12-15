@@ -217,6 +217,7 @@
     g.selTxt = el('span', 'eus-gsel', g.leg);
     var coarse = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
     g.hint = el('span', 'eus-ghint', g.leg, coarse ? 'pinch: zoom · double-tap: reset' : 'dbl-click: reset · right-click object: copy coords · middle button: lasso tiles'); g._hint0 = g.hint.textContent;
+    this._viewUI(g);
     this._rsdUI(g);
     var close0 = g.close;
     g.close = function () { (g.win || root).cancelAnimationFrame(g._raf); if (g.win) self._globeDock(g); close0(); };
@@ -233,13 +234,13 @@
     // interaction
     var drag = null, moved = 0, ptrs = new Map(), pinch = null, tapT = 0, tapP = null;
     function gsize() { return self._globeSize(g); }
-    function setR(R) { var sz = gsize(); g.st.R = Math.max(sz * 0.3, Math.min(sz / (2 * Math.sin(0.25 * D2R)), R)); self._globeDraw(); }
+    function setR(R) { var sz = gsize(), f = self._globeFitR(g), R0 = g.st.R; g.st.R = Math.max(f * 0.62, Math.min(sz / (2 * Math.sin(0.25 * D2R)), R)); if (g.st.hy) g.st.hy *= g.st.R / R0; self._globeDraw(); }
     g._zoomBy = function (k) { (g.win || root).cancelAnimationFrame(g._raf); setR(g.st.R * k); };
     function twoDist() { var a = Array.from(ptrs.values()); return Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); }
     g.cv.addEventListener('pointerdown', function (e) {
       if (e.button === 1) { self._lassoDown(g, e); return; }          // middle button: lasso, never a rotation
       (g.win || root).cancelAnimationFrame(g._raf); try { g.cv.setPointerCapture(e.pointerId); } catch (x) { /* inactive pointer */ } ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-      if (ptrs.size === 1) { drag = [e.clientX, e.clientY]; moved = 0; g.cv.classList.add('eus-gdrag'); }
+      if (ptrs.size === 1) { drag = [e.clientX, e.clientY]; moved = 0; g.cv.classList.add('eus-gdrag'); var rr = g.cv.getBoundingClientRect(); g.dragBack = g.mode === 'twin' && e.clientX - rr.left >= rr.width / 2; }
       else if (ptrs.size === 2) { drag = null; moved += 10; g.tip.style.display = 'none'; pinch = { d: Math.max(1, twoDist()), R: g.st.R }; }   // second finger: pinch instead of rotate
     });
     g.cred = el('div', 'eus-gcred', g.body, GAIA_CREDIT); g.cred.style.display = 'none';
@@ -251,8 +252,13 @@
       if (pinch && ptrs.size === 2) { setR(pinch.R * twoDist() / pinch.d); return; }
       if (!drag) { if (!ptrs.size) self._globeHover(g, e); return; }
       g.tip.style.display = 'none'; var s = g.st, dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; moved += Math.abs(dx) + Math.abs(dy);
-      s.lam = (s.lam + dx / (s.R * Math.max(0.05, Math.cos(s.phi)))) % (2 * Math.PI); if (s.lam < 0) s.lam += 2 * Math.PI;
-      s.phi = Math.max(-1.5, Math.min(1.5, s.phi + dy / s.R)); self._globeDraw();
+      if (g.mode === 'hammer') { s.lam = (s.lam + dx / (s.R * SQ2)) % (2 * Math.PI); s.hy = Math.max(-SQ2 * s.R, Math.min(SQ2 * s.R, (s.hy || 0) + dy)); }   // all-sky: turn the central meridian, move up and down
+      else {
+        var q = s; if (g.dragBack) { q = g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi }; if (g.link !== false) { q.lam = (s.lam + Math.PI) % (2 * Math.PI); q.phi = -s.phi; } }
+        q.lam = (q.lam + dx / (s.R * Math.max(0.05, Math.cos(q.phi)))) % (2 * Math.PI); if (q.lam < 0) q.lam += 2 * Math.PI; q.phi = Math.max(-1.5708, Math.min(1.5708, q.phi + dy / s.R));
+        if (g.dragBack && g.link !== false) { s.lam = (q.lam + Math.PI) % (2 * Math.PI); s.phi = -q.phi; }            // linked: the left globe shows the far side of the right one
+      }
+      if (s.lam < 0) s.lam += 2 * Math.PI; self._globeDraw();
     });
     function up(e) {
       if (e.button === 1) return;
@@ -321,34 +327,41 @@
   CLOUDS.forEach(function (m) { var a = m.ra * D2R, d = m.dec * D2R; m.sa = Math.sin(a); m.ca = Math.cos(a); m.sd = Math.sin(d); m.cd = Math.cos(d); m.v = [m.cd * m.ca, m.cd * m.sa, m.sd]; });
   var GAIA_CREDIT = 'Image: ESA/Gaia/DPAC, S. Moreira, A. Moitinho (CC BY-SA 3.0 IGO)';
   function gaiaUrl(self) { return self.opts.gaia || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'gaia_dr4.jpg'; }
+  // the 4096 x 2048 image first; the 8192 x 4096 one (gaia_dr4_8k.jpg, opts.gaiaHi; false: never) once the view is zoomed in beyond the first one's pixels
+  function gaiaHiUrl(self) { return self.opts.gaiaHi != null ? self.opts.gaiaHi : gaiaUrl(self).replace(/(\.[a-z]+)$/i, '_8k$1'); }
+  function loadRGB(url) {
+    return new Promise(function (ok, bad) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { bad(new Error('cannot load ' + url)); }; im.src = url; })
+      .then(function (im) { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0); return { a: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; });
+  }
+  P._gaiaHiLoad = function (g) {
+    var self = this, url = gaiaHiUrl(this); if (g.gaiaHiP || !url) return;
+    g.gaiaHiP = loadRGB(url).then(function (I) { g.gaiaHiImg = I; self._globeDraw(); }).catch(function () { /* the 4k image stays */ });
+  };
   P._gaiaLoad = function (g) {
     var self = this; if (g.gaiaP) return g.gaiaP;
-    g.gaiaP = new Promise(function (ok, bad) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { bad(new Error('cannot load ' + gaiaUrl(self))); }; im.src = gaiaUrl(self); })
-      .then(function (im) {
-        var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0);
-        g.gaiaImg = { a: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; self._globeDraw();
-      }).catch(function (e) {
+    g.gaiaP = loadRGB(gaiaUrl(self))
+      .then(function (I) { g.gaiaImg = I; self._globeDraw(); }).catch(function (e) {
         g.gaiaP = null; g.layers.gaia = false; var cb = g.togLb.gaia.querySelector('input'); cb.checked = false;
         g.hint.textContent = e.message; clearTimeout(g._hT); g._hT = setTimeout(function () { g.hint.textContent = g._hint0; }, 5000); self._globeDraw();
       });
     return g.gaiaP;
   };
   P._globeMW = function (g, ctx, w, h, cx, cy, R) {
-    var GI = g.layers.gaia && g.gaiaImg, m = GI ? null : g.mwImg, E = g.ebvImg, useEcl = g.layers.ecl, useMc = g.layers.mc && !GI, useEbv = g.layers.ebv && E; if (!m && !useEcl && !useMc && !useEbv && !GI) return;
-    var st = GI ? Math.max(g.fast ? 4 : 2, Math.min(4, Math.round(360 / GI.w * D2R * R))) : (g.fast ? 6 : 3), sw = Math.ceil(w / st), sh = Math.ceil(h / st), s = g.st, sp = Math.sin(s.phi), cp = Math.cos(s.phi);
+    var GI = g.layers.gaia && (g.gaiaHiImg || g.gaiaImg);
+    if (GI && !g.gaiaHiImg && 360 / GI.w * D2R * R > 1.6) this._gaiaHiLoad(g);
+    var m = GI ? null : g.mwImg, E = g.ebvImg, useEcl = g.layers.ecl, useMc = g.layers.mc && !GI, useEbv = g.layers.ebv && E; if (!m && !useEcl && !useMc && !useEbv && !GI) return;
+    var PJ = g.P, st = GI ? Math.max(g.fast ? 4 : 2, Math.min(4, Math.round(360 / GI.w * D2R * R))) : (g.fast ? 6 : 3), sw = Math.ceil(w / st), sh = Math.ceil(h / st);
     var cv = g.mwCv || (g.mwCv = document.createElement('canvas'));
     if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; g.mwId = cv.getContext('2d').createImageData(sw, sh); }
-    var id = g.mwId, d = id.data, W = m ? m.w : 0, H = m ? m.h : 0, bmax = m ? m.bmax * D2R : 0;
+    var id = g.mwId, d = id.data; d.fill(0); var W = m ? m.w : 0, H = m ? m.h : 0, bmax = m ? m.bmax * D2R : 0;
     var br = 0, bg = 0, bb = 0, ba = 0;
     function lay(r, gg, b, a) { if (a <= 0.002) return; var na = a + ba * (1 - a); br = (r * a + br * ba * (1 - a)) / na; bg = (gg * a + bg * ba * (1 - a)) / na; bb = (b * a + bb * ba * (1 - a)) / na; ba = na; }
     for (var j = 0; j < sh; j++) for (var i = 0; i < sw; i++) {
-      var xs = (cx - (i + 0.5) * st) / R, ys = (cy - (j + 0.5) * st) / R, rho2 = xs * xs + ys * ys, o = (j * sw + i) * 4, v = 0;
+      var px0 = (i + 0.5) * st, o = (j * sw + i) * 4, v = 0; if (px0 < PJ.x0 || px0 >= PJ.x1) { continue; }
+      var uv = PJ.unvec(px0, (j + 0.5) * st);
       br = bg = bb = ba = 0;
-      if (rho2 < 1) {
-        var rho = Math.sqrt(rho2) || 1e-9, c = Math.asin(Math.min(1, rho)), sc = Math.sin(c), cc = Math.cos(c);
-        var dec = Math.asin(Math.max(-1, Math.min(1, cc * sp + ys * sc * cp / rho)));
-        var ra = s.lam + Math.atan2(xs * sc, rho * cp * cc - ys * sp * sc);
-        var cd = Math.cos(dec), x = cd * Math.cos(ra), y = cd * Math.sin(ra), z = Math.sin(dec);
+      if (uv) {
+        var x = uv[0], y = uv[1], z = uv[2], dec = Math.asin(Math.max(-1, Math.min(1, z))), ra = Math.atan2(y, x), cd = Math.cos(dec);
         if (useEbv || m || GI) { var gz = -0.8676661490 * x - 0.1980763734 * y + 0.4559837762 * z, b = Math.asin(Math.max(-1, Math.min(1, gz)));
           var l = Math.atan2(0.4941094279 * x - 0.4448296300 * y + 0.7469822445 * z, -0.0548755604 * x - 0.8734370902 * y - 0.4838350155 * z); if (l < 0) l += 6.283185307; }
         if (GI) {                                                                                      // Gaia DR4 image: plate carree, l = 0 in the middle, l increasing to the left; bilinear
@@ -512,7 +525,7 @@
       var dr = c ? c[2 * i] / 1000 : (i === 0 || i === 3 ? -h : h) / k, dd = c ? c[2 * i + 1] / 1000 : (i < 2 ? -h : h);
       o.push(pr(t[1] + dr, t[2] + dd));
     }
-    return o;
+    return g.P && !g.P.quadOk(o) ? null : o;
   };
   // tile under the pointer: this tile (footprint polygon) first, then the nearest catalogue tile centre -> {here:true} | {t, k} | null
   var NOMAG = { cl: 1, sz: 1, hcg: 1, arp: 1 };                                                    // groups without a useful magnitude: drawn whatever the zoom (clusters: below 60 deg)
@@ -586,12 +599,102 @@
   // ---- lasso (middle button): drag = freehand closed line, clicks = polygon (close by clicking the first vertex, or double-click). The tiles whose centres lie inside
   // are highlighted, listed in the status line and copied blank-separated. Vertices are kept in sky coordinates, so the lasso follows the globe when it is rotated.
   function vec(ra, dec) { var a = ra * D2R, d = dec * D2R, c = Math.cos(d); return [c * Math.cos(a), c * Math.sin(a), Math.sin(d)]; }
-  P._globeUnproj = function (g, x, y) {                  // screen -> [ra, dec] on the visible hemisphere, else null
-    var s = g.st, R = s.R, xs = (g.view.w / 2 - x) / R, ys = (g.view.h / 2 - y) / R, rho = Math.hypot(xs, ys); if (rho >= 1) return null;
-    if (rho < 1e-9) return [(s.lam * R2D + 360) % 360, s.phi * R2D];
-    var c = Math.asin(rho), sc = Math.sin(c), cc = Math.cos(c), sp = Math.sin(s.phi), cp = Math.cos(s.phi);
-    var dec = Math.asin(Math.max(-1, Math.min(1, cc * sp + ys * sc * cp / rho))), ra = s.lam + Math.atan2(xs * sc, rho * cp * cc - ys * sp * sc);
-    return [((ra * R2D) % 360 + 360) % 360, dec * R2D];
+  // ---- views and frames. g.mode: 'globe' (orthographic), 'twin' (front and back side by side), 'hammer' (equal-area all-sky);
+  // g.frame: 'eq', 'ecl' or 'gal'. g.st.lam / phi are the view centre in that frame; north of the frame is up, east to the left.
+  // Everything is drawn through the projector g.P built for each frame: proj(ra, dec) -> [x, y, visible, side], unvec(x, y) -> unit vector (equatorial) or null.
+  var FRAMES = {
+    eq: { name: 'Equatorial', lon: 'RA', lat: 'Dec', M: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] },
+    ecl: { name: 'Ecliptic', lon: '\u03bb', lat: '\u03b2', M: [[1, 0, 0], [0, CE, SE], [0, -SE, CE]] },
+    gal: { name: 'Galactic', lon: 'l', lat: 'b', M: [[-0.0548755604, -0.8734370902, -0.4838350155], [0.4941094279, -0.4448296300, 0.7469822445], [-0.8676661490, -0.1980763734, 0.4559837762]] }
+  };
+  var MODES = { globe: 'Globe', twin: 'Front + back', hammer: 'Hammer (all sky)' }, SQ2 = Math.SQRT2;
+  function mulT(M, v) { return [M[0][0] * v[0] + M[1][0] * v[1] + M[2][0] * v[2], M[0][1] * v[0] + M[1][1] * v[1] + M[2][1] * v[2], M[0][2] * v[0] + M[1][2] * v[1] + M[2][2] * v[2]]; }
+  function mul(M, v) { return [M[0][0] * v[0] + M[0][1] * v[1] + M[0][2] * v[2], M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2], M[2][0] * v[0] + M[2][1] * v[1] + M[2][2] * v[2]]; }
+  function lonlat(v) { return [((Math.atan2(v[1], v[0]) * R2D) % 360 + 360) % 360, Math.asin(Math.max(-1, Math.min(1, v[2]))) * R2D]; }
+  // eq (deg) -> frame (deg) and back
+  function toFrame(fr, ra, dec) { return lonlat(mul(FRAMES[fr].M, vec(ra, dec))); }
+  function fromFrame(fr, lon, lat) { return lonlat(mulT(FRAMES[fr].M, vec(lon, lat))); }
+  // radius that shows the whole sky in a w x h canvas
+  function fitR(mode, w, h) { return mode === 'hammer' ? 0.97 * Math.min(w / (4 * SQ2), h / (2 * SQ2)) : mode === 'twin' ? Math.min(w / 4.12, h / 2.06) : 0.48 * Math.min(w, h); }
+  P._viewUI = function (g) {
+    var self = this, row = el('div', 'eus-gpar eus-gview', g.root); g.root.insertBefore(row, g.par);
+    g.mode = MODES[this.opts.view] ? this.opts.view : 'globe'; g.frame = FRAMES[this.opts.frame] ? this.opts.frame : 'eq';
+    el('b', 'eus-gmh', row, 'View');
+    var sm = g.modeSel = el('select', 'eus-gsel2', row); Object.keys(MODES).forEach(function (k) { var o = el('option', '', sm, MODES[k]); o.value = k; }); sm.value = g.mode; sm.dataset.view = 'mode';
+    el('b', 'eus-gmh', row, 'Frame');
+    var sf = g.frameSel = el('select', 'eus-gsel2', row); Object.keys(FRAMES).forEach(function (k) { var o = el('option', '', sf, FRAMES[k].name); o.value = k; }); sf.value = g.frame; sf.dataset.view = 'frame';
+    var tw = g.twinCtl = el('span', 'eus-gtwin', row);
+    var ll = el('label', 'eus-gp', tw), lc = el('input', 'eus-cb', ll); lc.type = 'checkbox'; lc.checked = true; lc.dataset.view = 'link'; lc.style.setProperty('--c', '#8fa3b8'); el('span', '', ll, 'Linked');
+    ll.title = 'Linked: the right globe always shows the far side of the left one, and both turn together';
+    lc.addEventListener('change', function () { g.link = lc.checked; if (!lc.checked) g.st2 = { lam: (g.st.lam + Math.PI) % (2 * Math.PI), phi: -g.st.phi }; self._globeDraw(); });
+    [['Polar', 'North pole left, south pole right (of the chosen frame)', function () { g.st.phi = Math.PI / 2; g.st2 = { lam: g.st.lam, phi: -Math.PI / 2 }; }],
+     ['Equatorial', 'Equator through both centres, opposite sides', function () { g.st.phi = 0; g.st2 = { lam: (g.st.lam + Math.PI) % (2 * Math.PI), phi: 0 }; }]].forEach(function (B) {
+      var bt = el('button', 'eus-gqb', tw, B[0]); bt.type = 'button'; bt.title = B[1]; bt.dataset.view = B[0].toLowerCase();
+      bt.addEventListener('click', function () { (g.win || root).cancelAnimationFrame(g._raf); B[2](); g.st.R = self._globeFitR(g); self._globeDraw(); });
+    });
+    tw.style.display = g.mode === 'twin' ? '' : 'none';
+    sm.addEventListener('change', function () { self.view({ mode: sm.value }); });
+    sf.addEventListener('change', function () { self.view({ frame: sf.value }); });
+  };
+  P._globeFitR = function (g) { return fitR(g.mode || 'globe', g.cv.clientWidth || 400, g.cv.clientHeight || 400); };
+  // the globes to draw: one, or two side by side (twin: left = g.st, right = g.st2, or the far side of the left one while they are linked)
+  P._globePasses = function (g, w, h) {
+    if (g.mode !== 'twin') return [this._globeProj(g, w, h)];
+    var s = g.st, s2 = g.link !== false ? { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R } : (g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi });
+    s2.R = s.R;
+    return [this._globeProj(g, w, h, { st: s, cx: w / 4, x0: 0, x1: w / 2 }), this._globeProj(g, w, h, { st: s2, cx: 3 * w / 4, x0: w / 2, x1: w, back: true })];
+  };
+  P._passAt = function (g, x) { var P0 = g.Ps; if (!P0) return g.P; for (var i = 0; i < P0.length; i++) if (x >= P0[i].x0 && x < P0[i].x1) return P0[i]; return P0[P0.length - 1]; };
+  P._globeProj = function (g, w, h, pass) {
+    pass = pass || {};
+    var s = pass.st || g.st, R = g.st.R, mode = g.mode || 'globe', fr = g.frame || 'eq', M = FRAMES[fr].M, cx = pass.cx != null ? pass.cx : w / 2, cy = h / 2;
+    var cl0 = Math.cos(s.lam), sl0 = Math.sin(s.lam), sp = Math.sin(s.phi), cp = Math.cos(s.phi);
+    var C = [cp * cl0, cp * sl0, sp], E = [-sl0, cl0, 0], N = [-sp * cl0, -sp * sl0, cp];           // view centre, east, north (frame)
+    var hy = mode === 'hammer' ? (g.st.hy || 0) : 0;
+    function pv(v) {                                                                    // frame unit vector -> [x, y, visible, side]
+      var X = v[0], Y = v[1], Z = v[2];
+      if (mode === 'hammer') {
+        var dl = Math.atan2(X * E[0] + Y * E[1], X * cl0 + Y * sl0), cb = Math.sqrt(Math.max(0, 1 - Z * Z)), D = Math.sqrt(1 + cb * Math.cos(dl / 2));
+        return [cx - R * 2 * SQ2 * cb * Math.sin(dl / 2) / D, cy + hy - R * SQ2 * Z / D, true, dl];
+      }
+      var ve = X * E[0] + Y * E[1], vn = X * N[0] + Y * N[1] + Z * N[2], vc = X * C[0] + Y * C[1] + Z * C[2];
+      return [cx - R * ve, cy - R * vn, vc > 0, 0];
+    }
+    function proj(ra, dec) { var v = vec(ra, dec); return pv(fr === 'eq' ? v : mul(M, v)); }
+    function projF(lon, lat) { return pv(vec(lon, lat)); }
+    function unvec(x, y) {                                                              // screen -> equatorial unit vector, or null off the sky
+      var v;
+      if (mode === 'hammer') {
+        var X = (cx - x) / R, Y = (cy + hy - y) / R; if (X * X / 8 + Y * Y / 2 > 1) return null;
+        var z = Math.sqrt(Math.max(0, 1 - X * X / 16 - Y * Y / 4)), dl = 2 * Math.atan2(z * X, 2 * (2 * z * z - 1)), sb = Math.max(-1, Math.min(1, z * Y)), cb = Math.sqrt(1 - sb * sb);
+        var a = cb * Math.cos(dl), e = cb * Math.sin(dl); v = [a * cl0 + e * E[0], a * sl0 + e * E[1], sb];
+      } else {
+        var xs = (cx - x) / R, ys = (cy - y) / R, r2 = xs * xs + ys * ys; if (r2 >= 1) return null;
+        var zc = Math.sqrt(1 - r2); v = [xs * E[0] + ys * N[0] + zc * C[0], xs * E[1] + ys * N[1] + zc * C[1], ys * N[2] + zc * C[2]];
+      }
+      return fr === 'eq' ? v : mulT(M, v);
+    }
+    // a quad (or segment) is drawn only when it does not straddle the seam of the all-sky map
+    function quadOk(f) {
+      for (var i = 0; i < f.length; i++) if (!f[i]) return false;
+      if (mode === 'hammer') { for (i = 1; i < f.length; i++) if (Math.abs(f[i][3] - f[0][3]) > 1.5) return false; }
+      return true;
+    }
+    function jump(a, b) { return mode === 'hammer' && Math.abs(a[3] - b[3]) > 1.5; }
+    function limb(ctx) {
+      ctx.beginPath();
+      if (mode === 'hammer') ctx.ellipse(cx, cy + hy, 2 * SQ2 * R, SQ2 * R, 0, 0, 6.2832);
+      else ctx.arc(cx, cy, R, 0, 6.2832);
+    }
+    var vw = mode === 'twin' ? w / 2 : w, fit = fitR(mode, w, h);
+    var fov = mode === 'hammer' ? Math.min(360, 180 * fit / R) : (2 * Math.asin(Math.min(1, (Math.min(vw, h) / 2) / R))) * R2D;
+    var cull = mode === 'hammer' ? { v: [0, 0, 1], cos: -2 } : { v: fr === 'eq' ? C : mulT(M, C), cos: Math.cos(Math.asin(Math.min(1, Math.hypot(vw, h) / 2 / R))) - 0.002 };
+    var cen = fromFrame(fr, s.lam * R2D, mode === 'hammer' ? 0 : s.phi * R2D);
+    return { proj: proj, projF: projF, unvec: unvec, quadOk: quadOk, jump: jump, limb: limb, fov: fov, fit: fit, cull: cull, mode: mode, frame: fr, fast: mode === 'globe' && fr === 'eq',
+      cx: cx, cy: cy, R: R, w: w, h: h, cen: cen, st: s, x0: pass.x0 || 0, x1: pass.x1 != null ? pass.x1 : w, back: !!pass.back, ortho: mode !== 'hammer' };
+  };
+  P._globeUnproj = function (g, x, y) {                  // screen -> [ra, dec] (degrees), else null
+    var P0 = this._passAt(g, x), v = P0 && P0.unvec(x, y); return v ? lonlat(v) : null;
   };
   P._lassoXY = function (g, e) { var r = g.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   P._lassoDown = function (g, e) {
@@ -665,7 +768,7 @@
       ls.tiles.forEach(function (r) {
         var q = g.proj(r.t[1], r.t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (edge < 3) { ctx.moveTo(q[0] + 3.5, q[1]); ctx.arc(q[0], q[1], 3.5, 0, 6.2832); return; }
-        var f = self._tileCorners(g, r.t);
+        var f = self._tileCorners(g, r.t); if (!f) return;
         ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
       ctx.fillStyle = 'rgba(182,255,74,.32)'; ctx.strokeStyle = '#b6ff4a'; ctx.lineWidth = 1.5; ctx.fill(); ctx.stroke();
@@ -688,6 +791,7 @@
   P._globeHit = function (g, e) {
     var sky = g.sky; if (!sky || !g.proj) return null;
     var r = g.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, id = this._tileId();
+    if (g.Ps && g.Ps.length > 1) { g.P = this._passAt(g, x); g.proj = g.P.proj; }
     var ob = this._globeObj(g, x, y); if (ob) return { obj: ob, x: x, y: y, r: r };     // stars and deep-sky objects first
     if (g.fp && g.fp.every(function (p) { return p[2]; })) {
       var ins = false, f = g.fp;
@@ -709,7 +813,7 @@
         var dx = q[0] - x, dy = q[1] - y;
         if (Math.abs(dx) > g.edge + tol || Math.abs(dy) > g.edge + tol) return;
         var f = self._tileCorners(g, t);
-        if (!f.every(function (p) { return p[2]; })) return;
+        if (!f || !f.every(function (p) { return p[2]; })) return;
         // overlapping tiles: the one whose centre is closest wins
         if ((g.edge >= 3 ? inside(f) : (Math.abs(dx) <= tol && Math.abs(dy) <= tol)) && dx * dx + dy * dy < best) { best = dx * dx + dy * dy; hit = t; hv = k; }
       });
@@ -745,6 +849,7 @@
     var p = g.ptr && this._globeUnproj(g, g.ptr[0], g.ptr[1]), parts = [], maps = [];
     if (!p) { g.rd1.textContent = 'RA: \u2013   |   Dec: \u2013'; g.rd2.textContent = ''; return; }
     parts.push('RA: ' + fmtRA(p[0], 2) + ' ' + p[0].toFixed(5), 'Dec: ' + fmtDec(p[1], 1) + ' ' + (p[1] >= 0 ? '+' : '\u2212') + Math.abs(p[1]).toFixed(5));
+    if (g.frame && g.frame !== 'eq') { var pf = toFrame(g.frame, p[0], p[1]), FF = FRAMES[g.frame]; parts.push(FF.lon + ': ' + pf[0].toFixed(4) + '   ' + FF.lat + ': ' + (pf[1] >= 0 ? '+' : '\u2212') + Math.abs(pf[1]).toFixed(4)); }
     if (g.layers.ebv && g.ebvImg) {
       var e = this._ebvAt(g, p[0], p[1]);
       maps.push('E(B-V)=' + (e === null ? '<' + Math.pow(10, g.ebvImg.lo).toFixed(3) : e < 0.1 ? e.toFixed(4) : e < 10 ? e.toFixed(3) : e.toFixed(1)));
@@ -781,7 +886,7 @@
     this._legHere(g);
     g.here = { ra: c ? c[0] : 0, dec: c ? c[1] : 0 };
     g.start = { ra: g.here.ra, dec: g.here.dec, fov: o.fov ? +o.fov : (c || this._mosaicIds() || this._tileId() != null ? 15 : 180) };
-    g.st.lam = g.here.ra * D2R; g.st.phi = g.here.dec * D2R; g.st.R = this._globeSize(g) * 0.48;     // whole sphere first ...
+    var c0 = toFrame(g.frame || 'eq', g.here.ra, g.here.dec); g.st.lam = c0[0] * D2R; g.st.phi = c0[1] * D2R; g.st.R = this._globeFitR(g); g.st.hy = 0;     // whole sphere first ...
     if (g.sky) { this._globeDraw(); this._globeGoTo(g, true); return; }
     g.info.textContent = 'Loading sky map \u2026'; this._globeDraw();
     var url = this.opts.skymap || SKYMAP_URL;
@@ -811,13 +916,16 @@
   P._globeGoTo = function (g, animate, to) {                // to = { ra, dec, fov } (degrees); default: this tile, 15 degrees wide
     var self = this, s = g.st, sz = this._globeSize(g), t0 = performance.now(), dur = animate ? 1500 : 0;
     to = to || g.start;
-    var R1 = Math.min(sz / (2 * Math.sin(0.25 * D2R)), sz / (2 * Math.sin(to.fov / 2 * D2R)));
-    var l0 = s.lam, p0 = s.phi, R0 = s.R, l1 = to.ra * D2R, p1 = to.dec * D2R;
+    var mode = g.mode || 'globe', fit = this._globeFitR(g), c1 = toFrame(g.frame || 'eq', to.ra, to.dec), Rmax = sz / (2 * Math.sin(0.25 * D2R));
+    var R1 = mode === 'globe' ? Math.min(Rmax, sz / (2 * Math.sin(to.fov / 2 * D2R))) : Math.max(fit, Math.min(Rmax, fit * 180 / Math.max(0.5, to.fov)));
+    var l0 = s.lam, p0 = s.phi, R0 = s.R, l1 = c1[0] * D2R, p1 = mode === 'hammer' ? p0 : c1[1] * D2R, h0 = s.hy || 0;
+    var cb = Math.cos(c1[1] * D2R), h1 = mode === 'hammer' ? R1 * SQ2 * Math.sin(c1[1] * D2R) / Math.sqrt(1 + cb) : 0;   // hammer: the target's latitude to the middle
+    if (mode === 'hammer' && R1 <= fit * 1.01) h1 = 0;
     var dl = ((l1 - l0 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
     (g.win || root).cancelAnimationFrame(g._raf);
     (function step(now) {
       var u = dur ? Math.min(1, (now - t0) / dur) : 1, e = 1 - Math.pow(1 - u, 3);
-      s.lam = l0 + dl * e; s.phi = p0 + (p1 - p0) * e; s.R = R0 * Math.pow(R1 / R0, e); self._globeDraw();
+      s.lam = l0 + dl * e; s.phi = p0 + (p1 - p0) * e; s.R = R0 * Math.pow(R1 / R0, e); s.hy = h0 + (h1 - h0) * e; self._globeDraw();
       if (u < 1) g._raf = (g.win || root).requestAnimationFrame(step);
     })(t0);
   };
@@ -1132,40 +1240,43 @@
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     var ctx = g.ctx, s = g.st, cx = w / 2, cy = h / 2, R = s.R, sp = Math.sin(s.phi), cp = Math.cos(s.phi), sky = g.sky;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, w, h);
-    function proj(ra, dec) {                                    // -> [x, y, visible]
-      var l = ra * D2R, p = dec * D2R, dl = l - s.lam, cd = Math.cos(p), sd = Math.sin(p), cl = Math.cos(dl);
-      var c = sp * sd + cp * cd * cl;
-      return [cx - R * cd * Math.sin(dl), cy - R * (cp * sd - sp * cd * cl), c > 0];
-    }
-    g.proj = proj; g.view = { w: w, h: h };
-    var fov = (2 * Math.asin(Math.min(1, (Math.min(w, h) / 2) / R))) * R2D;                // degrees across the shorter side
+    var passes = g.Ps = this._globePasses(g, w, h);
+    g.view = { w: w, h: h }; g.objs = [];
+    for (var pi = 0; pi < passes.length; pi++) {                                           // twin: each globe in its half of the canvas
+    var PJ = g.P = passes[pi], proj = PJ.proj, projF = PJ.projF, s = PJ.st, sp = Math.sin(s.phi), cp = Math.cos(s.phi), cx = PJ.cx;
+    g.proj = proj; var clip = passes.length > 1;
+    if (clip) { ctx.save(); ctx.beginPath(); ctx.rect(PJ.x0, 0, PJ.x1 - PJ.x0, h); ctx.clip(); }
+    var fov = PJ.fov;                                                                      // degrees across the shorter side (all-sky views: 180 at full size)
     // sphere limb + graticule
-    if (R * 1.0 < Math.max(w, h)) { ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.fillStyle = '#0a0f15'; ctx.fill(); ctx.strokeStyle = '#ffffff30'; ctx.lineWidth = 1; ctx.stroke(); }
+    if (PJ.mode !== 'globe' || R * 1.0 < Math.max(w, h)) { PJ.limb(ctx); ctx.fillStyle = '#0a0f15'; ctx.fill(); ctx.strokeStyle = '#ffffff30'; ctx.lineWidth = 1; ctx.stroke(); }
     var step = !g.layers.grid ? 0 : fov > 120 ? 30 : fov > 50 ? 15 : fov > 20 ? 5 : fov > 6 ? 1 : 0.5;
     ctx.strokeStyle = '#ffffff1c'; ctx.lineWidth = 1; ctx.beginPath();
     if (!step) step = 1e9;
-    function path(pts) { var on = false; pts.forEach(function (q) { if (q[2]) { if (on) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; } else on = false; }); }
+    function path(pts) { var on = false, pq = null; pts.forEach(function (q) { if (q[2]) { if (on && !PJ.jump(pq, q)) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; pq = q; } else on = false; }); }
     var d, r2, pts;
     if (g.layers.grid) {                                                         // only the part of the graticule that can be on screen
-      var vr = Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R)) * R2D + step, dc = s.phi * R2D, dlo = Math.max(-90, dc - vr), dhi = Math.min(90, dc + vr);
-      var full = dlo <= -89.9 || dhi >= 89.9 || vr >= 89, rw = full ? 180 : Math.min(180, vr / Math.max(0.01, Math.cos(Math.max(Math.abs(dlo), Math.abs(dhi)) * D2R)));
+      var vr = PJ.mode !== 'globe' ? 180 : Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R)) * R2D + step, dc = s.phi * R2D, dlo = Math.max(-90, dc - vr), dhi = Math.min(90, dc + vr);
+      var full = PJ.mode !== 'globe' || dlo <= -89.9 || dhi >= 89.9 || vr >= 89, rw = full ? 180 : Math.min(180, vr / Math.max(0.01, Math.cos(Math.max(Math.abs(dlo), Math.abs(dhi)) * D2R)));
       var lc = s.lam * R2D, rlo = full ? 0 : lc - rw, rhi = full ? 360 : lc + rw, ds = Math.max(0.02, Math.min(step / 4, vr / 60));
-      for (d = Math.ceil(dlo / step) * step; d <= dhi; d += step) { if (d <= -90 || d >= 90) continue; pts = []; for (r2 = rlo; r2 <= rhi + 1e-9; r2 += ds / Math.max(0.05, Math.cos(d * D2R))) pts.push(proj(r2, d)); pts.push(proj(rhi, d)); path(pts); }
-      for (r2 = Math.ceil(rlo / step) * step; r2 < (full ? 360 : rhi + 1e-9); r2 += step) { pts = []; for (d = dlo; d <= dhi + 1e-9; d += ds) pts.push(proj(r2, d)); pts.push(proj(r2, dhi)); path(pts); }
+      if (PJ.mode !== 'globe') ds = Math.max(ds, 1);
+      for (d = Math.ceil(dlo / step) * step; d <= dhi; d += step) { if (d <= -90 || d >= 90) continue; pts = []; for (r2 = rlo; r2 <= rhi + 1e-9; r2 += ds / Math.max(0.05, Math.cos(d * D2R))) pts.push(projF(r2, d)); pts.push(projF(rhi, d)); path(pts); }
+      for (r2 = Math.ceil(rlo / step) * step; r2 < (full ? 360 : rhi + 1e-9); r2 += step) { pts = []; for (d = dlo; d <= dhi + 1e-9; d += ds) pts.push(projF(r2, d)); pts.push(projF(r2, dhi)); path(pts); }
     }
     ctx.stroke();
-    if (!sky) return;
+    if (!sky) { if (clip) ctx.restore(); continue; }
     // Milky Way: galactic brightness raster (see scripts/make_tiling.py), sampled per screen pixel
     this._globeMW(g, ctx, w, h, cx, cy, R);
-    g.objs = [];                                               // what is drawn (screen x, y, kind, ref): for hover and click
+    // g.objs: what is drawn (screen x, y, kind, ref): for hover and click
     // stars (brightest first; the magnitude limit follows the field of view)
     if (g.layers.stars && g.stars) {
       var S = g.stars, lim = fov > 140 ? 4 : fov > 80 ? 5 : fov > 40 ? 6 : fov > 20 ? 7 : 8.4, lo = 0, hi = S.n;
       while (lo < hi) { var mid = (lo + hi) >> 1; if (S.mag[mid] <= lim) lo = mid + 1; else hi = mid; }
       ctx.fillStyle = 'rgba(232,232,222,.85)';
       for (var i = 0; i < lo; i++) {
-        var dl = S.ra[i] - s.lam, cl = Math.cos(dl), c = sp * S.sd[i] + cp * S.cd[i] * cl; if (c <= 0) continue;
-        var x = cx - R * S.cd[i] * Math.sin(dl), y = cy - R * (cp * S.sd[i] - sp * S.cd[i] * cl); if (x < -3 || x > w + 3 || y < -3 || y > h + 3) continue;
+        if (PJ.fast) { var dl = S.ra[i] - s.lam, cl = Math.cos(dl), c = sp * S.sd[i] + cp * S.cd[i] * cl; if (c <= 0) continue;
+          var x = cx - R * S.cd[i] * Math.sin(dl), y = cy - R * (cp * S.sd[i] - sp * S.cd[i] * cl); }
+        else { var qs = proj(S.ra[i] * R2D, Math.asin(S.sd[i]) * R2D); if (!qs[2]) continue; x = qs[0]; y = qs[1]; }
+        if (x < -3 || x > w + 3 || y < -3 || y > h + 3) continue;
         g.objs.push([x, y, 0, i]);
         var rr = Math.max(0.55, 0.42 * (8.8 - S.mag[i])) * (fov < 20 ? 1.25 : 1);
         if (rr < 1) ctx.fillRect(x - rr, y - rr, 2 * rr, 2 * rr); else { ctx.beginPath(); ctx.arc(x, y, rr, 0, 6.2832); ctx.fill(); }
@@ -1174,7 +1285,7 @@
     // deep-sky objects: galaxies, globular clusters, planetary nebulae, galaxy clusters (ACO), galactic nebulae
     if (sky.dso) {
       var mlim = fov > 100 ? 9 : fov > 50 ? 11 : fov > 25 ? 12.5 : 99, lab = fov < 10;
-      var v0 = cp * Math.cos(s.lam), v1 = cp * Math.sin(s.lam), v2 = sp, vmin = Math.cos(Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R))) - 0.002;     // view centre; cosine of the angular radius of the canvas
+      var v0 = PJ.cull.v[0], v1 = PJ.cull.v[1], v2 = PJ.cull.v[2], vmin = PJ.cull.cos;     // view centre (equatorial); cosine of the angular radius of the canvas
       ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.lineWidth = 1;
       [['gal', '#d08fd0', function (x, y) { ctx.moveTo(x + 4.5, y); ctx.ellipse(x, y, 4.5, 2.4, 0, 0, 6.2832); }],
        ['gc', '#3d8bff', function (x, y) { ctx.moveTo(x + 3.6, y); ctx.arc(x, y, 3.6, 0, 6.2832); ctx.moveTo(x - 3.6, y); ctx.lineTo(x + 3.6, y); ctx.moveTo(x, y - 3.6); ctx.lineTo(x, y + 3.6); }],
@@ -1193,8 +1304,10 @@
           if (!nomag && ((m !== null && m > mlim) || (m === null && mlim < 13))) break;
           if (flt && !passF(flt, o)) continue;
           if (o[7] * v0 + o[8] * v1 + o[9] * v2 < vmin) continue;                                         // outside the field of view (no trig needed)
-          var dl = o[4] - s.lam, cl = Math.cos(dl), c = sp * o[6] + cp * o[5] * cl; if (c <= 0) continue;
-          var x = cx - R * o[5] * Math.sin(dl), y = cy - R * (cp * o[6] - sp * o[5] * cl); if (x < -8 || x > w + 8 || y < -8 || y > h + 8) continue;
+          if (PJ.fast) { var dl = o[4] - s.lam, cl = Math.cos(dl), c = sp * o[6] + cp * o[5] * cl; if (c <= 0) continue;
+            var x = cx - R * o[5] * Math.sin(dl), y = cy - R * (cp * o[6] - sp * o[5] * cl); }
+          else { var qo = proj(o[1], o[2]); if (!qo[2]) continue; x = qo[0]; y = qo[1]; }
+          if (x < -8 || x > w + 8 || y < -8 || y > h + 8) continue;
           G[2](x, y); g.objs.push([x, y, 1, o, G[0]]); if (lab) names.push([o[0], x, y]);
         }
         ctx.stroke(); ctx.globalAlpha = 0.8; names.forEach(function (n) { ctx.fillText(n[0], n[1] + 7, n[2] + 3); }); ctx.globalAlpha = 1;
@@ -1219,7 +1332,7 @@
         if (t === skip || t[0] === id || mid[t[0]]) return;
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (!big && edge < 2) { ctx.rect(q[0] - 1, q[1] - 1, 2, 2); return; }
-        var f = self._tileCorners(g, t);
+        var f = self._tileCorners(g, t); if (!f) return;
         ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
     });
@@ -1231,7 +1344,7 @@
         if (t === skip || t[0] === id || mid[t[0]]) return;
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (!big && edge < 2) { ctx.rect(q[0] - 1, q[1] - 1, 2, 2); return; }
-        var f = self._tileCorners(g, t);
+        var f = self._tileCorners(g, t); if (!f) return;
         ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
       ctx.fillStyle = REL[k][1] + (big ? ',.22)' : ',.6)'); ctx.strokeStyle = REL[k][1] + ',.85)'; ctx.fill(); if (big) ctx.stroke();
@@ -1241,7 +1354,7 @@
       sky.tiles[g.hl].forEach(function (t) {
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (!big && edge < 2) { ctx.rect(q[0] - 1, q[1] - 1, 2, 2); return; }
-        var f = self._tileCorners(g, t);
+        var f = self._tileCorners(g, t); if (!f) return;
         ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
       ctx.fillStyle = 'rgba(40,220,255,.35)'; ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1; ctx.fill(); if (big) ctx.stroke(); else { ctx.fillStyle = '#28dcff'; ctx.fill(); }
@@ -1252,13 +1365,13 @@
         if (g.off[r.k]) return;
         var q = proj(r.t[1], r.t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (edge < 3) { ctx.moveTo(q[0] + 3.5, q[1]); ctx.arc(q[0], q[1], 3.5, 0, 6.2832); return; }
-        var f = self._tileCorners(g, r.t);
+        var f = self._tileCorners(g, r.t); if (!f) return;
         ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.lineTo(f[3][0], f[3][1]); ctx.lineTo(f[0][0], f[0][1]);
       });
       ctx.fillStyle = 'rgba(255,122,217,.30)'; ctx.strokeStyle = '#ff7ad9'; ctx.lineWidth = 1.5; ctx.fill(); ctx.stroke();
     }
-    if (g.sel) {
-      var sf = this._tileCorners(g, g.sel.t);
+    var sf = g.sel && this._tileCorners(g, g.sel.t);
+    if (sf) {
       ctx.beginPath(); ctx.moveTo(sf[0][0], sf[0][1]); ctx.lineTo(sf[1][0], sf[1][1]); ctx.lineTo(sf[2][0], sf[2][1]); ctx.lineTo(sf[3][0], sf[3][1]); ctx.closePath();
       ctx.fillStyle = 'rgba(40,220,255,.4)'; ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1.5; ctx.fill(); ctx.stroke();
       if (edge < 4) { ctx.beginPath(); ctx.arc((sf[0][0] + sf[2][0]) / 2, (sf[0][1] + sf[2][1]) / 2, 6, 0, 6.2832); ctx.stroke(); }
@@ -1287,7 +1400,7 @@
         ctx.fillStyle = bk ? 'rgba(110,55,10,.35)' : 'rgba(255,140,20,.55)'; ctx.strokeStyle = bk ? '#8a5a2a' : '#ff8c14'; ctx.lineWidth = 1.5; ctx.setLineDash(bk ? [4, 3] : []);
         ctx.beginPath();
         if (edge < 3) { if (!bk) ctx.rect(q[0] - 2, q[1] - 2, 4, 4); }
-        else { var f = self._tileCorners(g, t); if (!f.every(function (p) { return p[2]; })) { ctx.setLineDash([]); return; } f.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.closePath(); }
+        else { var f = self._tileCorners(g, t); if (!f || !f.every(function (p) { return p[2]; })) { ctx.setLineDash([]); return; } f.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.closePath(); }
         ctx.fill(); if (edge >= 3) ctx.stroke(); ctx.setLineDash([]);
       });
     } else if (g.footprint) {
@@ -1299,10 +1412,13 @@
       ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
       if (edge * 1 < 3) { var hq = proj(g.here.ra, g.here.dec); ctx.beginPath(); ctx.arc(hq[0], hq[1], 5, 0, 6.2832); ctx.stroke(); }
     }
-    var ra0 = (s.lam * R2D + 360) % 360, de0 = s.phi * R2D;
+    if (clip) ctx.restore();
+    }
+    g.P = passes[0]; g.proj = g.P.proj; PJ = g.P; s = g.st;
+    var FR = FRAMES[PJ.frame], ra0 = (s.lam * R2D + 360) % 360, de0 = PJ.mode === 'hammer' ? 0 : s.phi * R2D;
     this._globeReadout(g);
     g.cred.style.display = g.layers.gaia && g.gaiaImg ? '' : 'none';
-    g.info.textContent = fov.toFixed(fov < 10 ? 1 : 0) + '° wide · centre ' + ra0.toFixed(2) + ', ' + (de0 >= 0 ? '+' : '−') + Math.abs(de0).toFixed(2);
+    g.info.textContent = (PJ.mode === 'globe' ? fov.toFixed(fov < 10 ? 1 : 0) + '° wide · ' : MODES[PJ.mode] + ' · ') + 'centre ' + (PJ.frame === 'eq' ? '' : FR.lon + ', ' + FR.lat + ' ') + ra0.toFixed(2) + ', ' + (de0 >= 0 ? '+' : '−') + Math.abs(de0).toFixed(2);
   };
 
   // exposure depth per DR1 tile (depth.bin, `eusurvey depth`): fraction of the tile area with >= N exposures, N = 1..16, whole plan
@@ -1522,10 +1638,10 @@
   // drawing: depth (exposure count) under everything else of the survey, then field outlines, then the current pointing
   P._rsdDraw = function (g, ctx, proj, w, h, R0, fov) {
     var R = g.rsd; if (!R || !(g.rsdOn.fields || g.rsdOn.depth)) return;
-    var s = g.st, v0 = Math.cos(s.phi) * Math.cos(s.lam), v1 = Math.cos(s.phi) * Math.sin(s.lam), v2 = Math.sin(s.phi);
-    var vmin = Math.cos(Math.min(Math.PI / 2, Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R0)) + 1.2 * D2R)), t = g.rsdT;
+    var PJ = g.P, v0 = PJ.cull.v[0], v1 = PJ.cull.v[1], v2 = PJ.cull.v[2], t = g.rsdT;
+    var vmin = PJ.mode === 'globe' ? Math.cos(Math.min(Math.PI / 2, Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R0)) + 1.2 * D2R)) : -2;
     function quad(G, i, c) { var k = 8 * i, a = proj(G.cor[k], G.cor[k + 1]), b = proj(G.cor[k + 2], G.cor[k + 3]), d = proj(G.cor[k + 4], G.cor[k + 5]), e = proj(G.cor[k + 6], G.cor[k + 7]);
-      if (!(a[2] && b[2] && d[2] && e[2])) return false; c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.lineTo(a[0], a[1]); return true; }
+      if (!(a[2] && b[2] && d[2] && e[2]) || !PJ.quadOk([a, b, d, e])) return false; c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.lineTo(a[0], a[1]); return true; }
     function seen(G, i) { return G.vec[3 * i] * v0 + G.vec[3 * i + 1] * v1 + G.vec[3 * i + 2] * v2 >= vmin; }
     if (g.rsdOn.depth) {
       var sc = (fov > 60 ? 0.5 : 1) * (g.fast ? 0.5 : 1), W = Math.max(1, Math.round(w * sc)), H = Math.max(1, Math.round(h * sc));
@@ -1592,7 +1708,7 @@
       var col = SPECIAL[n].col, cx = 0, cy = 0, m = 0; ctx.beginPath();
       sp[n].forEach(function (i) {
         var k = 8 * i, q = [0, 2, 4, 6].map(function (o) { return proj(G.cor[k + o], G.cor[k + o + 1]); });
-        if (!q.every(function (p) { return p[2]; })) return;
+        if (!q.every(function (p) { return p[2]; }) || !g.P.quadOk(q)) return;
         ctx.moveTo(q[0][0], q[0][1]); ctx.lineTo(q[1][0], q[1][1]); ctx.lineTo(q[2][0], q[2][1]); ctx.lineTo(q[3][0], q[3][1]); ctx.lineTo(q[0][0], q[0][1]);
         q.forEach(function (p) { cx += p[0]; cy += p[1]; m++; });
       });
@@ -1639,9 +1755,23 @@
   P.off = function (name, fn) { var a = this._ev[name]; if (a) this._ev[name] = a.filter(function (f) { return f !== fn; }); return this; };
   // fly to a position (degrees); fov = width of the view in degrees (default: the current width)
   P.goTo = function (ra, dec, fov) {
-    var g = this._gd, s = g.st, sz = this._globeSize(g);
-    var cur = Math.min(180, 2 * Math.asin(Math.min(1, sz / (2 * s.R))) * R2D);
+    var g = this._gd, cur = g.P ? Math.min(180, g.P.fov) : 180;
     g.searched = true; this._globeGoTo(g, true, { ra: +ra, dec: +dec, fov: fov ? +fov : cur });
+  };
+  // view mode ('globe', 'twin', 'hammer') and coordinate frame ('eq', 'ecl', 'gal'); the centre of the view stays where it is
+  P.view = function (o) {
+    var g = this._gd, s = g.st; o = o || {};
+    if (!o.mode && !o.frame) return { mode: g.mode, frame: g.frame };
+    var c = g.P ? g.P.cen : fromFrame(g.frame, s.lam * R2D, s.phi * R2D);
+    if (o.frame && FRAMES[o.frame]) g.frame = o.frame;
+    var m0 = g.mode; if (o.mode && MODES[o.mode]) g.mode = o.mode;
+    var cf = toFrame(g.frame, c[0], c[1]); s.lam = cf[0] * D2R; s.phi = g.mode === 'hammer' ? 0 : cf[1] * D2R; s.hy = 0;
+    if (g.mode === 'hammer' && g.frame === 'gal' && (m0 !== 'hammer' || o.frame)) s.lam = 0;            // galactic all-sky map: centre on the Galactic centre
+    if (g.mode !== m0 || g.mode !== 'globe') s.R = this._globeFitR(g);
+    if (g.modeSel) { g.modeSel.value = g.mode; g.frameSel.value = g.frame; g.twinCtl.style.display = g.mode === 'twin' ? '' : 'none'; }
+    if (g.mode === 'twin' && (g.link !== false || !g.st2)) g.st2 = { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi };
+    this._globeDraw(); this._emit('view', { mode: g.mode, frame: g.frame });
+    return { mode: g.mode, frame: g.frame };
   };
   P.home = function () { this._globeGoTo(this._gd, true); };
   P.search = function (text) { var g = this._gd; g.q.value = text; this._globeSearch(g, text); };
@@ -1707,7 +1837,7 @@
     '.eus-gsel{color:#28dcff}' +
     '.eus-gsel a{color:#28dcff;text-decoration:underline;cursor:pointer}' +
     '.eus-gtip{position:absolute;background:#0b1118f2;border:1px solid #ffffff40;border-radius:4px;padding:3px 7px;font-size:12px;color:#e8eef5;pointer-events:none;white-space:nowrap}' +
-    '.eus-gcred{position:absolute;right:6px;bottom:4px;font-size:10px;color:#ffffffa0;pointer-events:none;text-shadow:0 0 3px #000}.eus-gpsep{flex-basis:100%;height:0}.eus-gpspec span{font-style:italic}.eus-rgrp{display:contents}.eus-gprel span{font-weight:600}' +
+    '.eus-gcred{position:absolute;right:6px;bottom:4px;font-size:10px;color:#ffffffa0;pointer-events:none;text-shadow:0 0 3px #000}.eus-gtwin{display:inline-flex;gap:6px;align-items:center}.eus-gsel2{background:#0d1117;color:#d0d6dd;border:1px solid #ffffff30;border-radius:4px;font-size:11px;padding:1px 3px}.eus-gpsep{flex-basis:100%;height:0}.eus-gpspec span{font-style:italic}.eus-rgrp{display:contents}.eus-gprel span{font-weight:600}' +
     '.eus-gpar{display:flex;flex-wrap:wrap;gap:3px 12px;padding:5px 10px;border-top:1px solid #ffffff20;color:#b9c0c9;font-size:11px}' +
     '.eus-gp{display:flex;align-items:center;gap:4px;cursor:pointer}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
@@ -1741,7 +1871,7 @@
   function autoInit() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-eusurvey]'), function (e) {
       if (e._eus) return; var d = e.dataset, c = list(d.center);
-      e._eus = create(e, { skymap: d.skymap, skyextra: d.skyextra, proxy: d.proxy, height: d.height, fov: d.fov,
+      e._eus = create(e, { skymap: d.skymap, skyextra: d.skyextra, proxy: d.proxy, height: d.height, fov: d.fov, view: d.view, frame: d.frame,
         center: c && c.length === 2 ? c.map(Number) : undefined, tile: d.tile, tiles: list(d.tiles) });
     });
   }

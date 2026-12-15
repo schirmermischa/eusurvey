@@ -64,9 +64,22 @@ MIT
 
 ## Gaia DR4 background
 
-"Gaia DR4 sky" in the Maps row puts the Gaia DR4 all-sky image (`web/data/gaia_dr4.jpg`, 4096 × 2048, 1.2 MB) behind
-the map, in place of the shaded Milky Way and Magellanic Clouds. It is loaded only when switched on.
+"Gaia DR4 sky" in the Maps row puts the Gaia DR4 all-sky image behind the map, in place of the shaded Milky Way and
+Magellanic Clouds: `web/data/gaia_dr4.jpg` (4096 × 2048, 1.2 MB) when switched on, and `gaia_dr4_8k.jpg`
+(8192 × 4096, 4.9 MB) once the view is zoomed in further than the first one resolves (`gaiaHi: false` never loads it).
 Credit: ESA/Gaia/DPAC, S. Moreira, A. Moitinho, CC BY-SA 3.0 IGO (see `web/data/CREDITS.md`).
 To rebuild it from a newer or larger source image (needs Pillow: `pip install -e .[image]`):
 
-    eusurvey gaia data/Gaia-dr4-rgb-cartesian-8000x4000.png --width 4096
+    eusurvey gaia -o web/data/gaia_dr4.jpg --width 4096                 # default source: data/gaia*hammer*.png
+    eusurvey gaia -o web/data/gaia_dr4_8k.jpg --width 8192 --quality 82
+
+Plate-carrée and Hammer sources are both accepted (detected from the image title or file name, or `--projection`).
+
+## Views and frames
+
+The "View" row switches between the globe, two globes side by side (front and back; "Linked" keeps the right one on
+the far side of the left one, otherwise each turns on its own; "Polar" and "Equatorial" presets), and a Hammer
+equal-area all-sky map (drag turns the central meridian and moves it up and down, the wheel zooms). "Frame" puts the
+graticule, the view centre and "north up" in equatorial, ecliptic or galactic coordinates; every overlay keeps its place
+on the sky. In code: `survey.view({mode: 'globe' | 'twin' | 'hammer', frame: 'eq' | 'ecl' | 'gal'})`, or the
+`view` / `frame` options.

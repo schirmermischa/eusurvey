@@ -2,10 +2,10 @@
 
 The code of eusurvey is under the MIT licence (see `LICENSE`). The data files below keep their own licences.
 
-## gaia_dr4.jpg
+## gaia_dr4.jpg, gaia_dr4_8k.jpg
 
-All-sky image from Gaia DR4 (`gaiadr4.gaia_source`), RGB, plate carrée projection in galactic coordinates,
-downsampled from 8000 × 4000 to 4096 × 2048 pixels (`eusurvey gaia`).
+All-sky image from Gaia DR4 (`gaiadr4.gaia_source`), RGB, in galactic coordinates: resampled from the
+16000 × 8000 Hammer-projection image to plate carrée at 4096 × 2048 and 8192 × 4096 pixels (`eusurvey gaia`).
 
 - Credit: ESA/Gaia/DPAC, Sandro Moreira, André Moitinho
 - Licence: CC BY-SA 3.0 IGO (https://creativecommons.org/licenses/by-sa/3.0/igo/), or the ESA Standard Licence
