@@ -67,7 +67,7 @@ MIT
 "Gaia DR4 sky" in the Maps row puts the Gaia DR4 all-sky image behind the map, in place of the shaded Milky Way and
 Magellanic Clouds: `web/data/gaia_dr4.jpg` (4096 × 2048, 1.2 MB) when switched on, and `gaia_dr4_8k.jpg`
 (8192 × 4096, 4.9 MB) once the view is zoomed in further than the first one resolves (`gaiaHi: false` never loads it).
-Credit: ESA/Gaia/DPAC, S. Moreira, A. Moitinho, CC BY-SA 3.0 IGO (see `web/data/CREDITS.md`).
+Credit: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO (see `web/data/CREDITS.md`).
 To rebuild it from a newer or larger source image (needs Pillow: `pip install -e .[image]`):
 
     eusurvey gaia -o web/data/gaia_dr4.jpg --width 4096                 # default source: data/gaia*hammer*.png
@@ -83,4 +83,7 @@ equal-area all-sky map (drag turns it in longitude and latitude, the wheel zooms
 equatorial view in every mode (front + back: north left and south right, or opposite sides of the equator). "Frame" puts the
 graticule, the view centre and "north up" in equatorial, ecliptic or galactic coordinates; every overlay keeps its place
 on the sky. In code: `survey.view({mode: 'globe' | 'twin' | 'hammer', frame: 'eq' | 'ecl' | 'gal'})`, or the
-`view` / `frame` options.
+`view` / `frame` options. With the globes unlinked, the wheel zooms only the globe under the pointer.
+
+The "Euclid now" line under the map counts up through the current observation (e.g. 51 s / 996 s); click it to
+centre the view on the current pointing, which the map marks with a small Euclid spacecraft.

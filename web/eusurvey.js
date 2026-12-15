@@ -234,14 +234,15 @@
     // interaction
     var drag = null, moved = 0, ptrs = new Map(), pinch = null, tapT = 0, tapP = null;
     function gsize() { return self._globeSize(g); }
-    function setR(R) { var sz = gsize(), f = self._globeFitR(g), R0 = g.st.R; g.st.R = Math.max(f * 0.62, Math.min(sz / (2 * Math.sin(0.25 * D2R)), R)); if (g.st.hy) g.st.hy *= g.st.R / R0; self._globeDraw(); }
-    g._zoomBy = function (k) { (g.win || root).cancelAnimationFrame(g._raf); setR(g.st.R * k); };
+    function zs() { return g.mode === 'twin' && g.link === false && g.focusBack && g.st2 ? g.st2 : g.st; }        // unlinked twins: the globe under the pointer zooms
+    function setR(R) { var q = zs(), sz = gsize(), f = self._globeFitR(g), R0 = q.R; q.R = Math.max(f * 0.62, Math.min(sz / (2 * Math.sin(0.25 * D2R)), R)); if (q.hy) q.hy *= q.R / R0; self._globeDraw(); }
+    g._zoomBy = function (k) { (g.win || root).cancelAnimationFrame(g._raf); setR(zs().R * k); };
     function twoDist() { var a = Array.from(ptrs.values()); return Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); }
     g.cv.addEventListener('pointerdown', function (e) {
       if (e.button === 1) { self._lassoDown(g, e); return; }          // middle button: lasso, never a rotation
       (g.win || root).cancelAnimationFrame(g._raf); try { g.cv.setPointerCapture(e.pointerId); } catch (x) { /* inactive pointer */ } ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-      if (ptrs.size === 1) { drag = [e.clientX, e.clientY]; moved = 0; g.cv.classList.add('eus-gdrag'); var rr = g.cv.getBoundingClientRect(); g.dragBack = g.mode === 'twin' && e.clientX - rr.left >= rr.width / 2; }
-      else if (ptrs.size === 2) { drag = null; moved += 10; g.tip.style.display = 'none'; pinch = { d: Math.max(1, twoDist()), R: g.st.R }; }   // second finger: pinch instead of rotate
+      if (ptrs.size === 1) { drag = [e.clientX, e.clientY]; moved = 0; g.cv.classList.add('eus-gdrag'); var rr = g.cv.getBoundingClientRect(); g.dragBack = g.focusBack = g.mode === 'twin' && e.clientX - rr.left >= rr.width / 2; }
+      else if (ptrs.size === 2) { drag = null; moved += 10; g.tip.style.display = 'none'; pinch = { d: Math.max(1, twoDist()), R: zs().R }; }   // second finger: pinch instead of rotate
     });
     g.cred = el('div', 'eus-gcred', g.body, GAIA_CREDIT); g.cred.style.display = 'none';
     g.tip = el('div', 'eus-gtip', g.body); g.tip.style.display = 'none'; g.pp = el('div', 'eus-gpop', g.body);
@@ -249,13 +250,14 @@
     g.cv.addEventListener('pointermove', function (e) {
       if (g.ls && (g.ls.down || (g.ls.mode === 'poly' && !g.ls.done))) { self._lassoMove(g, e); if (g.ls.down) return; }
       if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      if (!ptrs.size || ptrs.size === 1 && !drag) { var rf = g.cv.getBoundingClientRect(); g.focusBack = g.mode === 'twin' && e.clientX - rf.left >= rf.width / 2; }
       if (pinch && ptrs.size === 2) { setR(pinch.R * twoDist() / pinch.d); return; }
       if (!drag) { if (!ptrs.size) self._globeHover(g, e); return; }
       g.tip.style.display = 'none'; var s = g.st, dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; moved += Math.abs(dx) + Math.abs(dy);
       if (g.mode === 'hammer') { s.lam = (s.lam + dx / (s.R * SQ2 * Math.max(0.2, Math.cos(s.phi)))) % (2 * Math.PI); s.phi = Math.max(-1.5708, Math.min(1.5708, s.phi + dy / (s.R * SQ2))); s.hy = 0; g.preset = ''; if (g.presetSel) g.presetSel.value = ''; }   // all-sky: turn in longitude and latitude
       else {
-        var q = s; if (g.dragBack) { q = g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi }; if (g.link !== false) { q.lam = (s.lam + Math.PI) % (2 * Math.PI); q.phi = -s.phi; } }
-        q.lam = (q.lam + dx / (s.R * Math.max(0.05, Math.cos(q.phi)))) % (2 * Math.PI); if (q.lam < 0) q.lam += 2 * Math.PI; q.phi = Math.max(-1.5708, Math.min(1.5708, q.phi + dy / s.R));
+        var q = s; if (g.dragBack) { q = g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R }; if (g.link !== false) { q.lam = (s.lam + Math.PI) % (2 * Math.PI); q.phi = -s.phi; } }
+        var qR = q.R || s.R; q.lam = (q.lam + dx / (qR * Math.max(0.05, Math.cos(q.phi)))) % (2 * Math.PI); if (q.lam < 0) q.lam += 2 * Math.PI; q.phi = Math.max(-1.5708, Math.min(1.5708, q.phi + dy / qR));
         if (g.dragBack && g.link !== false) { s.lam = (q.lam + Math.PI) % (2 * Math.PI); s.phi = -q.phi; }            // linked: the left globe shows the far side of the right one
       }
       if (g.presetSel && g.presetSel.value) g.presetSel.value = '';
@@ -308,7 +310,7 @@
     g.cv.addEventListener('mouseup', function (e) { if (e.button === 1) self._lassoUp(g, e); });     // mouseup, not pointerup: Firefox allows the clipboard write here
     g.cv.addEventListener('pointerup', up); g.cv.addEventListener('pointercancel', up);
     g.cv.addEventListener('wheel', function (e) {
-      e.preventDefault(); (g.win || root).cancelAnimationFrame(g._raf); setR(g.st.R * Math.exp(-e.deltaY * 0.0015));
+      e.preventDefault(); (g.win || root).cancelAnimationFrame(g._raf); var rw = g.cv.getBoundingClientRect(); g.focusBack = e.clientX - rw.left >= rw.width / 2; setR(zs().R * Math.exp(-e.deltaY * 0.0015));
     }, { passive: false });
     g.cv.addEventListener('dblclick', function () { if (Date.now() - (g._dtap || 0) > 600) self._globeGoTo(g, true); });   // not twice for a touch double-tap
     this._globeLayout(g);
@@ -326,7 +328,7 @@
     { ra: 13.187, dec: -72.829, c: [[1.2, 0.7, 45, 0.42]] }                                    // SMC (extent ~ 5.3 x 3.2 deg)
   ];
   CLOUDS.forEach(function (m) { var a = m.ra * D2R, d = m.dec * D2R; m.sa = Math.sin(a); m.ca = Math.cos(a); m.sd = Math.sin(d); m.cd = Math.cos(d); m.v = [m.cd * m.ca, m.cd * m.sa, m.sd]; });
-  var GAIA_CREDIT = 'Image: ESA/Gaia/DPAC, S. Moreira, A. Moitinho (CC BY-SA 3.0 IGO)';
+  var GAIA_CREDIT = 'Image: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO';
   function gaiaUrl(self) { return self.opts.gaia || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'gaia_dr4.jpg'; }
   // the 4096 x 2048 image first; the 8192 x 4096 one (gaia_dr4_8k.jpg, opts.gaiaHi; false: never) once the view is zoomed in beyond the first one's pixels
   function gaiaHiUrl(self) { return self.opts.gaiaHi != null ? self.opts.gaiaHi : gaiaUrl(self).replace(/(\.[a-z]+)$/i, '_8k$1'); }
@@ -632,7 +634,7 @@
     var tw = g.twinCtl = el('span', 'eus-gtwin', row);
     var ll = el('label', 'eus-gp', tw), lc = el('input', 'eus-cb', ll); lc.type = 'checkbox'; lc.checked = true; lc.dataset.view = 'link'; lc.style.setProperty('--c', '#8fa3b8'); el('span', '', ll, 'Linked');
     ll.title = 'Linked: the right globe always shows the far side of the left one, and both turn together';
-    lc.addEventListener('change', function () { g.link = lc.checked; if (!lc.checked) g.st2 = { lam: (g.st.lam + Math.PI) % (2 * Math.PI), phi: -g.st.phi }; self._globeDraw(); });
+    lc.addEventListener('change', function () { g.link = lc.checked; if (!lc.checked) g.st2 = { lam: (g.st.lam + Math.PI) % (2 * Math.PI), phi: -g.st.phi, R: g.st.R }; self._globeDraw(); });
     tw.style.display = g.mode === 'twin' ? '' : 'none';
     sm.addEventListener('change', function () { self.view({ mode: sm.value }); });
     sf.addEventListener('change', function () { self.view({ frame: sf.value }); });
@@ -641,14 +643,14 @@
   // the globes to draw: one, or two side by side (twin: left = g.st, right = g.st2, or the far side of the left one while they are linked)
   P._globePasses = function (g, w, h) {
     if (g.mode !== 'twin') return [this._globeProj(g, w, h)];
-    var s = g.st, s2 = g.link !== false ? { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R } : (g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi });
-    s2.R = s.R;
+    var s = g.st, s2 = g.link !== false ? { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R } : (g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R });
+    if (!s2.R) s2.R = s.R;
     return [this._globeProj(g, w, h, { st: s, cx: w / 4, x0: 0, x1: w / 2 }), this._globeProj(g, w, h, { st: s2, cx: 3 * w / 4, x0: w / 2, x1: w, back: true })];
   };
   P._passAt = function (g, x) { var P0 = g.Ps; if (!P0) return g.P; for (var i = 0; i < P0.length; i++) if (x >= P0[i].x0 && x < P0[i].x1) return P0[i]; return P0[P0.length - 1]; };
   P._globeProj = function (g, w, h, pass) {
     pass = pass || {};
-    var s = pass.st || g.st, R = g.st.R, mode = g.mode || 'globe', fr = g.frame || 'eq', M = FRAMES[fr].M, cx = pass.cx != null ? pass.cx : w / 2, cy = h / 2;
+    var s = pass.st || g.st, R = s.R || g.st.R, mode = g.mode || 'globe', fr = g.frame || 'eq', M = FRAMES[fr].M, cx = pass.cx != null ? pass.cx : w / 2, cy = h / 2;
     var cl0 = Math.cos(s.lam), sl0 = Math.sin(s.lam), sp = Math.sin(s.phi), cp = Math.cos(s.phi);
     var C = [cp * cl0, cp * sl0, sp], E = [-sl0, cl0, 0], N = [-sp * cl0, -sp * sl0, cp];           // view centre, east, north (frame)
     var hy = mode === 'hammer' ? (g.st.hy || 0) : 0;
@@ -1242,7 +1244,7 @@
     var passes = g.Ps = this._globePasses(g, w, h);
     g.view = { w: w, h: h }; g.objs = [];
     for (var pi = 0; pi < passes.length; pi++) {                                           // twin: each globe in its half of the canvas
-    var PJ = g.P = passes[pi], proj = PJ.proj, projF = PJ.projF, s = PJ.st, sp = Math.sin(s.phi), cp = Math.cos(s.phi), cx = PJ.cx;
+    var PJ = g.P = passes[pi], proj = PJ.proj, projF = PJ.projF, s = PJ.st, sp = Math.sin(s.phi), cp = Math.cos(s.phi), cx = PJ.cx; R = PJ.R;
     g.proj = proj; var clip = passes.length > 1;
     if (clip) { ctx.save(); ctx.beginPath(); ctx.rect(PJ.x0, 0, PJ.x1 - PJ.x0, h); ctx.clip(); }
     var fov = PJ.fov;                                                                      // degrees across the shorter side (all-sky views: 180 at full size)
@@ -1455,6 +1457,8 @@
   // rsd.bin (written by `eusurvey rsd`): fields (observations) and pointings (dithers) of the reference survey, ecliptic
   // attitude + position angle. Each footprint is a DX x DY rectangle centred on the attitude, DX along the position
   // angle (east of ecliptic north); corners by gnomonic deprojection, then rotated to equatorial J2000.
+  var EUCLID_ICON = 'data:image/png;base64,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';   // Euclid spacecraft, 96 px (from data/Euclid_spacecraft_*.png)
+  var euclidImg = null; function euclidIcon(onload) { if (!euclidImg && typeof Image !== 'undefined') { euclidImg = new Image(); euclidImg.onload = onload; euclidImg.src = EUCLID_ICON; } return euclidImg && euclidImg.complete ? euclidImg : null; }
   var RSD_COLORS = { WIDE_SURVEY: '#5fa8ff', DEEP_SURVEY_N: '#ff7a5c', DEEP_SURVEY_S: '#ff5ca8', DEEP_SURVEY_FORNAX: '#c07aff', CALIBRATION: '#7bd88f', NONE: '#9aa4ae' };
   var RSD_LABELS = { WIDE_SURVEY: 'EWS', DEEP_SURVEY_N: 'EDF-N', DEEP_SURVEY_S: 'EDF-S', DEEP_SURVEY_FORNAX: 'EDF-F', CALIBRATION: 'Calibration', NONE: 'Other' };
   var RSD_ORDER = ['WIDE_SURVEY', 'DEEP_SURVEY_N', 'DEEP_SURVEY_S', 'DEEP_SURVEY_FORNAX', 'CALIBRATION', 'NONE'];   // EWS, then the deep fields as a group
@@ -1544,7 +1548,8 @@
     g.rsdSl = el('input', 'eus-rsds', tr); g.rsdSl.type = 'range'; g.rsdSl.min = 0; g.rsdSl.max = 1000; g.rsdSl.step = 1;
     g.rsdPlay = el('button', 'eus-gqb', tr, '▶'); g.rsdPlay.type = 'button'; g.rsdPlay.title = 'Play the survey up to the end';
     g.rsdNow = el('button', 'eus-gqb', tr, 'Now'); g.rsdNow.type = 'button'; g.rsdNow.title = 'Set the date to now and show where Euclid observes';
-    g.rsdTxt = el('div', 'eus-rsdn', g.root); g.root.insertBefore(g.rsdTxt, g.leg); g.rsdTxt.style.display = 'none';
+    g.rsdTxt = el('div', 'eus-rsdn', g.root); g.root.insertBefore(g.rsdTxt, g.leg); g.rsdTxt.style.display = 'none'; g.rsdTxt.title = 'Click to centre the view on this pointing';
+    g.rsdTxt.addEventListener('click', function () { var R = g.rsd, c = g.rsdCur; if (!R || !c) return; g.searched = true; self._globeGoTo(g, true, { ra: R.pg.cen[2 * c.i], dec: R.pg.cen[2 * c.i + 1], fov: 12 }); });
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.rsdDate.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     g.rsdSl.addEventListener('input', function () { var R = g.rsd; if (!R) return; self._rsdLive(g, false); self._rsdSetT(g, R.t0s + (R.t1s - R.t0s) * g.rsdSl.value / 1000, true); });
     g.rsdDate.addEventListener('change', function () { var R = g.rsd, t = Date.parse(g.rsdDate.value + 'T23:59:59Z'); if (R && isFinite(t)) { self._rsdLive(g, false); self._rsdSetT(g, (t - R.t0) / 1000); } });
@@ -1600,12 +1605,12 @@
   };
   P._rsdLive = function (g, on) {
     var self = this, w = g.win || root; g.rsdLive = on; g.rsdNow.classList.toggle('eus-rsdlive', on);
-    g.rsdNow.title = on ? 'Following the clock (updated every 10 s); click to centre on the current pointing' : 'Set the date to now, follow the clock and show where Euclid observes';
+    g.rsdNow.title = on ? 'Following the clock (updated every second); click to centre on the current pointing' : 'Set the date to now, follow the clock and show where Euclid observes';
     if (on && !g.rsdTick) g.rsdTick = setInterval(function () {
       if (!g.rsdLive || !g.rsd) return; if (g.visible && !g.visible()) return;
       var c0 = g.rsdCur && g.rsdCur.i, d0 = g.rsdCur && g.rsdCur.during; self._rsdSetT(g, (Date.now() - g.rsd.t0) / 1000, false, true);
       if (!g.rsdCur || g.rsdCur.i !== c0 || g.rsdCur.during !== d0) self._globeDraw();           // redraw only when the pointing (or slew) changes
-    }, 10000);
+    }, 1000);
     if (!on && g.rsdTick) { clearInterval(g.rsdTick); g.rsdTick = 0; }
   };
   P._rsdNowT = function (g, quiet) {
@@ -1616,12 +1621,12 @@
   };
   P._rsdNowText = function (g) {
     var R = g.rsd, t = g.rsdT, c = this._rsdPointingAt(g, t), p = R.p, f = R.f; g.rsdCur = c; g.rsdTxt.style.display = '';
-    var real = Math.abs(t - (Date.now() - R.t0) / 1000) < 120, head = (real ? 'Now' : 'At ' + isoMin(R.t0, t)) + ': ';
+    var real = Math.abs(t - (Date.now() - R.t0) / 1000) < 120, head = (real ? 'Euclid now' : 'Euclid at ' + isoMin(R.t0, t)) + ': ';
     if (!c) { g.rsdTxt.textContent = head + 'before the start of the survey (' + R.hd.start + ')'; return; }
     var i = c.i, fi = p.field[i], s = R.surveys[f.survey[fi]], gr = R.grisms[p.grism[i]];
     g.rsdTxt.textContent = head + (c.during ? '' : 'slewing after ') + (RSD_LABELS[s] || s) + ' · ' + R.otypes[f.otype[fi]] + (gr ? ' · grism ' + gr : '') +
       ' · observation ' + f.id[fi] + ', dither ' + p.dither[i] + ' · ' + R.pg.cen[2 * i].toFixed(3) + ', ' + (R.pg.cen[2 * i + 1] >= 0 ? '+' : '') + R.pg.cen[2 * i + 1].toFixed(3) +
-      ' · started ' + isoMin(R.t0, p.t[i]) + ', ' + p.dur[i] + ' s';
+      ' · started ' + isoMin(R.t0, p.t[i]) + ', ' + (c.during ? Math.max(0, Math.floor(t - p.t[i])) + ' s / ' : '') + p.dur[i] + ' s';
   };
   P._rsdPlay = function (g) {
     var self = this, R = g.rsd, w = g.win || root; if (!R) return;
@@ -1687,7 +1692,8 @@
     if (c) {
       ctx.beginPath(); var ok = quad(R.pg, c.i, ctx), q = proj(R.pg.cen[2 * c.i], R.pg.cen[2 * c.i + 1]);
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; if (ok) { ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill(); ctx.stroke(); }
-      if (q[2]) { ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 6.2832); ctx.stroke(); }
+      var self2 = this, ic = euclidIcon(function () { self2._globeDraw(); });
+      if (q[2]) { if (ic) { var iw = Math.max(26, Math.min(72, 0.55 * D2R * (g.P.R || g.st.R))), ih = iw * ic.height / ic.width; ctx.drawImage(ic, q[0] - iw / 2, q[1] - ih / 2, iw, ih); } else { ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 6.2832); ctx.stroke(); } }
     }
   };
   // hover: field under the pointer -> its text; readout: number of exposures at the position
@@ -1768,7 +1774,8 @@
     if (g.mode === 'hammer' && (m0 !== 'hammer' || o.frame)) { s.phi = 0; if (g.frame === 'gal') s.lam = 0; }   // all-sky map: equatorial aspect; galactic: centred on the Galactic centre
     if (g.mode !== m0 || g.mode !== 'globe') s.R = this._globeFitR(g);
     if (g.modeSel) { g.modeSel.value = g.mode; g.frameSel.value = g.frame; g.twinCtl.style.display = g.mode === 'twin' ? '' : 'none'; }
-    if (g.mode === 'twin' && (g.link !== false || !g.st2)) g.st2 = { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi };
+    if (g.mode === 'twin' && (g.link !== false || !g.st2)) g.st2 = { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R };
+    if (g.st2) g.st2.R = s.R;
     this._globeDraw(); this._emit('view', { mode: g.mode, frame: g.frame });
     return { mode: g.mode, frame: g.frame };
   };
@@ -1778,7 +1785,7 @@
     if (name === 'polar') { s.phi = Math.PI / 2; g.st2 = { lam: s.lam, phi: -Math.PI / 2 }; }
     else if (name === 'equatorial') { s.phi = 0; g.st2 = { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: 0 }; }
     else return;
-    s.hy = 0; s.R = this._globeFitR(g); if (g.presetSel) g.presetSel.value = name; this._globeDraw();
+    s.hy = 0; s.R = g.st2.R = this._globeFitR(g); if (g.presetSel) g.presetSel.value = name; this._globeDraw();
   };
   P.home = function () { this._globeGoTo(this._gd, true); };
   P.search = function (text) { var g = this._gd; g.q.value = text; this._globeSearch(g, text); };
@@ -1805,7 +1812,7 @@
     '.eus-ctl,.eus-gtl{scrollbar-width:thin;scrollbar-color:#6b7785 #ffffff10}.eus-ctl::-webkit-scrollbar,.eus-gtl::-webkit-scrollbar{width:9px;height:9px}' +
     '.eus-ctl::-webkit-scrollbar-thumb,.eus-gtl::-webkit-scrollbar-thumb{background:#6b7785;border-radius:5px}.eus-ctl::-webkit-scrollbar-track,.eus-gtl::-webkit-scrollbar-track{background:#ffffff10}.eus-gtrel{color:#e0c45a}.eus-ctl{border-top:1px solid #ffffff20}.eus-wide .eus-main{flex-direction:row}.eus-wide .eus-ctl{width:330px;max-height:none;flex:0 0 330px;border-top:0;border-left:1px solid #ffffff20}' +
     '.eus-wide .eus-ctl .eus-gsr{flex-wrap:wrap}.eus-ctl .eus-ghint{margin-left:0;white-space:normal}.eus-noctl .eus-ctl{display:none}.eus-dctl{font-size:17px!important}.eus-under{flex:0 0 auto}.eus-gtwe{display:inline-flex;align-items:center;gap:4px}.eus-gtwe input.eus-gfi{width:44px}.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
-    '.eus-rsdn{padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.eus-rsdn:hover{color:#fff}.eus-rsdn{cursor:pointer;padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.eus-panel .eus-dh{cursor:default}.eus-panel .eus-dt{font-weight:600}' +
     '.eus-globe .eus-db{padding:0;overflow:hidden;position:relative;background:#05070a}' +
     '.eus-gcv{display:block;width:100%;height:100%;cursor:default;touch-action:none}' +
