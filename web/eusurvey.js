@@ -1550,7 +1550,7 @@
     g.rsdSl = el('input', 'eus-rsds', tr); g.rsdSl.type = 'range'; g.rsdSl.min = 0; g.rsdSl.max = 1000; g.rsdSl.step = 1;
     g.rsdPlay = el('button', 'eus-gqb', tr, '▶'); g.rsdPlay.type = 'button'; g.rsdPlay.title = 'Play the survey up to the end';
     g.rsdNow = el('button', 'eus-gqb', tr, 'Now'); g.rsdNow.type = 'button'; g.rsdNow.title = 'Set the date to now and show where Euclid observes';
-    g.rsdTxt = el('div', 'eus-rsdn', g.root); g.root.insertBefore(g.rsdTxt, g.leg); g.rsdTxt.style.display = 'none'; g.rsdTxt.title = 'Click to centre the view on this pointing';
+    g.rsdTxt = el('div', 'eus-rsdn', g.root); g.root.insertBefore(g.rsdTxt, g.leg); g.rsdTxt.style.display = 'none'; g.rsdTxt.title = 'Center on current Euclid observation';
     g.rsdTxt.addEventListener('click', function () { var R = g.rsd, c = g.rsdCur; if (!R || !c) return; g.searched = true; self._globeGoTo(g, true, { ra: R.pg.cen[2 * c.i], dec: R.pg.cen[2 * c.i + 1], fov: 12 }); });
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.rsdDate.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     g.rsdSl.addEventListener('input', function () { var R = g.rsd; if (!R) return; self._rsdLive(g, false); self._rsdSetT(g, R.t0s + (R.t1s - R.t0s) * g.rsdSl.value / 1000, true); });
