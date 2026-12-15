@@ -35,6 +35,10 @@ From a script:
 
 The same events are dispatched on the element as DOM events `eusurvey:tileclick` etc.
 
+The search field takes tile numbers (`102140334`), names (`M 51`, `NGC 1300`, `Abell 2744`, `Fornax`) and RA/Dec pairs:
+decimal degrees (`202.47 47.195`, `202.47, -47.195`, `202.47d 47.195d`) or sexagesimal with RA in hours
+(`13:29:52.7 +47:11:43`, `13 29 52.7 47 11 43`, `13h29m52.7s -47d11m43s`); without a sign the Dec starts halfway.
+
 A PyQt desktop version follows once the web tool is complete; it will read the same data files.
 
 ## Reference survey

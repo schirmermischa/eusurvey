@@ -158,7 +158,7 @@
     g.cv.addEventListener('pointerleave', function () { g.ptr = null; self._globeReadout(g); });
     // search: object name or coordinates -> the globe moves there; the deep tile (else the wide tile) that covers it turns cyan
     g.sr = el('form', 'eus-gsr', g.root); g.root.insertBefore(g.sr, g.body); g.sr.setAttribute('role', 'search');
-    g.q = el('input', 'eus-gq', g.sr); g.q.type = 'text'; g.q.placeholder = 'Find: tile number, M 51, NGC 1300, PGC 2557, Abell 2744, Fornax, or 12 34 56 +12 34 56'; g.q.setAttribute('aria-label', 'Find an object or position');
+    g.q = el('input', 'eus-gq', g.sr); g.q.type = 'text'; g.q.placeholder = 'Find: tile number, M 51, NGC 1300, Abell 2744, Fornax, 202.47 47.19, 13:29:52.7 +47:11:43'; g.q.setAttribute('aria-label', 'Find an object or position');
     g.q.autocomplete = 'off'; g.q.spellcheck = false; g.qb = el('button', 'eus-gqb', g.sr, 'Go'); g.qb.type = 'submit';
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.q.addEventListener(ev, function (e) { e.stopPropagation(); }); });   // typing must not drive the viewer
     g.sr.addEventListener('submit', function (e) { e.preventDefault(); self._globeSearch(g, g.q.value); });
@@ -824,18 +824,23 @@
   // normalised designation: 'ngc 0224', 'NGC224' -> 'NGC224'; 'Abell 2744' -> 'ACO2744'; 'Messier 51' -> 'M51'
   function nkey(t) { return t.toUpperCase().replace(/[\s_]+/g, '').replace(/^ABELL/, 'ACO').replace(/^MESSIER/, 'M').replace(/^([A-Z]+)0+(?=\d)/, '$1'); }
   // '187.5 12.3', '12 34 56.7 +12 34 56', '12h34m56s -12d34m56s', '12:34:56 +12:34:56' -> { ra, dec } in degrees, else null
+  // "187.5 12.3", "187.5d, -12.3d", "12 34 56.7 -12 34 56", "12:34:56 12:34:56", "12h34m56s -12d34m56s", "187d30m +12d18m" -> { ra, dec } (degrees) or null.
+  // Sexagesimal RA is in hours, unless no 'h' is given and the RA carries a degree mark (d, °). Without a sign, the Dec starts halfway (2+2 or 3+3 parts).
   function parseCoord(t) {
-    t = t.trim();
-    var m = t.match(/^([+-]?\d+(?:\.\d+)?)[\s,;]+([+-]?\d+(?:\.\d+)?)$/);
+    t = t.trim().replace(/[\u2212\u2013\u2014]/g, '-');
+    var m = t.match(/^([+-]?\d+(?:\.\d+)?)\s*(?:d|deg|\u00b0)?[\s,;]+([+-]?\d+(?:\.\d+)?)\s*(?:d|deg|\u00b0)?$/i);
     if (m) { var r = +m[1], d = +m[2]; return r >= 0 && r <= 360 && Math.abs(d) <= 90 ? { ra: r % 360, dec: d } : null; }
-    var p = t.replace(/[hdms°'"′″:,;]/gi, ' ').trim().split(/\s+/);
+    var hours = /\d\s*h/i.test(t) || !/^[+-]?\d+(?:\.\d+)?\s*(?:d|\u00b0)/i.test(t);
+    var p = t.replace(/[hdms\u00b0'"\u2032\u2033:,;]/gi, ' ').trim().split(/\s+/);
     if (p.length < 4 || p.length > 6 || !p.every(function (x) { return /^[+-]?\d+(\.\d+)?$/.test(x); })) return null;
     var k = -1; for (var i = 1; i < p.length; i++) if (/^[+-]/.test(p[i])) { k = i; break; }
-    if (k < 1 || k > 3) return null;
-    function sx(a) { var v = 0, f = 1; a.forEach(function (x, j) { v += Math.abs(+x) / f; f *= 60; }); return v; }
-    var ra = sx(p.slice(0, k)) * 15, dec = (p[k][0] === '-' ? -1 : 1) * sx(p.slice(k));
-    return ra < 360 && Math.abs(dec) <= 90 ? { ra: ra, dec: dec } : null;
+    if (k < 0 && p.length % 2 === 0) k = p.length / 2;
+    if (k < 1 || k > 3 || p.length - k > 3) return null;
+    function sx(a) { var v = 0, f = 1, ok = true; a.forEach(function (x, j) { var y = Math.abs(+x); if (j && y >= 60) ok = false; v += y / f; f *= 60; }); return ok ? v : NaN; }
+    var ra = sx(p.slice(0, k)) * (hours ? 15 : 1), dec = (p[k][0] === '-' ? -1 : 1) * sx(p.slice(k));
+    return ra >= 0 && ra < 360 && Math.abs(dec) <= 90 ? { ra: ra, dec: dec } : null;
   }
+
   // local index: every drawn deep-sky object + the aliases (Messier numbers, common names, NGC/IC duplicates) + constellations + HIP numbers
   P._globeLookup = function (g, text) {
     var sky = g.sky, key = nkey(text), hip = key.match(/^HIP(\d+)$/);
