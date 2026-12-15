@@ -102,7 +102,7 @@ def write_map(path, m, source):
 
 def retile(map_path, overview_fits, old_csv, out_csv, rel='DR3', special=False):
     """Tiles of the overview table whose centre falls on a covered pixel -> column `rel`; DR2 (from old_csv) stays in.
-    'SPECIAL' tiles (flavour column of the overview) are left out of `rel` unless special=True (not produced so far).
+    'SPECIAL' tiles (flavour column of the overview) are left out of DR2 and `rel` unless special=True (not produced so far).
     Writes out_csv (tileId, RA, Dec, DR2, DR3; only tiles in a release) -> dict of counts and the id sets."""
     from astropy.io import fits
     from astropy_healpix import HEALPix
@@ -120,6 +120,9 @@ def retile(map_path, overview_fits, old_csv, out_csv, rel='DR3', special=False):
     o = np.argsort(pix)
     val = np.empty(len(pix), np.float32); val[o] = np.asarray(m[pix[o]])
     plan = val > 0
+    dr2_spec = int((dr2 & spec).sum())
+    if not special:
+        dr2 = dr2 & ~spec                                                           # special tiles: not produced so far, in no release
     now = (plan & (special | ~spec)) | dr2
     with open(out_csv, 'w', newline='') as f:
         w = csv.writer(f); w.writerow(['tileId', 'RA', 'Dec', 'DR2', rel])
@@ -127,6 +130,6 @@ def retile(map_path, overview_fits, old_csv, out_csv, rel='DR3', special=False):
             w.writerow([int(ids[k]), '%.6f' % ra[k], '%.6f' % dec[k], int(dr2[k]), int(now[k])])
     return {'before': int(was.sum()), 'after': int(now.sum()), 'kept': int((was & now).sum()),
             'added': int((now & ~was).sum()), 'removed': int((was & ~now).sum()), 'dr2_kept_outside_plan': int((dr2 & ~plan).sum()),
-            'special_before': int((was & spec).sum()), 'special_dropped': int((plan & spec & ~dr2).sum()), 'special_in_dr2': int((dr2 & spec).sum()),
+            'special_before': int((was & spec).sum()), 'special_dropped': int((plan & spec & ~dr2).sum()), 'special_in_dr2': dr2_spec, 'dr2_after': int(dr2.sum()),
             'removed_not_in_plan': int((was & ~plan & ~dr2).sum()), 'removed_special': int((was & plan & spec & ~dr2).sum()),
             'added_ids': ids[now & ~was], 'removed_ids': ids[was & ~now], 'missing_in_overview': len(set(old) - set(ids.tolist()))}

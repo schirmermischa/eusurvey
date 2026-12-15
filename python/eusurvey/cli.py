@@ -81,7 +81,7 @@ def cmd_relmap(a):
         r = relmap.retile(a.map, a.overview, a.old_csv, a.out_csv, special=a.special)
         print('DR3 tiles: %(before)d before, %(after)d now: %(kept)d kept, %(added)d added, %(removed)d removed '
               '(%(removed_not_in_plan)d not in the plan, %(removed_special)d special); %(special_dropped)d special tiles left out, '
-              '%(special_in_dr2)d special tiles in DR2 kept; %(dr2_kept_outside_plan)d DR2 tiles outside the plan kept' % r)
+              '%(special_in_dr2)d special tiles taken out of DR2 (now %(dr2_after)d); %(dr2_kept_outside_plan)d DR2 tiles outside the plan kept' % r)
         print('-> %s' % a.out_csv)
 
 
@@ -142,7 +142,7 @@ def main(argv=None):
     p.add_argument('--old-csv', help='current releases.csv (tileId, RA, Dec, DR2, DR3)')
     p.add_argument('--out-csv', default='data/releases_rsd.csv')
     p.add_argument('--tiles-only', action='store_true', help='reuse the map, only re-flag the tiles')
-    p.add_argument('--special', action='store_true', help='keep SPECIAL tiles in DR3 (left out by default: not produced so far)')
+    p.add_argument('--special', action='store_true', help='keep SPECIAL tiles in DR2 / DR3 (left out by default: not produced so far)')
     p.set_defaults(fn=cmd_relmap)
     p = sub.add_parser('missions', help='other missions (JWST): pointings from MAST and the STScI schedules -> web/data/missions/')
     p.add_argument('action', choices=['update', 'check'], help='update: fetch and write; check: fail unless the schedule reaches --days ahead')
