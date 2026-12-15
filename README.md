@@ -118,8 +118,24 @@ not stop the others, and nothing partial is committed. A failed run e-mails the 
 comments on it while it is open. By hand:
 
     eusurvey missions update                      # all missions, from their newest data on
-    eusurvey missions update --only xmm,chandra   # some of them
+    eusurvey missions update --only xmm,chandra   # some of them (also: transients; needs healpy)
     eusurvey missions update --full               # everything again (Hubble: about an hour, MAST is slow)
+
+**Transients** (own row; `web/data/transients/`, 2.9 MB, updated with the missions every Friday):
+"GRBs" marks the gamma-ray bursts with a position to 10 arcsec or better (Swift XRT or UVOT, from the HEASARC table
+`swiftgrbba`; about 1,700 since 2004; coarse BAT and Fermi GBM positions are left out). "GW events" draws the
+significant, not retracted LIGO/Virgo/KAGRA events from the public GraceDB (about 300 since 2019): the 90 % credible
+region outlined, the 50 % region filled, from the catalogue sky map where there is one, else the latest alert's.
+The tooltip gives time, classification, luminosity distance and the redshift for it in flat LambdaCDM (Planck 2018,
+H0 = 67.66, Om0 = 0.30966), with the range from the distance's standard deviation. The "GW" menu shows the last
+12 months (to the date of the slider), all events, or one event (and centres on it). Both follow the time slider.
+
+**Euclid x GRB**: `euclid_grb.json` lists every GRB that lies inside a Euclid pointing of the survey plan
+(`web/data/rsd.bin`; Euclid follows the plan to the second, so a pointing before now counts as observed) within a
+year of the burst, with field, dither, survey, time offset and the tiles there. The log accumulates: entries stay
+when a later plan drops them. When the page loads it reads the log in the background and notes the GRBs that Euclid
+observed within the window (default 30 days, before or after the burst; the "Euclid x GRB +-" box) - a click
+centres on the burst and flashes it; "Don't show these again" remembers those GRBs (browser storage).
 
 **Roman** (own row; `web/data/missions/roman/coverage.png`, 38 kB): planned coverage of the HLWAS wide, medium and deep
 tiers, the High Latitude Time Domain Survey, the Galactic Plane Survey and the Galactic Bulge TDS, drawn as outline and

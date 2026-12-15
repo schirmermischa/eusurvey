@@ -1,5 +1,6 @@
 # Weekly update of the "Other missions" data: JWST (MAST + STScI weekly schedules), Hubble (MAST), XMM-Newton,
-# Chandra and NuSTAR (HEASARC). Runs on Fridays: STScI posts the next week's JWST schedule a few days ahead, so after the
+# Chandra and NuSTAR (HEASARC), and the transients: GRBs (HEASARC Swift table), GW events (GraceDB) and the GRBs that
+# Euclid observed (survey plan in web/data/rsd.bin). All public, no account. Runs on Fridays: STScI posts the next week's JWST schedule a few days ahead, so after the
 # run the committed schedule reaches 7-10 days past the current moment.
 # Self-healing: each mission fetches from its newest committed data on, so a missed or failed run is caught up by the next
 # successful one; a mission is built in a scratch folder and swapped in only when complete, so a failing mission keeps its
@@ -17,7 +18,7 @@ on:
         type: boolean
         default: false
       only:
-        description: 'Only these missions (comma-separated: jwst,hst,xmm,chandra,nustar)'
+        description: 'Only these missions (comma-separated: jwst,hst,xmm,chandra,nustar,transients)'
         type: string
         default: ''
 permissions:
@@ -33,7 +34,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install numpy astropy
+      - run: pip install numpy astropy healpy
       - name: Update
         id: update
         continue-on-error: true
@@ -44,8 +45,8 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add web/data/missions
-          git reset -q -- 'web/data/missions/.tmp-*' 'web/data/missions/*.old' || true
+          git add web/data/missions web/data/transients
+          git reset -q -- 'web/data/missions/.tmp-*' 'web/data/missions/*.old' 'web/data/.tmp-*' 'web/data/*.old' || true
           if git diff --cached --quiet; then echo 'no change'; exit 0; fi
           git commit -m "Mission pointings: update $(date -u +%Y-%m-%dT%H:%MZ)"
           git push
@@ -58,7 +59,7 @@ jobs:
           url='${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
           n=$(gh issue list --state open --search "$t in:title" --json number -q '.[0].number')
           if [ -z "$n" ]; then
-            gh issue create --title "$t" --body "Run $url failed. The missions that worked were committed; the failed ones kept their previous data and the next successful run catches up. See the log for which mission (a changed format at MAST, HEASARC or STScI, or a JWST schedule reaching less than 3 days ahead)."
+            gh issue create --title "$t" --body "Run $url failed. The missions that worked were committed; the failed ones kept their previous data and the next successful run catches up. See the log for which mission (a changed format at MAST, HEASARC, GraceDB or STScI, or a JWST schedule reaching less than 3 days ahead)."
           else
             gh issue comment "$n" --body "Failed again: $url"
           fi

@@ -38,6 +38,15 @@ Division at NASA/GSFC. XMM-Newton is an ESA science mission with instruments and
 Member States and NASA. Chandra observation data come from the Chandra X-ray Center (CXC). NuSTAR is a NASA mission led
 by Caltech and managed by JPL.
 
+## transients/
+
+Gamma-ray bursts with accurate positions from the Swift GRB table of the burst advocates at HEASARC (swiftgrbba;
+Swift is a NASA mission with participation of the UK Space Agency and the Italian Space Agency). Gravitational-wave
+events and sky maps from the public Gravitational-Wave Candidate Event Database (GraceDB, https://gracedb.ligo.org)
+of the LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration. Redshifts computed with
+astropy (Planck 2018 cosmology). Acknowledgement: this uses data obtained from HEASARC (NASA/GSFC) and from GraceDB,
+a service of the LIGO Scientific Collaboration, the Virgo Collaboration and KAGRA.
+
 ## missions/roman/
 
 Planned coverage of the Roman High Latitude Wide Area Survey (wide, medium and deep tiers), High Latitude Time Domain

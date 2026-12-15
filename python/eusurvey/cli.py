@@ -92,19 +92,25 @@ def cmd_missions(a):
     import traceback
     from .missions import update_jwst, check_lookahead
     from .archives import update_archive, NAMES
-    todo = [m.strip() for m in a.only.split(',')] if a.only else ['jwst', 'xmm', 'chandra', 'nustar', 'hst']
+    todo = [m.strip() for m in a.only.split(',')] if a.only else ['jwst', 'xmm', 'chandra', 'nustar', 'hst', 'transients']
     raw = os.path.join('data', 'raw', 'missions')
     failed = []
     if a.action == 'update':
         for m in todo:
-            out = os.path.join(a.output, m)
-            tmp = os.path.join(a.output, '.tmp-' + m)
+            base = os.path.dirname(os.path.normpath(a.output)) if m == 'transients' else a.output      # web/data/transients
+            out = os.path.join(base, m)
+            tmp = os.path.join(base, '.tmp-' + m)
             shutil.rmtree(tmp, ignore_errors=True)
             if os.path.isdir(out):
                 shutil.copytree(out, tmp)
             t = time.time()
             try:
-                if m == 'jwst':
+                if m == 'transients':
+                    from .transients import update_transients
+                    ng, nw, nm = update_transients(tmp, os.path.dirname(os.path.normpath(a.output)))
+                    man = {'name': 'Transients'}; ne, npl, size = ng, 0, sum(os.path.getsize(os.path.join(tmp, f)) for f in os.listdir(tmp))
+                    extra = ' (GRBs), %d GW events, %d GRB / Euclid matches' % (nw, nm)
+                elif m == 'jwst':
                     man, ne, npl, size = update_jwst(tmp, raw, full=a.full, schedule=not a.no_schedule, resume=a.resume)
                     s = man.get('schedule') or {}
                     extra = ', schedule to %s' % s.get('end_iso')
@@ -179,7 +185,7 @@ def main(argv=None):
     p.add_argument('--special', action='store_true', help='keep SPECIAL tiles in DR2 / DR3 (left out by default: not produced so far)')
     p.set_defaults(fn=cmd_relmap)
     p = sub.add_parser('missions', help='other missions (JWST, Hubble, XMM-Newton, Chandra, NuSTAR) -> web/data/missions/')
-    p.add_argument('--only', help='comma-separated missions (default: jwst,xmm,chandra,nustar,hst)')
+    p.add_argument('--only', help='comma-separated missions (default: jwst,xmm,chandra,nustar,hst,transients)')
     p.add_argument('action', choices=['update', 'check'], help='update: fetch and write; check: fail unless the schedule reaches --days ahead')
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
     p.add_argument('--full', action='store_true', help='refetch everything (default: from the newest data on, so missed runs are caught up)')

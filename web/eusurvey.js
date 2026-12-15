@@ -220,6 +220,7 @@
     this._viewUI(g);
     this._rsdUI(g);
     this._misUI(g);
+    this._trUI(g);
     var close0 = g.close;
     g.close = function () { (g.win || root).cancelAnimationFrame(g._raf); if (g.win) self._globeDock(g); close0(); };
     // pop-out: the sky map can live in a separate browser window (move it to another screen); the button docks it back
@@ -828,6 +829,10 @@
   };
   P._globeHover = function (g, e) {
     var h = this._globeHit(g, e);
+    if (g.tr && (!h || h.t)) {                                         // a GRB marker or a GW region under the pointer: before the tile
+      var r1 = g.cv.getBoundingClientRect(), x1 = e.clientX - r1.left, y1 = e.clientY - r1.top, tt = this._trHit(g, x1, y1);
+      if (tt) h = { txt: tt, x: x1, y: y1, r: r1 };
+    }
     if (g.mis && (!h || h.t)) {                                       // a JWST footprint under the pointer: before the tile
       var r0 = g.cv.getBoundingClientRect(), x0 = e.clientX - r0.left, y0 = e.clientY - r0.top, p0 = this._globeUnproj(g, x0, y0), mt = p0 && this._misHit(g, p0[0], p0[1]);
       if (mt) h = { txt: mt, x: x0, y: y0, r: r0 };
@@ -1093,7 +1098,7 @@
     return { best: cand[0] || null, n: cand.length };
   };
   // ---- tiles that contain objects of one class
-  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'Other-mission footprints (ticked, field below)', 'footprint of another mission']];
+  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'Other-mission footprints (ticked, field below)', 'footprint of another mission'], ['grb', 'Gamma-ray bursts (accurate positions)', 'gamma-ray burst']];
   // -> [{ id, parents: [survey, ...], n, names: [first objects], ra, dec, t, k }] sorted by the number of objects (then tile number); the footprint polygons are tested, with a declination-band index
   // releases the list covers: up to the highest ticked one (DR2 contains DR1, ...); DR1 when none is ticked
   P._relRange = function (g) {
@@ -1133,7 +1138,7 @@
         }
       });
     }
-    (grp === 'mis' ? this._misObjs(g) : /^r-/.test(grp) ? [] : sky.dso[grp] || []).forEach(function (o) {
+    (grp === 'mis' ? this._misObjs(g) : grp === 'grb' ? this._trObjs(g) : /^r-/.test(grp) ? [] : sky.dso[grp] || []).forEach(function (o) {
       if (grp === 'gal' && (o[3] === null || o[3] > maglim)) return;
       if (g.flt && FILT[grp] && !passF(g.flt, o)) return;
       var list = bands[Math.floor(o[2] / 2)]; if (!list) return;
@@ -1442,6 +1447,7 @@
     this._specDraw(g, ctx, proj, fov);
     this._romanDraw(g, ctx, w, h);
     this._misDraw(g, ctx, proj, w, h, fov);
+    this._trDraw(g, ctx, proj, w, h);
     // this tile (exact footprint from the image WCS) in orange; dark and dashed while it is on the far side of the globe
     g.fp = null;
     if (mos) {                                                                                      // a mosaic: each of its tiles in orange (hovering still names the tile), dark and dashed on the far side
@@ -1801,6 +1807,170 @@
       (it0.dur ? ' · ' + (it0.dur >= 3600 ? (it0.dur / 3600).toFixed(1) + ' h' : Math.round(it0.dur / 60) + ' min') : '') +
       (hits.length > 1 ? ' · ' + hits.length + ' footprints here' + (L.prog ? ' (' + Object.keys(progs).length + ' ' + L.prog + (Object.keys(progs).length > 1 ? 's' : '') + ')' : '') : '') + (MM && MM.man.note ? ' · ' + MM.man.note : '');
   };
+  // ---------------------------------------------------------------------------------------------- transients: GRBs and GW events
+  // data/transients/ (eusurvey missions update --only transients, weekly): grb.json (positions to 10"), gw.json (50 / 90 % regions of the
+  // LVK sky maps), euclid_grb.json (GRBs inside a Euclid pointing of the survey plan, within a year). On load, the matches within the
+  // window (default 30 days) of a burst that Euclid has observed by now come up in a note; "don't show again" remembers those GRBs.
+  var GRB_COL = '#ffd34d', GW_COL = '#ff6bd6';
+  function trBase(self) { return self.opts.transients || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'transients/'; }
+  function lsGet(k, d) { try { var v = root.localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function lsSet(k, v) { try { root.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  function utcMin(ms) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
+  P._trUI = function (g) {
+    var self = this; if (this.opts.transients === false) return;
+    var row = el('div', 'eus-gpar eus-gtog eus-mis', g.root); g.root.insertBefore(row, g.leg);
+    el('b', 'eus-gmh', row, 'Transients');
+    g.trOn = { grb: false, gw: false }; g.tr = null; g.trLab = {};
+    [['grb', 'GRBs', GRB_COL, 'Gamma-ray bursts with a position to 10" (Swift XRT, UVOT), up to the date'],
+     ['gw', 'GW events', GW_COL, 'Gravitational-wave events (LIGO / Virgo / KAGRA, significant): 90 % region outlined, 50 % filled, up to the date']].forEach(function (L) {
+      var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'tr-' + L[0]; cb.style.setProperty('--c', L[2]);
+      el('span', '', lb, L[1]); lb.title = L[3]; g.trLab[L[0]] = lb; g.trCb = g.trCb || {}; g.trCb[L[0]] = cb;
+      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; self._globeDraw(); });
+    });
+    var wl = el('label', 'eus-gp eus-trw', row); el('span', '', wl, 'Euclid × GRB ±'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
+    g.trWin.value = lsGet('eusurvey.grbwin', 30); el('span', '', wl, 'd'); wl.title = 'Note GRBs that Euclid observed within this many days of the burst (before or after)';
+    ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.trWin.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+    g.trWin.addEventListener('change', function () { var v = Math.max(1, Math.min(365, +g.trWin.value || 30)); g.trWin.value = v; lsSet('eusurvey.grbwin', v); self._trNote(g, true); });
+    var gr = g.gwRow = el('div', 'eus-gpar eus-misf', g.root); g.root.insertBefore(gr, g.leg); gr.style.display = 'none';
+    el('span', '', gr, 'GW'); g.gwSel = el('select', 'eus-gsel2', gr); g.gwSel.dataset.view = 'gw-event';
+    [['year', 'Last 12 months'], ['all', 'All significant events']].forEach(function (o) { var e = el('option', '', g.gwSel, o[1]); e.value = o[0]; });
+    g.gwSel.addEventListener('change', function () {
+      var v = g.gwSel.value, E = g.tr && g.tr.gw.filter(function (e) { return e.id === v; })[0];
+      if (E && E.c90 && E.c90.length) { var c = self._trCentre(E.c50 && E.c50.length ? E.c50 : E.c90); g.searched = true; self._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: Math.max(8, Math.min(180, c[2] * 2.4)) }); }
+      self._globeDraw();
+    });
+    g.trNote = el('div', 'eus-trnote', g.body); g.trNote.style.display = 'none';
+    setTimeout(function () { self._trNote(g, false); }, 1500);                            // in the background, after the globe is up
+  };
+  P._trLoad = function (g) {
+    var self = this; if (g.trP) return g.trP;
+    var base = trBase(this);
+    function get(u) { return fetch(base + u, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
+    g.trP = Promise.all([get('grb.json'), get('gw.json')]).then(function (a) {
+      var G = a[0], W = a[1], C = G.cols, ix = {}; C.forEach(function (c, i) { ix[c] = i; });
+      var grb = G.rows.map(function (r) { return { name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: r[ix.err], src: r[ix.src], z: r[ix.z], c: vec(r[ix.ra], r[ix.dec]) }; });
+      var gw = W.events.map(function (e) { e.tm = mjdMs(e.t); return e; });
+      g.tr = { grb: grb, gw: gw, updG: G.updated, updW: W.updated, cosmo: W.cosmology, byName: {} };
+      grb.forEach(function (x) { g.tr.byName[x.name] = x; });
+      gw.slice().reverse().forEach(function (e) { var o = el('option', '', g.gwSel, e.id + ' · ' + new Date(e.tm).toISOString().slice(0, 10) + (e.cls ? ' · ' + self._gwClass(e) : '')); o.value = e.id; });
+      [['grb', G.updated], ['gw', W.updated]].forEach(function (L) {
+        var lb = g.trLab[L[0]], age = (Date.now() - Date.parse(L[1].replace('Z', ':00Z'))) / 86400000;
+        lb.title = lb.title.replace(/ · data as of.*$/, '') + ' · data as of ' + L[1].replace('T', ' ') + (age > 14 ? ' (not updated for ' + Math.floor(age) + ' days)' : ''); lb.classList.toggle('eus-stale', age > 14);
+      });
+    }).catch(function (e) { g.trP = null; g.hint.textContent = 'Transients not available: ' + e.message; });
+    return g.trP;
+  };
+  P._gwClass = function (e) {
+    var best = null; Object.keys(e.cls || {}).forEach(function (k) { if (!best || e.cls[k] > e.cls[best]) best = k; });
+    return best ? best + ' ' + Math.round(e.cls[best] * 100) + ' %' : '';
+  };
+  P._trCentre = function (rings) {
+    var x = 0, y = 0, z = 0, pts = [];
+    rings.forEach(function (r) { for (var k = 0; k < r.length; k += 2) { var v = vec(r[k], r[k + 1]); x += v[0]; y += v[1]; z += v[2]; pts.push(v); } });
+    var l = Math.hypot(x, y, z) || 1, c = [x / l, y / l, z / l], rad = 0;
+    pts.forEach(function (v) { rad = Math.max(rad, Math.acos(Math.max(-1, Math.min(1, v[0] * c[0] + v[1] * c[1] + v[2] * c[2])))); });
+    return [(Math.atan2(c[1], c[0]) * R2D + 360) % 360, Math.asin(c[2]) * R2D, rad * R2D];
+  };
+  P._trGrbs = function (g) { var d = this._misDate(g); return g.tr && g.trOn.grb ? g.tr.grb.filter(function (x) { return x.t <= d; }) : []; };
+  P._trGws = function (g) {
+    if (!g.tr || !g.trOn.gw) return []; var d = this._misDate(g), v = g.gwSel.value;
+    if (v !== 'year' && v !== 'all') return g.tr.gw.filter(function (e) { return e.id === v; });
+    return g.tr.gw.filter(function (e) { return e.tm <= d && (v === 'all' || e.tm > d - 365.25 * 86400000); });
+  };
+  function ringPath(P2, ring, proj, w, close) {                 // a ring as segments: gaps where it goes behind the globe or wraps in the hammer view
+    var prev = null, first = null;
+    for (var k = 0; k <= ring.length; k += 2) {
+      var kk = k % ring.length; if (k === ring.length && !close) break;
+      var q = proj(ring[kk], ring[kk + 1]);
+      if (q[2] && prev && Math.abs(q[0] - prev[0]) < w / 3) P2.lineTo(q[0], q[1]); else if (q[2]) P2.moveTo(q[0], q[1]);
+      prev = q[2] ? q : null; if (!first) first = q;
+    }
+  }
+  P._trDraw = function (g, ctx, proj, w, h) {
+    if (!g.tr) return; var PJ = g.P, sel = g.gwSel.value, one = sel !== 'year' && sel !== 'all';
+    var gws = this._trGws(g), grbs = this._trGrbs(g);
+    ctx.save(); var many = gws.length > 15;
+    gws.forEach(function (e) {
+      var f = new Path2D(), o = new Path2D(), vis = true;
+      (e.c50 || []).forEach(function (r) { var pts = []; for (var k = 0; k < r.length; k += 2) { var q = proj(r[k], r[k + 1]); if (!q[2]) { vis = false; return; } pts.push(q); }
+        if (!vis || !pts.length) return; f.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (q) { f.lineTo(q[0], q[1]); }); f.closePath(); });
+      (e.c90 || []).forEach(function (r) { ringPath(o, r, proj, w, true); });
+      ctx.globalAlpha = one ? 1 : 0.8; ctx.fillStyle = rgba(GW_COL, one ? 0.28 : 0.12); if (vis && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
+      ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 1.6 : 1; ctx.stroke(o);
+      if (PJ.mode !== 'globe') { ctx.setLineDash([2, 2]); var o5 = new Path2D(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.stroke(o5); ctx.setLineDash([]); }
+    });
+    ctx.globalAlpha = 1; ctx.fillStyle = GRB_COL; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 0.8; g.trPts = [];
+    grbs.forEach(function (x) {
+      var q = proj(x.ra, x.dec); if (!q[2] || q[0] < -8 || q[0] > w + 8 || q[1] < -8 || q[1] > h + 8) return;
+      var s = 4.5; ctx.beginPath(); ctx.moveTo(q[0], q[1] - s); ctx.lineTo(q[0] + 1.3, q[1] - 1.3); ctx.lineTo(q[0] + s, q[1]); ctx.lineTo(q[0] + 1.3, q[1] + 1.3);
+      ctx.lineTo(q[0], q[1] + s); ctx.lineTo(q[0] - 1.3, q[1] + 1.3); ctx.lineTo(q[0] - s, q[1]); ctx.lineTo(q[0] - 1.3, q[1] - 1.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+      g.trPts.push([q[0], q[1], x]);
+    });
+    if (g.blink && Date.now() < g.blink.until) {                                             // a GRB that was picked: rings pulse three times
+      var bq = proj(g.blink.ra, g.blink.dec), ph = ((g.blink.until - Date.now()) % 700) / 700;
+      if (bq[2]) { ctx.strokeStyle = GRB_COL; ctx.lineWidth = 2; ctx.globalAlpha = ph; ctx.beginPath(); ctx.arc(bq[0], bq[1], 6 + 18 * (1 - ph), 0, 6.2832); ctx.stroke(); }
+      var self = this; (g.win || root).requestAnimationFrame(function () { self._globeDraw(); });
+    }
+    ctx.restore();
+  };
+  P._trGrbText = function (g, x) {
+    var m = (g.trMatch || []).filter(function (a) { return a.grb === x.name; }).sort(function (a, b) { return Math.abs(a.dt) - Math.abs(b.dt); })[0];
+    return x.name + ' · ' + utcMin(x.t) + ' · ' + x.src + (x.err != null ? ' ' + x.err + '"' : '') + (x.z ? ' · z ' + x.z : '') +
+      (m ? ' · Euclid ' + (m.observed ? 'observed it ' : 'observes it ') + Math.abs(m.dt).toFixed(1) + ' days ' + (m.dt < 0 ? 'before' : 'after') + ' (field ' + m.field + (m.tiles.length ? ', tile ' + m.tiles[0] : '') + ')' : '');
+  };
+  P._trHit = function (g, x, y) {
+    if (!g.tr) return null; var best = null, bd = 49;
+    (g.trPts || []).forEach(function (p) { var d = (p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y); if (d < bd) { bd = d; best = p[2]; } });
+    if (best) return this._trGrbText(g, best);
+    var gws = this._trGws(g); if (!gws.length) return null;
+    var pp = this._globeUnproj(g, x, y); if (!pp) return null;
+    var hit = gws.filter(function (e) { return (e.c90 || []).some(function (r) { return ringHas(r, pp[0], pp[1]); }); });
+    if (!hit.length) return null; var e = hit[hit.length - 1];
+    return e.id + ' · ' + utcMin(e.tm) + (e.cls ? ' · ' + this._gwClass(e) : '') + (e.dist ? ' · ' + Math.round(e.dist[0]) + ' ± ' + Math.round(e.dist[1]) + ' Mpc' : '') +
+      (e.z && e.z[0] ? ' · z ' + e.z[0].toFixed(3) + ' (' + (e.z[1] || 0).toFixed(3) + '–' + (e.z[2] || 0).toFixed(3) + ', Planck 2018)' : '') +
+      ' · 90 %: ' + Math.round(e.a90) + ' deg², 50 %: ' + Math.round(e.a50) + ' deg²' + (e.props && e.props.HasNS != null ? ' · NS ' + Math.round(e.props.HasNS * 100) + ' %' : '') + (hit.length > 1 ? ' · ' + hit.length + ' events here' : '');
+  };
+  function ringHas(r, ra, dec) {                                           // point in ring (tangent plane at the point; rings are small or the test is rough)
+    var n = r.length / 2, kc = Math.cos(dec * D2R), ins = false;
+    for (var a = 0, b = n - 1; a < n; b = a++) {
+      var xa = ((r[2 * a] - ra + 540) % 360 - 180) * kc, ya = r[2 * a + 1] - dec, xb = ((r[2 * b] - ra + 540) % 360 - 180) * kc, yb = r[2 * b + 1] - dec;
+      if ((ya > 0) !== (yb > 0) && 0 < (xb - xa) * (0 - ya) / (yb - ya) + xa) ins = !ins;
+    }
+    return ins;
+  }
+  P._trObjs = function (g) {
+    var self = this; if (!g.tr) { this._trLoad(g).then(function () { if (g.twRes && g.twRes.cls === 'grb') self._globeTilesList(g, 'grb'); }); return []; }
+    return g.tr.grb.map(function (x) { return [x.name, x.ra, x.dec]; });
+  };
+  // the note: matches within the window that Euclid observed by now, minus those dismissed for good
+  P._trNote = function (g, force) {
+    var self = this, N = g.trNote;
+    var p = g.trMatchP || (g.trMatchP = fetch(trBase(this) + 'euclid_grb.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) { g.trMatch = d.matches || []; return g.trMatch; }).catch(function () { g.trMatch = []; return []; }));
+    p.then(function (ms) {
+      var win = +g.trWin.value || 30, seen = lsGet('eusurvey.grbseen', []), now = Date.now(), by = {};
+      ms.forEach(function (m) {
+        if (Math.abs(m.dt) > win || mjdMs(m.t_obs) > now || seen.indexOf(m.grb) >= 0) return;
+        if (!by[m.grb] || Math.abs(m.dt) < Math.abs(by[m.grb].dt)) by[m.grb] = m;
+      });
+      var list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t_grb - a.t_grb; });
+      if (!list.length) { N.style.display = 'none'; return; }
+      N.textContent = ''; var hd = el('div', 'eus-trh', N, list.length === 1 ? 'Euclid observed a GRB position within ' + win + ' days of the burst:' : 'Euclid observed ' + list.length + ' GRB positions within ' + win + ' days of the burst:');
+      var x = el('button', 'eus-trx', hd, '×'); x.type = 'button'; x.title = 'Close'; x.addEventListener('click', function () { N.style.display = 'none'; });
+      list.slice(0, 6).forEach(function (m) {
+        var a = el('div', 'eus-tri', N, m.grb + ': ' + Math.abs(m.dt).toFixed(1) + ' days ' + (m.dt < 0 ? 'before' : 'after') + ' the burst, ' + new Date(mjdMs(m.t_obs)).toISOString().slice(0, 10) + ' · ' + (RSD_LABELS[m.survey] || m.survey) + ' field ' + m.field + (m.tiles.length ? ' · tile ' + m.tiles[0] : ''));
+        a.title = 'Show it'; a.addEventListener('click', function () { self._trShow(g, m); });
+      });
+      if (list.length > 6) el('div', 'eus-tri', N, '… and ' + (list.length - 6) + ' more (narrow the window in Transients)');
+      var lb = el('label', 'eus-trn', N), cb = el('input', '', lb); cb.type = 'checkbox'; el('span', '', lb, "Don't show these again");
+      cb.addEventListener('change', function () { if (!cb.checked) return; var s = lsGet('eusurvey.grbseen', []); Object.keys(by).forEach(function (k) { if (s.indexOf(k) < 0) s.push(k); }); lsSet('eusurvey.grbseen', s); N.style.display = 'none'; });
+      N.style.display = '';
+    });
+  };
+  P._trShow = function (g, m) {
+    var self = this; g.trCb.grb.checked = true; g.trOn.grb = true;
+    this._trLoad(g).then(function () { g.searched = true; self._globeGoTo(g, true, { ra: m.ra, dec: m.dec, fov: 2 }); g.blink = { ra: m.ra, dec: m.dec, until: Date.now() + 2100 }; self._globeDraw(); });
+  };
   // points of the chosen footprints (centre and corners) for the tile list
   P._misObjs = function (g) {
     var out = []; this._misItems(g, !!g.misSel).forEach(function (it) {
@@ -2158,7 +2328,7 @@
     '.eus-dock-left .eus-ctl{order:-1;border-left:0;border-right:1px solid #ffffff20}.eus-dock-top .eus-ctl{order:-1;border-top:0;border-bottom:1px solid #ffffff20}' +
     '.eus-dockh .eus-ctl{display:block;column-width:330px;column-gap:0;column-fill:auto;max-height:36%}.eus-dockh .eus-ctl>*{break-inside:avoid}.eus-dockh .eus-ctl>.eus-gtl{column-span:all}' +
     '.eus-wide .eus-ctl .eus-gsr{flex-wrap:wrap}.eus-ctl .eus-ghint{margin-left:0;white-space:normal}.eus-noctl .eus-ctl{display:none}.eus-dctl{font-size:17px!important}.eus-under{flex:0 0 auto}.eus-gtwe{display:inline-flex;align-items:center;gap:4px}.eus-gtwe input.eus-gfi{width:44px}.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
-    '.eus-misnow{white-space:pre-line}.eus-stale span{color:#f0b040}.eus-misp{width:150px}.eus-misf{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eus-rsdn:hover{color:#fff}.eus-rsdn{cursor:pointer;padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.eus-misnow{white-space:pre-line}.eus-trwin{width:52px;margin:0 3px}.eus-trnote{position:absolute;left:8px;top:24px;max-width:min(460px,80%);background:rgba(20,26,36,.94);border:1px solid #ffd34d;border-radius:6px;padding:6px 9px;color:#e6e9ef;font-size:12px;z-index:5}.eus-trh{font-weight:600;color:#ffd34d;display:flex;gap:8px;justify-content:space-between}.eus-trx{background:none;border:0;color:#9fb0c3;cursor:pointer;font-size:15px;line-height:1;padding:0}.eus-tri{cursor:pointer;padding:2px 0}.eus-tri:hover{color:#ffd34d;text-decoration:underline}.eus-trn{display:block;margin-top:4px;color:#9fb0c3;font-size:11px}.eus-stale span{color:#f0b040}.eus-misp{width:150px}.eus-misf{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eus-rsdn:hover{color:#fff}.eus-rsdn{cursor:pointer;padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.eus-panel .eus-dh{cursor:default}.eus-panel .eus-dt{font-weight:600}' +
     '.eus-globe .eus-db{padding:0;overflow:hidden;position:relative;background:#05070a}' +
     '.eus-gcv{display:block;width:100%;height:100%;cursor:default;touch-action:none}' +

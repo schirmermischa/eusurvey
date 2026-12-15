@@ -17,3 +17,5 @@ data/*.png
 data/*.fits
 web/data/missions/.tmp-*/
 web/data/missions/*.old/
+web/data/.tmp-*/
+web/data/*.old/
