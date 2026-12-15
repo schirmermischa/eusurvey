@@ -44,21 +44,25 @@ def _mast(params, page, pagesize, timeout=600):
 
 
 def fetch_jwst(raw_dir, level, since=None, pagesize=50000, log=print):
+    return fetch_caom(raw_dir, 'JWST', level, since=since, pagesize=pagesize, log=log)
+
+
+def fetch_caom(raw_dir, collection, level, since=None, pagesize=50000, extra=(), step=60, log=print):
     """All JWST CAOM rows of one calibration level (optionally t_min >= since, MJD), cached in raw_dir.
     MAST pages are not stable (rows repeat across pages, others go missing), so every query must fit in one page:
     executed observations are fetched in windows of start time (halved when too full), planned ones (no times)
     in one go, or in RA slices if there are too many."""
     os.makedirs(raw_dir, exist_ok=True)
-    base = [{'paramName': 'obs_collection', 'values': ['JWST']}, {'paramName': 'calib_level', 'values': [level]}]
+    base = [{'paramName': 'obs_collection', 'values': [collection]}, {'paramName': 'calib_level', 'values': [level]}] + list(extra)
     if level == -1:
         key, todo = 's_ra', [(0.0, 360.0)]
     else:
         t0 = since if since is not None else 59580.0                            # 2022-01-01
         t1 = time.time() / 86400 + 40587 + 1
-        key, todo = 't_min', [(a, min(t1, a + 60)) for a in np.arange(t0, t1, 60)]
+        key, todo = 't_min', [(a, min(t1, a + step)) for a in np.arange(t0, t1, step)]
     def one(win):                                                               # -> rows of the window (split when too full)
         a, e = win
-        fn = os.path.join(raw_dir, 'jwst_l%d_%s%.3f-%.3f.json' % (level, key, a, e))
+        fn = os.path.join(raw_dir, '%s_l%d_%s%.3f-%.3f.json' % (collection.lower(), level, key, a, e))
         if os.path.exists(fn):
             return json.load(open(fn))['data']
         flt = base + [{'paramName': key, 'values': [{'min': float(a), 'max': float(e) - 1e-7}]}]
@@ -69,11 +73,11 @@ def fetch_jwst(raw_dir, level, since=None, pagesize=50000, log=print):
             m = (a + e) / 2
             return one((a, m)) + one((m, e))
         json.dump(d, open(fn, 'w'))
-        log('  level %d: %s %.1f-%.1f, %d rows' % (level, key, a, e, len(d['data'])))
+        log('  %s level %d: %s %.1f-%.1f, %d rows' % (collection, level, key, a, e, len(d['data'])))
         return d['data']
     from concurrent.futures import ThreadPoolExecutor
     rows = []
-    with ThreadPoolExecutor(max_workers=6) as ex:                               # MAST answers slowly; a few queries at once
+    with ThreadPoolExecutor(max_workers=8) as ex:                               # MAST answers slowly; a few queries at once
         for part in ex.map(one, todo):
             rows += part
     seen, out = set(), []
@@ -389,13 +393,13 @@ def update_jwst(out_dir, raw_dir, full=False, schedule=True, resume=False, log=p
     full = full or not old_months
     if not resume:                                                              # the raw cache only serves --resume after a failed run
         for f in os.listdir(raw_dir) if os.path.isdir(raw_dir) else []:
-            if f.startswith('jwst_l'):
+            if f.startswith(('jwst_l', 'hst_l')):
                 os.remove(os.path.join(raw_dir, f))
     if full:
         raw3 = fetch_jwst(raw_dir, 3, log=log)
         since = None
-    else:                                                                       # incremental: rebuild the last two months
-        y, m = (int(v) for v in time.strftime('%Y %m', time.gmtime()).split())
+    else:                                                                       # incremental: from the month before the newest chunk on (catches up missed runs)
+        y, m = (int(v) for v in old_months[-1].split('-'))
         y, m = (y, m - 1) if m > 1 else (y - 1, 12)
         since = '%04d-%02d' % (y, m)
         t0 = time.mktime(time.strptime(since + '-01', '%Y-%m-%d')) - time.timezone

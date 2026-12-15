@@ -15,3 +15,5 @@ web/data/depth.bin
 data/*.png
 # Roman pointing lists and standard-star tables (inputs of eusurvey roman / stdstars)
 data/*.fits
+web/data/missions/.tmp-*/
+web/data/missions/*.old/

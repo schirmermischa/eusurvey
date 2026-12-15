@@ -1,18 +1,25 @@
-# JWST pointings for the "Other missions" layer: executed and planned footprints from MAST, times from the STScI
-# weekly observing schedules. STScI posts each week's schedule a few days ahead, so the job runs twice a day and the
-# committed data always reach past the current moment. It commits only when the data changed.
-# The run fails (and GitHub e-mails the repository owner) when MAST or the STScI reports no longer parse,
-# or when the schedule reaches less than a day ahead; an issue is opened for it as well.
-name: Update JWST pointings
+# Weekly update of the "Other missions" data: JWST (MAST + STScI weekly schedules), Hubble (MAST), XMM-Newton,
+# Chandra and NuSTAR (HEASARC). Runs on Fridays: STScI posts the next week's JWST schedule a few days ahead, so after the
+# run the committed schedule reaches 7-10 days past the current moment.
+# Self-healing: each mission fetches from its newest committed data on, so a missed or failed run is caught up by the next
+# successful one; a mission is built in a scratch folder and swapped in only when complete, so a failing mission keeps its
+# old data and does not stop the others, and nothing partial is committed. Only changed files are committed.
+# When anything fails the run fails (GitHub e-mails the repository owner) and one issue is opened, or commented on if it
+# is still open.
+name: Update mission pointings
 on:
   schedule:
-    - cron: '23 5,17 * * *'
+    - cron: '23 6 * * 5'
   workflow_dispatch:
     inputs:
       full:
-        description: 'Refetch every executed observation'
+        description: 'Refetch everything'
         type: boolean
         default: false
+      only:
+        description: 'Only these missions (comma-separated: jwst,hst,xmm,chandra,nustar)'
+        type: string
+        default: ''
 permissions:
   contents: write
   issues: write
@@ -20,36 +27,39 @@ concurrency: missions
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install numpy
+      - run: pip install numpy astropy
       - name: Update
+        id: update
+        continue-on-error: true
         env:
           PYTHONPATH: python
-        run: python -m eusurvey.cli missions update ${{ inputs.full && '--full' || '' }}
+        run: python -m eusurvey.cli missions update --days 3 ${{ inputs.full && '--full' || '' }} ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
       - name: Commit
-        if: always()
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add web/data/missions
+          git reset -q -- 'web/data/missions/.tmp-*' 'web/data/missions/*.old' || true
           if git diff --cached --quiet; then echo 'no change'; exit 0; fi
-          git commit -m "JWST pointings: update $(date -u +%Y-%m-%dT%H:%MZ)"
+          git commit -m "Mission pointings: update $(date -u +%Y-%m-%dT%H:%MZ)"
           git push
-      - name: Look-ahead
-        env:
-          PYTHONPATH: python
-        run: python -m eusurvey.cli missions check --days 1
-      - name: Open an issue
-        if: failure()
+      - name: Report a failure
+        if: steps.update.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          t='JWST pointings update failed'
-          if [ -z "$(gh issue list --state open --search "$t in:title" --json number -q '.[].number')" ]; then
-            gh issue create --title "$t" --body "Run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} failed: the MAST or STScI format may have changed, or the schedule reaches less than a day ahead."
+          t='Mission pointings update failed'
+          url='${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+          n=$(gh issue list --state open --search "$t in:title" --json number -q '.[0].number')
+          if [ -z "$n" ]; then
+            gh issue create --title "$t" --body "Run $url failed. The missions that worked were committed; the failed ones kept their previous data and the next successful run catches up. See the log for which mission (a changed format at MAST, HEASARC or STScI, or a JWST schedule reaching less than 3 days ahead)."
+          else
+            gh issue comment "$n" --body "Failed again: $url"
           fi
+          exit 1

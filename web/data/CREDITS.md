@@ -27,6 +27,17 @@ instrument; times of the coming visits from the STScI weekly JWST observing sche
 (https://www.stsci.edu/jwst/science-execution/observing-schedules). Built by `eusurvey missions update`.
 Acknowledgement: this uses data and metadata from MAST at the Space Telescope Science Institute.
 
+## missions/hst/, missions/xmm/, missions/chandra/, missions/nustar/
+
+Observation histories: Hubble from the Mikulski Archive for Space Telescopes (MAST, https://mast.stsci.edu), thinned
+per proposal, instrument and position; XMM-Newton, Chandra and NuSTAR from the HEASARC master tables (xmmmaster,
+chanmaster, numaster; https://heasarc.gsfc.nasa.gov). Built by `eusurvey missions update`.
+Acknowledgements: this uses data and metadata from MAST at the Space Telescope Science Institute, and data obtained
+from the High Energy Astrophysics Science Archive Research Center (HEASARC), a service of the Astrophysics Science
+Division at NASA/GSFC. XMM-Newton is an ESA science mission with instruments and contributions directly funded by ESA
+Member States and NASA. Chandra observation data come from the Chandra X-ray Center (CXC). NuSTAR is a NASA mission led
+by Caltech and managed by JPL.
+
 ## missions/roman/
 
 Planned coverage of the Roman High Latitude Wide Area Survey (wide, medium and deep tiers), High Latitude Time Domain

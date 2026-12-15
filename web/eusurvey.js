@@ -1093,7 +1093,7 @@
     return { best: cand[0] || null, n: cand.length };
   };
   // ---- tiles that contain objects of one class
-  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'JWST footprints (field below)', 'JWST footprint']];
+  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'Other-mission footprints (ticked, field below)', 'footprint of another mission']];
   // -> [{ id, parents: [survey, ...], n, names: [first objects], ra, dec, t, k }] sorted by the number of objects (then tile number); the footprint polygons are tested, with a declination-band index
   // releases the list covers: up to the highest ticked one (DR2 contains DR1, ...); DR1 when none is ticked
   P._relRange = function (g) {
@@ -1588,7 +1588,9 @@
   // data/missions/<mission>/manifest.json lists monthly chunks of executed pointings and planned.json (built by 'eusurvey missions update').
   // Chunks are fetched with their hash in the URL, so the browser cache keeps them and only changed ones travel. The weeks after the last update
   // come from the mission's published schedule (JWST: the DAWN JWST Archive tables), matched to the planned footprints by program and observation.
-  var MISSIONS = ['jwst'];
+  var MISSIONS = [['jwst', 'JWST', '#f2b84b'], ['hst', 'Hubble', '#6fa8ff'], ['xmm', 'XMM', '#ff6b6b'], ['chandra', 'Chandra', '#b48cff'], ['nustar', 'NuSTAR', '#7ee081']];
+  var MIS_COL = {}; MISSIONS.forEach(function (m) { MIS_COL[m[0]] = m[2]; });
+  function rgba(hex, a) { return 'rgba(' + parseInt(hex.substr(1, 2), 16) + ',' + parseInt(hex.substr(3, 2), 16) + ',' + parseInt(hex.substr(5, 2), 16) + ',' + a + ')'; }
   var MIS_STATUS = ['observed', 'scheduled', 'planned'];
   function misBase(self) { return self.opts.missions || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'missions/'; }
   function mjdMs(t) { return (t - 40587) * 86400000; }
@@ -1600,9 +1602,10 @@
     var row = g.misRow = el('div', 'eus-gpar eus-gtog eus-mis', g.root); g.root.insertBefore(row, g.leg);
     el('b', 'eus-gmh', row, 'Other missions');
     g.mis = {}; g.misOn = { planned: false }; g.misSel = null;
-    MISSIONS.forEach(function (m) {
-      var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'mis-' + m; cb.style.setProperty('--c', '#f2b84b');
-      el('span', '', lb, m.toUpperCase()); lb.title = 'Pointings of ' + m.toUpperCase() + ' up to the date (filled); with "Planned", later and planned ones as outlines';
+    g.misLab = {};
+    MISSIONS.forEach(function (M0) {
+      var m = M0[0], lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'mis-' + m; cb.style.setProperty('--c', M0[2]);
+      el('span', '', lb, M0[1]); lb.title = 'Observations of ' + M0[1] + ' up to the date (filled); with "Planned", later and planned ones as outlines'; g.misLab[m] = lb;
       g.misOn[m] = false;
       cb.addEventListener('change', function () { g.misOn[m] = cb.checked; if (cb.checked) self._misLoad(g, m); self._misNowText(g); self._globeDraw(); });
     });
@@ -1650,25 +1653,36 @@
     function get(u, opt) { return fetch(u, opt).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
     g.misMsg && (g.misMsg.textContent = 'Loading ' + m.toUpperCase() + ' …'); g.misFRow.style.display = '';
     M.p = get(base + 'manifest.json', { cache: 'no-cache' }).then(function (man) {
-      M.man = man;
+      M.man = man; M.key = m;
+      var age = (Date.now() - Date.parse(man.updated.replace('Z', ':00Z'))) / 86400000, lb = g.misLab && g.misLab[m];
+      if (lb) { lb.title = lb.title.replace(/ · data as of.*$/, '') + ' · data as of ' + man.updated.replace('T', ' ') + (age > 14 ? ' (not updated for ' + Math.floor(age) + ' days)' : ''); lb.classList.toggle('eus-stale', age > 14); }
       return Promise.all(man.chunks.map(function (c) { return get(base + c.file + '?v=' + c.hash); })).then(function (chunks) {
         chunks.forEach(function (ch) { self._misAdd(M, ch); });
         M.ok = true; M.last = 0; M.items.forEach(function (it) { if (it.st === 0 && it.t > M.last) M.last = it.t; });
-        self._misFieldsUI(g); g.misMsg.textContent = M.items.length + ' ' + m.toUpperCase() + ' footprints (archive to ' + new Date(M.last).toISOString().slice(0, 10) + (man.schedule ? ', schedule to ' + man.schedule.end_iso.slice(0, 10) : '') + ')';
+        self._misFieldsUI(g); g.misMsg.textContent = M.items.length + ' ' + man.name + ' footprints (archive to ' + new Date(M.last).toISOString().slice(0, 10) + (man.schedule ? ', schedule to ' + man.schedule.end_iso.slice(0, 10) : '') + ')';
         self._globeDraw(); self._emit('missions', { mission: m, footprints: M.items.length, until: new Date(M.last).toISOString() });
         if (man.schedule) return get(base + man.schedule.file + '?v=' + man.schedule.hash).then(function (S) { self._misSchedule(g, m, S.rows); self._misNowText(g); self._globeDraw(); });
       });
-    }).catch(function (e) { g.misMsg.textContent = m.toUpperCase() + ' not available: ' + e.message; g.mis[m] = null; });
+    }).catch(function (e) { g.misMsg.textContent = (g.misLab && g.misLab[m] ? g.misLab[m].textContent : m) + ' not available: ' + e.message; g.mis[m] = null; });
     return M.p;
   };
+  // thin shapes: [ra, dec, r] circle, [ra, dec, w, h, pa] rectangle (h side at pa east of north) -> outline
+  function shapePoly(s) {
+    var ra = s[0], dec = s[1], k = Math.max(0.02, Math.cos(dec * D2R)), pts = [], out = [];
+    if (s.length === 3) { for (var i = 0; i < 16; i++) { var a = i * Math.PI / 8; pts.push([s[2] * Math.cos(a), s[2] * Math.sin(a)]); } }
+    else { var hw = s[2] / 2, hh = s[3] / 2, pa = s[4] * D2R, c = Math.cos(pa), sn = Math.sin(pa);
+      [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].forEach(function (q) { pts.push([q[0] * c + q[1] * sn, -q[0] * sn + q[1] * c]); }); }   // x east, y north
+    pts.forEach(function (q) { out.push(Math.round(((ra + q[0] / k) % 360 + 360) % 360 * 1e4) / 1e4, Math.round((dec + q[1]) * 1e4) / 1e4); });
+    return out;
+  }
   P._misAdd = function (M, ch) {
     var inst = ch.inst;
     ch.rows.forEach(function (r) {
-      var poly = r[7], n = poly.length / 2, x = 0, y = 0, z = 0, vs = [];
+      var poly = r[7].length === 3 || r[7].length === 5 ? shapePoly(r[7]) : r[7], n = poly.length / 2, x = 0, y = 0, z = 0, vs = [];
       for (var i = 0; i < n; i++) { var v = vec(poly[2 * i], poly[2 * i + 1]); vs.push(v); x += v[0]; y += v[1]; z += v[2]; }
       var l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
       var cmin = 1; vs.forEach(function (v) { cmin = Math.min(cmin, v[0] * x + v[1] * y + v[2] * z); });
-      M.items.push({ t: r[0] ? mjdMs(r[0]) : NaN, dur: r[1], prog: r[2], obs: r[3], inst: inst[r[4]], tgt: r[5], st: r[6], poly: poly, c: [x, y, z], cos: cmin, rad: Math.acos(Math.max(-1, Math.min(1, cmin))) });
+      M.items.push({ m: M.key, t: r[0] ? mjdMs(r[0]) : NaN, dur: r[1], prog: r[2], obs: r[3], inst: inst[r[4]], tgt: r[5], st: r[6], poly: poly, c: [x, y, z], cos: cmin, rad: Math.acos(Math.max(-1, Math.min(1, cmin))) });
     });
   };
   // the observing schedule (schedule.json, from the STScI weekly reports): times for planned footprints, and where the telescope points at the date
@@ -1727,9 +1741,9 @@
   P._misDraw = function (g, ctx, proj, w, h, fov) {
     if (!g.mis) return; var its = this._misItems(g, false); if (!its.length) return;
     var PJ = g.P, v = PJ.cull.v, vmin = PJ.mode === 'globe' ? PJ.cull.cos : -2, d = this._misDate(g), pxr = PJ.R * 1, sel = g.misSel;
-    var fillP = new Path2D(), lineP = new Path2D(), selF = new Path2D(), selL = new Path2D(), dots = [], sdots = [];
+    var by = {}, selF = new Path2D(), selL = new Path2D(), sdots = [];
     for (var i = 0; i < its.length; i++) {
-      var it = its[i], c = it.c, dd = c[0] * v[0] + c[1] * v[1] + c[2] * v[2];
+      var it = its[i], c = it.c, B = by[it.m] || (by[it.m] = { fillP: new Path2D(), lineP: new Path2D(), dots: [] }), fillP = B.fillP, lineP = B.lineP, dots = B.dots, dd = c[0] * v[0] + c[1] * v[1] + c[2] * v[2];
       if (dd < vmin - it.rad) continue;
       var hl = sel && this._misInSel(sel, it), done = it.t <= d;
       if (it.rad * pxr < 1.2) {                                                                // smaller than a pixel or two: a dot
@@ -1743,10 +1757,13 @@
     }
     var dim = sel ? 0.45 : 1;
     ctx.save(); ctx.lineWidth = 1;
-    ctx.globalAlpha = dim; ctx.fillStyle = 'rgba(242,184,75,.38)'; ctx.strokeStyle = 'rgba(242,184,75,.9)'; ctx.fill(fillP); ctx.stroke(fillP);
-    ctx.setLineDash([3, 2]); ctx.strokeStyle = 'rgba(242,184,75,.75)'; ctx.stroke(lineP); ctx.setLineDash([]);
     function dotsDraw(a, cf, cl) { for (var j = 0; j < a.length; j += 3) { ctx.fillStyle = a[j + 2] ? cf : cl; ctx.fillRect(a[j] - 1, a[j + 1] - 1, 2.2, 2.2); } }
-    dotsDraw(dots, 'rgba(242,184,75,.9)', 'rgba(242,184,75,.45)');
+    Object.keys(by).forEach(function (m) {
+      var B = by[m], col = MIS_COL[m] || '#f2b84b';
+      ctx.globalAlpha = dim; ctx.fillStyle = rgba(col, 0.3); ctx.strokeStyle = rgba(col, 0.9); ctx.fill(B.fillP); ctx.stroke(B.fillP);
+      ctx.setLineDash([3, 2]); ctx.strokeStyle = rgba(col, 0.75); ctx.stroke(B.lineP); ctx.setLineDash([]);
+      dotsDraw(B.dots, rgba(col, 0.9), rgba(col, 0.45));
+    });
     ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(255,224,140,.55)'; ctx.strokeStyle = '#ffe08c'; ctx.lineWidth = 1.4; ctx.fill(selF); ctx.stroke(selF);
     ctx.setLineDash([3, 2]); ctx.stroke(selL); ctx.setLineDash([]);
     dotsDraw(sdots, '#ffe08c', 'rgba(255,224,140,.6)');
@@ -1778,15 +1795,16 @@
     hits.sort(function (a, b) { return (b.t <= d) - (a.t <= d) || (isNaN(a.t) - isNaN(b.t)) || b.t - a.t; });
     var it0 = hits[0], fl = this._misFields(g).filter(function (f) { return f.programs.indexOf(it0.prog) >= 0; })[0];
     var when = isNaN(it0.t) ? 'planned, not scheduled yet' : (it0.t <= Date.now() ? (it0.sched ? 'scheduled ' : 'observed ') : 'scheduled ') + new Date(it0.t).toISOString().slice(0, 10);
-    var progs = {}; hits.forEach(function (x) { progs[x.prog] = 1; });
-    return 'JWST · program ' + it0.prog + (fl ? ' (' + fl.name + ')' : '') + ' · obs ' + it0.obs + ' · ' + it0.inst + (it0.tgt ? ' · ' + it0.tgt : '') + ' · ' + when +
+    var progs = {}; hits.forEach(function (x) { if (x.m === it0.m) progs[x.prog] = 1; });
+    var MM = g.mis[it0.m], L = (MM && MM.man.labels) || { prog: 'program', obs: 'obs' };
+    return (MM ? MM.man.name : it0.m) + (L.prog && it0.prog ? ' · ' + L.prog + ' ' + it0.prog : '') + (fl ? ' (' + fl.name + ')' : '') + (L.obs && it0.obs !== '' ? ' · ' + L.obs + ' ' + it0.obs : '') + ' · ' + it0.inst + (it0.tgt ? ' · ' + it0.tgt : '') + ' · ' + when +
       (it0.dur ? ' · ' + (it0.dur >= 3600 ? (it0.dur / 3600).toFixed(1) + ' h' : Math.round(it0.dur / 60) + ' min') : '') +
-      (hits.length > 1 ? ' · ' + hits.length + ' footprints here (' + Object.keys(progs).length + ' program' + (Object.keys(progs).length > 1 ? 's' : '') + ')' : '');
+      (hits.length > 1 ? ' · ' + hits.length + ' footprints here' + (L.prog ? ' (' + Object.keys(progs).length + ' ' + L.prog + (Object.keys(progs).length > 1 ? 's' : '') + ')' : '') : '') + (MM && MM.man.note ? ' · ' + MM.man.note : '');
   };
   // points of the chosen footprints (centre and corners) for the tile list
   P._misObjs = function (g) {
     var out = []; this._misItems(g, !!g.misSel).forEach(function (it) {
-      var nm = 'JWST ' + it.prog + ' o' + it.obs + (it.tgt ? ' ' + it.tgt : ''), poly = it.poly, c = it.c;
+      var nm = (g.mis[it.m] ? g.mis[it.m].man.name : it.m) + ' ' + (it.prog ? it.prog : '') + (it.obs !== '' ? ' o' + it.obs : '') + (it.tgt ? ' ' + it.tgt : ''), poly = it.poly, c = it.c;
       out.push([nm, (Math.atan2(c[1], c[0]) * R2D + 360) % 360, Math.asin(c[2]) * R2D]);
       for (var k = 0; k < poly.length; k += 2) out.push([nm, poly[k], poly[k + 1]]);
     });
@@ -2140,7 +2158,7 @@
     '.eus-dock-left .eus-ctl{order:-1;border-left:0;border-right:1px solid #ffffff20}.eus-dock-top .eus-ctl{order:-1;border-top:0;border-bottom:1px solid #ffffff20}' +
     '.eus-dockh .eus-ctl{display:block;column-width:330px;column-gap:0;column-fill:auto;max-height:36%}.eus-dockh .eus-ctl>*{break-inside:avoid}.eus-dockh .eus-ctl>.eus-gtl{column-span:all}' +
     '.eus-wide .eus-ctl .eus-gsr{flex-wrap:wrap}.eus-ctl .eus-ghint{margin-left:0;white-space:normal}.eus-noctl .eus-ctl{display:none}.eus-dctl{font-size:17px!important}.eus-under{flex:0 0 auto}.eus-gtwe{display:inline-flex;align-items:center;gap:4px}.eus-gtwe input.eus-gfi{width:44px}.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
-    '.eus-misnow{white-space:pre-line}.eus-misp{width:150px}.eus-misf{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eus-rsdn:hover{color:#fff}.eus-rsdn{cursor:pointer;padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.eus-misnow{white-space:pre-line}.eus-stale span{color:#f0b040}.eus-misp{width:150px}.eus-misf{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eus-rsdn:hover{color:#fff}.eus-rsdn{cursor:pointer;padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.eus-panel .eus-dh{cursor:default}.eus-panel .eus-dt{font-weight:600}' +
     '.eus-globe .eus-db{padding:0;overflow:hidden;position:relative;background:#05070a}' +
     '.eus-gcv{display:block;width:100%;height:100%;cursor:default;touch-action:none}' +

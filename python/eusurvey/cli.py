@@ -86,19 +86,53 @@ def cmd_relmap(a):
 
 
 def cmd_missions(a):
-    from .missions import update_jwst, check_lookahead, FormatError
-    out = os.path.join(a.output, 'jwst')
-    try:
-        if a.action == 'update':
+    """Each mission is built in a scratch copy of its folder and swapped in only when complete: a mission that fails keeps
+    its previous data and does not stop the others. Exit 2 when any failed (after the others are written)."""
+    import shutil
+    import traceback
+    from .missions import update_jwst, check_lookahead
+    from .archives import update_archive, NAMES
+    todo = [m.strip() for m in a.only.split(',')] if a.only else ['jwst', 'xmm', 'chandra', 'nustar', 'hst']
+    raw = os.path.join('data', 'raw', 'missions')
+    failed = []
+    if a.action == 'update':
+        for m in todo:
+            out = os.path.join(a.output, m)
+            tmp = os.path.join(a.output, '.tmp-' + m)
+            shutil.rmtree(tmp, ignore_errors=True)
+            if os.path.isdir(out):
+                shutil.copytree(out, tmp)
             t = time.time()
-            man, ne, npl, size = update_jwst(out, os.path.join('data', 'raw', 'missions'), full=a.full, schedule=not a.no_schedule, resume=a.resume)
-            s = man.get('schedule') or {}
-            print('JWST: %d executed footprints in %d months, %d planned, schedule to %s -> %s (%.1f MB) in %.0f s' % (
-                ne, len(man['chunks']) - 1, npl, s.get('end_iso'), out, size / 1e6, time.time() - t))
-        end, ahead = check_lookahead(out, a.days)
-        print('JWST schedule ends %s UTC (%.1f days ahead)' % (end, ahead))
-    except FormatError as e:
-        print('error: %s' % e, file=sys.stderr)
+            try:
+                if m == 'jwst':
+                    man, ne, npl, size = update_jwst(tmp, raw, full=a.full, schedule=not a.no_schedule, resume=a.resume)
+                    s = man.get('schedule') or {}
+                    extra = ', schedule to %s' % s.get('end_iso')
+                else:
+                    man, ne, npl, size = update_archive(m, tmp, raw, full=a.full)
+                    extra = ''
+                old = out + '.old'
+                shutil.rmtree(old, ignore_errors=True)
+                if os.path.isdir(out):
+                    os.rename(out, old)
+                os.rename(tmp, out)
+                shutil.rmtree(old, ignore_errors=True)
+                print('%s: %d observed / scheduled, %d planned%s -> %s (%.1f MB) in %.0f s' % (
+                    man['name'], ne, npl, extra, out, size / 1e6, time.time() - t))
+            except Exception as e:                                                 # keep the old data; go on with the next mission
+                traceback.print_exc()
+                print('error: %s: %s' % (m, e), file=sys.stderr)
+                failed.append(m)
+                shutil.rmtree(tmp, ignore_errors=True)
+    if 'jwst' in todo and 'jwst' not in failed:
+        try:
+            end, ahead = check_lookahead(os.path.join(a.output, 'jwst'), a.days)
+            print('JWST schedule ends %s UTC (%.1f days ahead)' % (end, ahead))
+        except Exception as e:
+            print('error: %s' % e, file=sys.stderr)
+            failed.append('jwst schedule')
+    if failed:
+        print('FAILED: %s' % ', '.join(failed), file=sys.stderr)
         return 2
 
 
@@ -144,10 +178,11 @@ def main(argv=None):
     p.add_argument('--tiles-only', action='store_true', help='reuse the map, only re-flag the tiles')
     p.add_argument('--special', action='store_true', help='keep SPECIAL tiles in DR2 / DR3 (left out by default: not produced so far)')
     p.set_defaults(fn=cmd_relmap)
-    p = sub.add_parser('missions', help='other missions (JWST): pointings from MAST and the STScI schedules -> web/data/missions/')
+    p = sub.add_parser('missions', help='other missions (JWST, Hubble, XMM-Newton, Chandra, NuSTAR) -> web/data/missions/')
+    p.add_argument('--only', help='comma-separated missions (default: jwst,xmm,chandra,nustar,hst)')
     p.add_argument('action', choices=['update', 'check'], help='update: fetch and write; check: fail unless the schedule reaches --days ahead')
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
-    p.add_argument('--full', action='store_true', help='refetch every executed observation (default: from the start of the previous month)')
+    p.add_argument('--full', action='store_true', help='refetch everything (default: from the newest data on, so missed runs are caught up)')
     p.add_argument('--no-schedule', action='store_true', help='leave schedule.json as it is')
     p.add_argument('--resume', action='store_true', help='reuse the MAST answers cached in data/raw/missions/ (after a failed run)')
     p.add_argument('--days', type=float, default=1.0, help='look-ahead the check requires, in days; default %(default)s')

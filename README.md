@@ -90,25 +90,36 @@ centre the view on the current pointing, which the map marks with a small Euclid
 
 ## Other missions
 
-"Other missions" adds JWST pointings and the planned Roman survey coverage.
+"Other missions" adds the observations of JWST, Hubble, XMM-Newton, Chandra and NuSTAR (one checkbox each, each in
+its colour) and the planned Roman survey coverage. A checkbox's tooltip gives the date of its data; it turns amber
+when the data are more than two weeks old.
 
 **JWST** (`web/data/missions/jwst/`): footprints of every executed observation since 2022 and of the approved, not yet
 executed ones (from MAST), merged per observation and instrument, about 18,000 footprints in monthly files
 (3 MB, 1 MB compressed). Pointings up to the date of the time slider are filled, later and planned ones are outlines
 ("Planned"). The "Field" menu picks named surveys (NEXUS, NEP Time-Domain Field, COSMOS-Web, PRIMER, JADES, ...; listed
-in `python/eusurvey/jwst_fields.py`) or program numbers; "Tiles with: JWST footprints" lists the Euclid tiles they
-overlap. The line under the map says where JWST observes at the date ("JWST now: ..."), from the STScI weekly observing
-schedules, and the map marks it; a click centres on it. The page fetches only the manifest and the files whose
-hash changed since the last visit (browser cache).
+in `python/eusurvey/jwst_fields.py`; a survey spread over several areas gets one entry per area) or program numbers;
+"Tiles with: Other-mission footprints" lists the Euclid tiles they overlap. The line under the map says where JWST
+observes at the date ("JWST now: ..."), from the STScI weekly observing schedules, and the map marks it; a click centres
+on it. The page fetches only the manifests and the files whose hash changed since the last visit (browser cache).
 
-The data are updated by the GitHub Action `.github/workflows/missions.yml`, twice a day: STScI posts each week's
-schedule a few days ahead, so the committed schedule always reaches past the current moment. The run commits only
-when something changed, and fails (with an e-mail from GitHub and an issue) when MAST or the STScI reports no longer
-parse or the schedule reaches less than a day ahead. By hand:
+**Hubble, XMM-Newton, Chandra, NuSTAR** (`web/data/missions/<hst|xmm|chandra|nustar>/`, one file per year): thin
+instrument shapes instead of footprint polygons. XMM-Newton (HEASARC xmmmaster): 30' EPIC circle. Chandra (chanmaster):
+a circle around the main field, since the table has no roll angle. NuSTAR (numaster): 12' square at its roll angle.
+Hubble (MAST, calibration level 3, science): one entry per proposal, instrument and position (footprints within 0.02
+degrees chained), drawn as the smallest rectangle around them (the grouping runs on all cores). Scheduled and
+planned observations are included where the archive lists them (Chandra).
 
-    eusurvey missions update            # executed observations since the start of the previous month, planned ones, schedule
-    eusurvey missions update --full     # every executed observation (about 15 minutes)
-    eusurvey missions check             # fails unless the schedule reaches a day ahead
+The data are updated by the GitHub Action `.github/workflows/missions.yml`, weekly on Fridays: STScI posts each week's
+JWST schedule a few days ahead, so the committed schedule reaches 7-10 days past the current moment. It is self-healing:
+each mission fetches from its newest committed data on, so a missed or failed run is caught up by the next one; a
+mission is built in a scratch folder and swapped in only when complete, so a failing mission keeps its old data, does
+not stop the others, and nothing partial is committed. A failed run e-mails the owner (GitHub) and opens one issue, or
+comments on it while it is open. By hand:
+
+    eusurvey missions update                      # all missions, from their newest data on
+    eusurvey missions update --only xmm,chandra   # some of them
+    eusurvey missions update --full               # everything again (Hubble: about an hour, MAST is slow)
 
 **Roman** (own row; `web/data/missions/roman/coverage.png`, 38 kB): planned coverage of the HLWAS wide, medium and deep
 tiers, the High Latitude Time Domain Survey, the Galactic Plane Survey and the Galactic Bulge TDS, drawn as outline and
