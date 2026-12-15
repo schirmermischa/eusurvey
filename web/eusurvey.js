@@ -252,12 +252,13 @@
       if (pinch && ptrs.size === 2) { setR(pinch.R * twoDist() / pinch.d); return; }
       if (!drag) { if (!ptrs.size) self._globeHover(g, e); return; }
       g.tip.style.display = 'none'; var s = g.st, dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; moved += Math.abs(dx) + Math.abs(dy);
-      if (g.mode === 'hammer') { s.lam = (s.lam + dx / (s.R * SQ2)) % (2 * Math.PI); s.hy = Math.max(-SQ2 * s.R, Math.min(SQ2 * s.R, (s.hy || 0) + dy)); }   // all-sky: turn the central meridian, move up and down
+      if (g.mode === 'hammer') { s.lam = (s.lam + dx / (s.R * SQ2 * Math.max(0.2, Math.cos(s.phi)))) % (2 * Math.PI); s.phi = Math.max(-1.5708, Math.min(1.5708, s.phi + dy / (s.R * SQ2))); s.hy = 0; g.preset = ''; if (g.presetSel) g.presetSel.value = ''; }   // all-sky: turn in longitude and latitude
       else {
         var q = s; if (g.dragBack) { q = g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi }; if (g.link !== false) { q.lam = (s.lam + Math.PI) % (2 * Math.PI); q.phi = -s.phi; } }
         q.lam = (q.lam + dx / (s.R * Math.max(0.05, Math.cos(q.phi)))) % (2 * Math.PI); if (q.lam < 0) q.lam += 2 * Math.PI; q.phi = Math.max(-1.5708, Math.min(1.5708, q.phi + dy / s.R));
         if (g.dragBack && g.link !== false) { s.lam = (q.lam + Math.PI) % (2 * Math.PI); s.phi = -q.phi; }            // linked: the left globe shows the far side of the right one
       }
+      if (g.presetSel && g.presetSel.value) g.presetSel.value = '';
       if (s.lam < 0) s.lam += 2 * Math.PI; self._globeDraw();
     });
     function up(e) {
@@ -623,15 +624,15 @@
     var sm = g.modeSel = el('select', 'eus-gsel2', row); Object.keys(MODES).forEach(function (k) { var o = el('option', '', sm, MODES[k]); o.value = k; }); sm.value = g.mode; sm.dataset.view = 'mode';
     el('b', 'eus-gmh', row, 'Frame');
     var sf = g.frameSel = el('select', 'eus-gsel2', row); Object.keys(FRAMES).forEach(function (k) { var o = el('option', '', sf, FRAMES[k].name); o.value = k; }); sf.value = g.frame; sf.dataset.view = 'frame';
+    el('b', 'eus-gmh', row, 'Preset');
+    var sp = g.presetSel = el('select', 'eus-gsel2', row); sp.dataset.view = 'preset';
+    [['', '\u2013'], ['polar', 'Polar'], ['equatorial', 'Equatorial']].forEach(function (P2) { var o = el('option', '', sp, P2[1]); o.value = P2[0]; });
+    sp.title = 'Polar: centred on the north pole of the frame (front + back: north left, south right). Equatorial: centred on the equator (front + back: opposite sides)';
+    sp.addEventListener('change', function () { if (sp.value) self.preset(sp.value); });
     var tw = g.twinCtl = el('span', 'eus-gtwin', row);
     var ll = el('label', 'eus-gp', tw), lc = el('input', 'eus-cb', ll); lc.type = 'checkbox'; lc.checked = true; lc.dataset.view = 'link'; lc.style.setProperty('--c', '#8fa3b8'); el('span', '', ll, 'Linked');
     ll.title = 'Linked: the right globe always shows the far side of the left one, and both turn together';
     lc.addEventListener('change', function () { g.link = lc.checked; if (!lc.checked) g.st2 = { lam: (g.st.lam + Math.PI) % (2 * Math.PI), phi: -g.st.phi }; self._globeDraw(); });
-    [['Polar', 'North pole left, south pole right (of the chosen frame)', function () { g.st.phi = Math.PI / 2; g.st2 = { lam: g.st.lam, phi: -Math.PI / 2 }; }],
-     ['Equatorial', 'Equator through both centres, opposite sides', function () { g.st.phi = 0; g.st2 = { lam: (g.st.lam + Math.PI) % (2 * Math.PI), phi: 0 }; }]].forEach(function (B) {
-      var bt = el('button', 'eus-gqb', tw, B[0]); bt.type = 'button'; bt.title = B[1]; bt.dataset.view = B[0].toLowerCase();
-      bt.addEventListener('click', function () { (g.win || root).cancelAnimationFrame(g._raf); B[2](); g.st.R = self._globeFitR(g); self._globeDraw(); });
-    });
     tw.style.display = g.mode === 'twin' ? '' : 'none';
     sm.addEventListener('change', function () { self.view({ mode: sm.value }); });
     sf.addEventListener('change', function () { self.view({ frame: sf.value }); });
@@ -654,8 +655,8 @@
     function pv(v) {                                                                    // frame unit vector -> [x, y, visible, side]
       var X = v[0], Y = v[1], Z = v[2];
       if (mode === 'hammer') {
-        var dl = Math.atan2(X * E[0] + Y * E[1], X * cl0 + Y * sl0), cb = Math.sqrt(Math.max(0, 1 - Z * Z)), D = Math.sqrt(1 + cb * Math.cos(dl / 2));
-        return [cx - R * 2 * SQ2 * cb * Math.sin(dl / 2) / D, cy + hy - R * SQ2 * Z / D, true, dl];
+        var zn = Math.max(-1, Math.min(1, X * N[0] + Y * N[1] + Z * N[2])), dl = Math.atan2(X * E[0] + Y * E[1], X * C[0] + Y * C[1] + Z * C[2]), cb = Math.sqrt(1 - zn * zn), D = Math.sqrt(1 + cb * Math.cos(dl / 2));
+        return [cx - R * 2 * SQ2 * cb * Math.sin(dl / 2) / D, cy + hy - R * SQ2 * zn / D, true, dl];          // oblique Hammer: the view centre (lam, phi) in the middle
       }
       var ve = X * E[0] + Y * E[1], vn = X * N[0] + Y * N[1] + Z * N[2], vc = X * C[0] + Y * C[1] + Z * C[2];
       return [cx - R * ve, cy - R * vn, vc > 0, 0];
@@ -667,7 +668,7 @@
       if (mode === 'hammer') {
         var X = (cx - x) / R, Y = (cy + hy - y) / R; if (X * X / 8 + Y * Y / 2 > 1) return null;
         var z = Math.sqrt(Math.max(0, 1 - X * X / 16 - Y * Y / 4)), dl = 2 * Math.atan2(z * X, 2 * (2 * z * z - 1)), sb = Math.max(-1, Math.min(1, z * Y)), cb = Math.sqrt(1 - sb * sb);
-        var a = cb * Math.cos(dl), e = cb * Math.sin(dl); v = [a * cl0 + e * E[0], a * sl0 + e * E[1], sb];
+        var a = cb * Math.cos(dl), e = cb * Math.sin(dl); v = [a * C[0] + e * E[0] + sb * N[0], a * C[1] + e * E[1] + sb * N[1], a * C[2] + sb * N[2]];
       } else {
         var xs = (cx - x) / R, ys = (cy - y) / R, r2 = xs * xs + ys * ys; if (r2 >= 1) return null;
         var zc = Math.sqrt(1 - r2); v = [xs * E[0] + ys * N[0] + zc * C[0], xs * E[1] + ys * N[1] + zc * C[1], ys * N[2] + zc * C[2]];
@@ -689,7 +690,7 @@
     var vw = mode === 'twin' ? w / 2 : w, fit = fitR(mode, w, h);
     var fov = mode === 'hammer' ? Math.min(360, 180 * fit / R) : (2 * Math.asin(Math.min(1, (Math.min(vw, h) / 2) / R))) * R2D;
     var cull = mode === 'hammer' ? { v: [0, 0, 1], cos: -2 } : { v: fr === 'eq' ? C : mulT(M, C), cos: Math.cos(Math.asin(Math.min(1, Math.hypot(vw, h) / 2 / R))) - 0.002 };
-    var cen = fromFrame(fr, s.lam * R2D, mode === 'hammer' ? 0 : s.phi * R2D);
+    var cen = fromFrame(fr, s.lam * R2D, s.phi * R2D);
     return { proj: proj, projF: projF, unvec: unvec, quadOk: quadOk, jump: jump, limb: limb, fov: fov, fit: fit, cull: cull, mode: mode, frame: fr, fast: mode === 'globe' && fr === 'eq',
       cx: cx, cy: cy, R: R, w: w, h: h, cen: cen, st: s, x0: pass.x0 || 0, x1: pass.x1 != null ? pass.x1 : w, back: !!pass.back, ortho: mode !== 'hammer' };
   };
@@ -918,9 +919,7 @@
     to = to || g.start;
     var mode = g.mode || 'globe', fit = this._globeFitR(g), c1 = toFrame(g.frame || 'eq', to.ra, to.dec), Rmax = sz / (2 * Math.sin(0.25 * D2R));
     var R1 = mode === 'globe' ? Math.min(Rmax, sz / (2 * Math.sin(to.fov / 2 * D2R))) : Math.max(fit, Math.min(Rmax, fit * 180 / Math.max(0.5, to.fov)));
-    var l0 = s.lam, p0 = s.phi, R0 = s.R, l1 = c1[0] * D2R, p1 = mode === 'hammer' ? p0 : c1[1] * D2R, h0 = s.hy || 0;
-    var cb = Math.cos(c1[1] * D2R), h1 = mode === 'hammer' ? R1 * SQ2 * Math.sin(c1[1] * D2R) / Math.sqrt(1 + cb) : 0;   // hammer: the target's latitude to the middle
-    if (mode === 'hammer' && R1 <= fit * 1.01) h1 = 0;
+    var l0 = s.lam, p0 = s.phi, R0 = s.R, l1 = c1[0] * D2R, p1 = c1[1] * D2R, h0 = s.hy || 0, h1 = 0;
     var dl = ((l1 - l0 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
     (g.win || root).cancelAnimationFrame(g._raf);
     (function step(now) {
@@ -1415,7 +1414,7 @@
     if (clip) ctx.restore();
     }
     g.P = passes[0]; g.proj = g.P.proj; PJ = g.P; s = g.st;
-    var FR = FRAMES[PJ.frame], ra0 = (s.lam * R2D + 360) % 360, de0 = PJ.mode === 'hammer' ? 0 : s.phi * R2D;
+    var FR = FRAMES[PJ.frame], ra0 = (s.lam * R2D + 360) % 360, de0 = s.phi * R2D;
     this._globeReadout(g);
     g.cred.style.display = g.layers.gaia && g.gaiaImg ? '' : 'none';
     g.info.textContent = (PJ.mode === 'globe' ? fov.toFixed(fov < 10 ? 1 : 0) + '° wide · ' : MODES[PJ.mode] + ' · ') + 'centre ' + (PJ.frame === 'eq' ? '' : FR.lon + ', ' + FR.lat + ' ') + ra0.toFixed(2) + ', ' + (de0 >= 0 ? '+' : '−') + Math.abs(de0).toFixed(2);
@@ -1765,13 +1764,21 @@
     var c = g.P ? g.P.cen : fromFrame(g.frame, s.lam * R2D, s.phi * R2D);
     if (o.frame && FRAMES[o.frame]) g.frame = o.frame;
     var m0 = g.mode; if (o.mode && MODES[o.mode]) g.mode = o.mode;
-    var cf = toFrame(g.frame, c[0], c[1]); s.lam = cf[0] * D2R; s.phi = g.mode === 'hammer' ? 0 : cf[1] * D2R; s.hy = 0;
-    if (g.mode === 'hammer' && g.frame === 'gal' && (m0 !== 'hammer' || o.frame)) s.lam = 0;            // galactic all-sky map: centre on the Galactic centre
+    var cf = toFrame(g.frame, c[0], c[1]); s.lam = cf[0] * D2R; s.phi = cf[1] * D2R; s.hy = 0;
+    if (g.mode === 'hammer' && (m0 !== 'hammer' || o.frame)) { s.phi = 0; if (g.frame === 'gal') s.lam = 0; }   // all-sky map: equatorial aspect; galactic: centred on the Galactic centre
     if (g.mode !== m0 || g.mode !== 'globe') s.R = this._globeFitR(g);
     if (g.modeSel) { g.modeSel.value = g.mode; g.frameSel.value = g.frame; g.twinCtl.style.display = g.mode === 'twin' ? '' : 'none'; }
     if (g.mode === 'twin' && (g.link !== false || !g.st2)) g.st2 = { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi };
     this._globeDraw(); this._emit('view', { mode: g.mode, frame: g.frame });
     return { mode: g.mode, frame: g.frame };
+  };
+  // preset orientation: 'polar' (north pole of the frame in the middle; front + back: north left, south right) or 'equatorial'
+  P.preset = function (name) {
+    var g = this._gd, s = g.st; (g.win || root).cancelAnimationFrame(g._raf);
+    if (name === 'polar') { s.phi = Math.PI / 2; g.st2 = { lam: s.lam, phi: -Math.PI / 2 }; }
+    else if (name === 'equatorial') { s.phi = 0; g.st2 = { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: 0 }; }
+    else return;
+    s.hy = 0; s.R = this._globeFitR(g); if (g.presetSel) g.presetSel.value = name; this._globeDraw();
   };
   P.home = function () { this._globeGoTo(this._gd, true); };
   P.search = function (text) { var g = this._gd; g.q.value = text; this._globeSearch(g, text); };

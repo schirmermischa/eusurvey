@@ -78,8 +78,9 @@ Plate-carrée and Hammer sources are both accepted (detected from the image titl
 ## Views and frames
 
 The "View" row switches between the globe, two globes side by side (front and back; "Linked" keeps the right one on
-the far side of the left one, otherwise each turns on its own; "Polar" and "Equatorial" presets), and a Hammer
-equal-area all-sky map (drag turns the central meridian and moves it up and down, the wheel zooms). "Frame" puts the
+the far side of the left one, otherwise each turns on its own), and a Hammer
+equal-area all-sky map (drag turns it in longitude and latitude, the wheel zooms). "Preset" sets a polar or an
+equatorial view in every mode (front + back: north left and south right, or opposite sides of the equator). "Frame" puts the
 graticule, the view centre and "north up" in equatorial, ecliptic or galactic coordinates; every overlay keeps its place
 on the sky. In code: `survey.view({mode: 'globe' | 'twin' | 'hammer', frame: 'eq' | 'ecl' | 'gal'})`, or the
 `view` / `frame` options.
