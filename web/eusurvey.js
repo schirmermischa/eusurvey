@@ -244,7 +244,8 @@
       if (ptrs.size === 1) { drag = [e.clientX, e.clientY]; moved = 0; g.cv.classList.add('eus-gdrag'); var rr = g.cv.getBoundingClientRect(); g.dragBack = g.focusBack = g.mode === 'twin' && e.clientX - rr.left >= rr.width / 2; }
       else if (ptrs.size === 2) { drag = null; moved += 10; g.tip.style.display = 'none'; pinch = { d: Math.max(1, twoDist()), R: zs().R }; }   // second finger: pinch instead of rotate
     });
-    g.cred = el('div', 'eus-gcred', g.body, GAIA_CREDIT); g.cred.style.display = 'none';
+    g.cred = el('div', 'eus-gcred', g.body, GAIA_CREDIT.replace(/CC BY-SA 4\.0 IGO$/, '')); g.cred.style.display = 'none';
+    var lic = el('a', '', g.cred, 'CC BY-SA 4.0 IGO'); lic.href = GAIA_LICENCE; lic.target = '_blank'; lic.rel = 'noopener';
     g.tip = el('div', 'eus-gtip', g.body); g.tip.style.display = 'none'; g.pp = el('div', 'eus-gpop', g.body);
     g.cv.addEventListener('pointerleave', function () { g.tip.style.display = 'none'; });
     g.cv.addEventListener('pointermove', function (e) {
@@ -329,6 +330,7 @@
   ];
   CLOUDS.forEach(function (m) { var a = m.ra * D2R, d = m.dec * D2R; m.sa = Math.sin(a); m.ca = Math.cos(a); m.sd = Math.sin(d); m.cd = Math.cos(d); m.v = [m.cd * m.ca, m.cd * m.sa, m.sd]; });
   var GAIA_CREDIT = 'Image: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO';
+  var GAIA_LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';      // resampled from the 16000 x 8000 Hammer image: see data/CREDITS.md
   function gaiaUrl(self) { return self.opts.gaia || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'gaia_dr4.jpg'; }
   // the 4096 x 2048 image first; the 8192 x 4096 one (gaia_dr4_8k.jpg, opts.gaiaHi; false: never) once the view is zoomed in beyond the first one's pixels
   function gaiaHiUrl(self) { return self.opts.gaiaHi != null ? self.opts.gaiaHi : gaiaUrl(self).replace(/(\.[a-z]+)$/i, '_8k$1'); }
@@ -1851,7 +1853,7 @@
     '.eus-gsel{color:#28dcff}' +
     '.eus-gsel a{color:#28dcff;text-decoration:underline;cursor:pointer}' +
     '.eus-gtip{position:absolute;background:#0b1118f2;border:1px solid #ffffff40;border-radius:4px;padding:3px 7px;font-size:12px;color:#e8eef5;pointer-events:none;white-space:nowrap}' +
-    '.eus-gcred{position:absolute;right:6px;bottom:4px;font-size:10px;color:#ffffffa0;pointer-events:none;text-shadow:0 0 3px #000}.eus-gtwin{display:inline-flex;gap:6px;align-items:center}.eus-gsel2{background:#0d1117;color:#d0d6dd;border:1px solid #ffffff30;border-radius:4px;font-size:11px;padding:1px 3px}.eus-gpsep{flex-basis:100%;height:0}.eus-gpspec span{font-style:italic}.eus-rgrp{display:contents}.eus-gprel span{font-weight:600}' +
+    '.eus-gcred{position:absolute;right:6px;bottom:4px;font-size:10px;color:#ffffffa0;pointer-events:none;text-shadow:0 0 3px #000}.eus-gcred a{color:inherit;pointer-events:auto}.eus-gtwin{display:inline-flex;gap:6px;align-items:center}.eus-gsel2{background:#0d1117;color:#d0d6dd;border:1px solid #ffffff30;border-radius:4px;font-size:11px;padding:1px 3px}.eus-gpsep{flex-basis:100%;height:0}.eus-gpspec span{font-style:italic}.eus-rgrp{display:contents}.eus-gprel span{font-weight:600}' +
     '.eus-gpar{display:flex;flex-wrap:wrap;gap:3px 12px;padding:5px 10px;border-top:1px solid #ffffff20;color:#b9c0c9;font-size:11px}' +
     '.eus-gp{display:flex;align-items:center;gap:4px;cursor:pointer}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
