@@ -949,19 +949,34 @@
   // ---- tiles that contain objects of one class
   var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['exp', 'Exposures (reference survey)', 'exposure depth']];
   // -> [{ id, parents: [survey, ...], n, names: [first objects], ra, dec, t, k }] sorted by the number of objects (then tile number); the footprint polygons are tested, with a declination-band index
+  // releases the list covers: up to the highest ticked one (DR2 contains DR1, ...); DR1 when none is ticked
+  P._relRange = function (g) {
+    var order = ['DR1'].concat(g.rel ? g.rel.order : []), top = 0, sel = g.ssel || { DR1: true };
+    order.forEach(function (r, i) { if (sel[r]) top = i; });
+    return order.slice(0, top + 1);
+  };
+  // tile lists: one row per tile number, in the releases of _relRange and the sub-surveys that are ticked; DR1 tiles first, then each later release
+  P._relFilter = function (g, rows) {
+    var rels = this._relRange(g), sel = g.ssel || {};
+    rows = rows.filter(function (r) { return rels.indexOf(r.rel) >= 0 && r.parents.some(function (k) { return sel[k] !== false; }); });
+    return rows.sort(function (a, b) { return (rels.indexOf(a.rel) - rels.indexOf(b.rel)) || (b.n - a.n) || (a.id < b.id ? -1 : 1); });
+  };
   P._tilesWith = function (g, grp, maglim) {
     if (grp === 'exp') return this._expTiles(g);
-    var sky = g.sky, hs = (sky.tileSize || 0.5333) / 2, bands = {}, recs = [];
-    Object.keys(sky.tiles).forEach(function (k) {
-      sky.tiles[k].forEach(function (t) {
+    var sky = g.sky, hs = (sky.tileSize || 0.5333) / 2, bands = {}, recs = [], cand = [], dr1 = {};
+    Object.keys(sky.tiles).forEach(function (k) { if (REL[k] || k === 'F-014') return; sky.tiles[k].forEach(function (t) { dr1[t[0]] = 1; cand.push([t, k, 'DR1', k]); }); });
+    if (g.rel) { var seenR = {}; g.rel.order.forEach(function (rn) { g.rel.added[rn].forEach(function (t) { if (dr1[t[0]] || seenR[t[0]]) return; seenR[t[0]] = 1; cand.push([t, rn, rn, 'EWS']); }); }); }   // tiles outside DR1: wide survey
+    cand.forEach(function (cd) {
+      var t = cd[0], k = cd[1];
+      (function () {
         var c = t[3], kc = Math.max(0.05, Math.cos(t[2] * D2R)), poly = [], ylo = 1e9, yhi = -1e9, xlo = 1e9, xhi = -1e9;
         for (var i = 0; i < 4; i++) {
           var px = c ? c[2 * i] / 1000 : (i === 0 || i === 3 ? -hs : hs) / kc, py = c ? c[2 * i + 1] / 1000 : (i < 2 ? -hs : hs);
           poly.push([px, py]); ylo = Math.min(ylo, py); yhi = Math.max(yhi, py); xlo = Math.min(xlo, px); xhi = Math.max(xhi, px);
         }
-        var r = { t: t, k: k, poly: poly, ylo: ylo, yhi: yhi, xlo: xlo, xhi: xhi, n: 0, names: [], objs: [] }; recs.push(r);
+        var r = { t: t, k: k, rel: cd[2], sub: cd[3], poly: poly, ylo: ylo, yhi: yhi, xlo: xlo, xhi: xhi, n: 0, names: [], objs: [] }; recs.push(r);
         for (var b = Math.floor((t[2] + ylo) / 2); b <= Math.floor((t[2] + yhi) / 2); b++) (bands[b] || (bands[b] = [])).push(r);
-      });
+      })();
     });
     (sky.dso[grp] || []).forEach(function (o) {
       if (grp === 'gal' && (o[3] === null || o[3] > maglim)) return;
@@ -978,10 +993,10 @@
     var by = new Map();                                                                  // one row per tile number (the same tile is listed under several surveys)
     recs.forEach(function (r) {
       if (!r.n) return; var id = String(r.t[0]), e = by.get(id);
-      if (!e) by.set(id, { id: id, parents: [r.k], n: r.n, names: r.names, objs: r.objs, ra: r.t[1], dec: r.t[2], t: r.t, k: r.k });
-      else if (e.parents.indexOf(r.k) < 0) e.parents.push(r.k);
+      if (!e) by.set(id, { id: id, rel: r.rel, parents: [r.sub], n: r.n, names: r.names, objs: r.objs, ra: r.t[1], dec: r.t[2], t: r.t, k: r.k });
+      else if (e.parents.indexOf(r.sub) < 0) e.parents.push(r.sub);
     });
-    return Array.from(by.values()).sort(function (a, b) { return (b.n - a.n) || (a.id < b.id ? -1 : 1); });
+    return this._relFilter(g, Array.from(by.values()));
   };
   // for scripts: tiles that contain objects of a class ('pn', 'cl', 'gc', 'nb', 'gal'; galaxies to maglim, default 14) -> Promise of [{ id, parents, n, names, objs: [[name, ra, dec, z|null, M500|null], ...], ra, dec }], most objects first. Opens the sky map data if needed.
   P.tilesWith = function (grp, maglim) {
@@ -1020,11 +1035,11 @@
       g.twList.textContent = '';
       var tb = el('table', 'eus-gtt', g.twList), hr = el('tr', 'eus-gth', el('thead', '', tb));
       var hasZ = res.some(function (r) { return r.objs.some(function (o) { return o[3] !== null || o[4] !== null; }); });
-      ['Tile', 'Survey', 'Target', 'RA, Dec (deg)'].concat(hasZ ? ['z \u00b7 M500'] : [], ['']).forEach(function (h) { el('th', '', hr, h); });
+      ['Tile', 'Release', 'Survey', 'Target', 'RA, Dec (deg)'].concat(hasZ ? ['z \u00b7 M500'] : [], ['']).forEach(function (h) { el('th', '', hr, h); });
       tb = el('tbody', '', tb);
       res.forEach(function (r) {
         var row = el('tr', 'eus-gtr', tb), shown = r.objs.slice(0, 3);
-        el('td', 'eus-gtid', row, r.id); el('td', '', row, r.parents.join('/'));
+        el('td', 'eus-gtid', row, r.id); el('td', 'eus-gtrel', row, r.rel); el('td', 'eus-gtsub', row, r.parents.join('/'));
         var tn = el('td', 'eus-gtn', row), tc = el('td', 'eus-gtp', row), tz = hasZ ? el('td', 'eus-gtz', row) : null, tk = el('td', 'eus-gtk', row);       // targets | coordinates (selectable text) | copy icons, one line per target
         shown.forEach(function (o) {
           el('div', '', tn, o[0]); var txt = posTxt(o[1], o[2]); el('div', '', tc, txt);
@@ -1037,12 +1052,12 @@
         if (r.objs.length > shown.length) { el('div', '', tn, '\u2026'); el('div', '', tc); if (tz) el('div', '', tz); el('div', '', tk); }
         row.addEventListener('click', function () {
           var sl = (g.win || root).getSelection && (g.win || root).getSelection(); if (sl && String(sl).length) return;       // selecting coordinates must not fly away
-          g.sel = { t: r.t, k: r.k }; g.selObj = null; g.twMark = { objs: r.objs, grp: grp }; g.searched = true; g.selTxt.textContent = 'Selected: tile ' + r.id + ' \u00b7 ' + r.parents.join('/'); self._globeGoTo(g, true, { ra: r.ra, dec: r.dec, fov: 2.5 });
+          g.sel = { t: r.t, k: r.k }; g.selObj = null; g.twMark = { objs: r.objs, grp: grp }; g.searched = true; g.selTxt.textContent = 'Selected: tile ' + r.id + ' \u00b7 ' + r.rel + ' \u00b7 ' + r.parents.join('/'); self._globeGoTo(g, true, { ra: r.ra, dec: r.dec, fov: 2.5 });
         });
       });
       g.twList.style.display = res.length ? 'block' : 'none';
       if (grp === 'exp') g.twMsg.textContent = res.length + ' tile' + (res.length === 1 ? '' : 's') + ' with \u2265 ' + res.exp.n + ' exposures on \u2265 ' + res.exp.a + ' % of the area (whole survey plan' + (g.depth ? ', ' + g.depth.hd.rsd : '') + ')'; else
-      g.twMsg.textContent = res.length + ' tile' + (res.length === 1 ? '' : 's') + ' with a ' + label + (grp === 'gal' ? ' (mag \u2264 14)' : '') + (res.length ? '' : ': none') + (g.extraOk === false ? ' (skyextra.json not loaded: partial list)' : '');
+      g.twMsg.textContent = res.length + ' tile' + (res.length === 1 ? '' : 's') + ' (' + self._relRange(g).join(' + ') + ')' + ' with a ' + label + (grp === 'gal' ? ' (mag \u2264 14)' : '') + (res.length ? '' : ': none') + (g.extraOk === false ? ' (skyextra.json not loaded: partial list)' : '');
       [g.twCopy, g.twCsv, g.twClr].forEach(function (b) { b.style.display = res.length ? '' : 'none'; }); g.twClr.style.display = '';
       self._globeDraw();
     });
@@ -1311,13 +1326,13 @@
     var by = new Map(), T = D.tiles, names = D.hd.parents;
     for (var i = 0; i < T.id.length; i++) {
       var f = T.frac[i * L + N - 1] / sc * 100; if (f < A || (A === 0 && f === 0)) continue;
-      var k = names[T.parent[i]]; if (g.off[k] && !REL[k]) continue;
+      var k = names[T.parent[i]]; if (REL[k] || k === 'F-014') continue;
       var t = g.tileMap[k + ':' + T.id[i]]; if (!t) continue;
       var id = String(T.id[i]), e = by.get(id), txt = '≥' + N + ' exp.: ' + f.toFixed(0) + ' % (max ' + T.nmax[i] + ')';
-      if (!e) by.set(id, { id: id, parents: [k], n: f, names: [txt], objs: [[txt, t[1], t[2], null, null]], ra: t[1], dec: t[2], t: t, k: k });
+      if (!e) by.set(id, { id: id, rel: 'DR1', parents: [k], n: f, names: [txt], objs: [[txt, t[1], t[2], null, null]], ra: t[1], dec: t[2], t: t, k: k });
       else if (e.parents.indexOf(k) < 0) e.parents.push(k);
     }
-    out = Array.from(by.values()).sort(function (a, b) { return (b.n - a.n) || (a.id < b.id ? -1 : 1); }); out.exp = { n: N, a: A };
+    out = this._relFilter(g, Array.from(by.values())); out.exp = { n: N, a: A };
     return out;
   };
 
@@ -1649,7 +1664,9 @@
   var CSS = '.eus{position:relative;overflow:hidden;background:#05070a;color:#e8eef5;font:13px/1.35 system-ui,sans-serif;border-radius:4px}' +
     '.eus-dlg.eus-panel{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;border:0;border-radius:0;box-shadow:none;resize:none;min-width:0;min-height:0}' +
     '.eus-main{flex:1;display:flex;flex-direction:column;min-height:0}.eus-left{flex:1;display:flex;flex-direction:column;min-height:160px;min-width:0}.eus-left>.eus-db{flex:1;min-height:0}' +
-    '.eus-ctl{flex:0 1 auto;max-height:42%;overflow-y:auto;overflow-x:hidden;border-top:1px solid #ffffff20}.eus-wide .eus-main{flex-direction:row}.eus-wide .eus-ctl{width:330px;max-height:none;flex:0 0 330px;border-top:0;border-left:1px solid #ffffff20}' +
+    '.eus-ctl{flex:0 1 auto;max-height:42%;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}.eus-ctl>*{flex:0 0 auto}.eus-ctl>.eus-gtl{flex:0 1 auto}' +
+    '.eus-ctl,.eus-gtl{scrollbar-width:thin;scrollbar-color:#6b7785 #ffffff10}.eus-ctl::-webkit-scrollbar,.eus-gtl::-webkit-scrollbar{width:9px;height:9px}' +
+    '.eus-ctl::-webkit-scrollbar-thumb,.eus-gtl::-webkit-scrollbar-thumb{background:#6b7785;border-radius:5px}.eus-ctl::-webkit-scrollbar-track,.eus-gtl::-webkit-scrollbar-track{background:#ffffff10}.eus-gtrel{color:#e0c45a}.eus-ctl{border-top:1px solid #ffffff20}.eus-wide .eus-main{flex-direction:row}.eus-wide .eus-ctl{width:330px;max-height:none;flex:0 0 330px;border-top:0;border-left:1px solid #ffffff20}' +
     '.eus-wide .eus-ctl .eus-gsr{flex-wrap:wrap}.eus-ctl .eus-ghint{margin-left:0;white-space:normal}.eus-noctl .eus-ctl{display:none}.eus-dctl{font-size:17px!important}.eus-under{flex:0 0 auto}.eus-gtwe{display:inline-flex;align-items:center;gap:4px}.eus-gtwe input.eus-gfi{width:44px}.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
     '.eus-rsdn{padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.eus-panel .eus-dh{cursor:default}.eus-panel .eus-dt{font-weight:600}' +
@@ -1666,7 +1683,7 @@
     '.eus-gtw,.eus-gcf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid #ffffff20;color:#b9c0c9}' +
     '.eus-gtws,.eus-gfc{flex:0 1 auto;min-width:0}' +
     '.eus-gtwm{flex:1 1 120px;color:#ff7ad9}' +
-    '.eus-gtl{max-height:120px;overflow:auto;border-bottom:1px solid #ffffff20;font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#b9c0c9}' +
+    '.eus-gtl{max-height:none;min-height:min(150px,30vh);flex:0 1 auto;overflow:auto;border-bottom:1px solid #ffffff20;font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#b9c0c9}' +
     '.eus-gtt{border-collapse:collapse;width:100%}' +
     '.eus-gtt th{position:sticky;top:0;background:#0e141b;text-align:left;font-weight:600;color:#8fa3b8;padding:1px 10px}' +
     '.eus-gtt td{vertical-align:top;padding:1px 10px;white-space:nowrap}' +
