@@ -8,8 +8,7 @@ All-sky image from Gaia DR4 (`gaiadr4.gaia_source`), RGB, plate carrée projecti
 downsampled from 8000 × 4000 to 4096 × 2048 pixels (`eusurvey gaia`).
 
 - Credit: ESA/Gaia/DPAC, Sandro Moreira, André Moitinho
-- Licence: CC BY-SA 4.0 IGO (as stated in the source image's metadata), or the ESA Standard Licence
-  (https://creativecommons.org/licenses/by-sa/4.0/)
+- Licence: CC BY-SA 3.0 IGO (https://creativecommons.org/licenses/by-sa/3.0/igo/), or the ESA Standard Licence
 - The image was partially funded by SPACIOUS (Horizon Europe HORIZON-CL4-2023-SPACE-01-71, grant agreement
   no. 101135205) and by the Portuguese Space Agency (PRODEX contract PEA 4000153392, Gaia Archive Visualisation Service).
 

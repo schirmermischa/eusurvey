@@ -319,7 +319,7 @@
     { ra: 13.187, dec: -72.829, c: [[1.2, 0.7, 45, 0.42]] }                                    // SMC (extent ~ 5.3 x 3.2 deg)
   ];
   CLOUDS.forEach(function (m) { var a = m.ra * D2R, d = m.dec * D2R; m.sa = Math.sin(a); m.ca = Math.cos(a); m.sd = Math.sin(d); m.cd = Math.cos(d); m.v = [m.cd * m.ca, m.cd * m.sa, m.sd]; });
-  var GAIA_CREDIT = 'Image: ESA/Gaia/DPAC, S. Moreira, A. Moitinho (CC BY-SA 4.0 IGO)';
+  var GAIA_CREDIT = 'Image: ESA/Gaia/DPAC, S. Moreira, A. Moitinho (CC BY-SA 3.0 IGO)';
   function gaiaUrl(self) { return self.opts.gaia || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'gaia_dr4.jpg'; }
   P._gaiaLoad = function (g) {
     var self = this; if (g.gaiaP) return g.gaiaP;

@@ -66,7 +66,7 @@ MIT
 
 "Gaia DR4 sky" in the Maps row puts the Gaia DR4 all-sky image (`web/data/gaia_dr4.jpg`, 4096 × 2048, 1.2 MB) behind
 the map, in place of the shaded Milky Way and Magellanic Clouds. It is loaded only when switched on.
-Credit: ESA/Gaia/DPAC, S. Moreira, A. Moitinho, CC BY-SA 4.0 IGO (see `web/data/CREDITS.md`).
+Credit: ESA/Gaia/DPAC, S. Moreira, A. Moitinho, CC BY-SA 3.0 IGO (see `web/data/CREDITS.md`).
 To rebuild it from a newer or larger source image (needs Pillow: `pip install -e .[image]`):
 
     eusurvey gaia data/Gaia-dr4-rgb-cartesian-8000x4000.png --width 4096
