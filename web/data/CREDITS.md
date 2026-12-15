@@ -29,9 +29,12 @@ Acknowledgement: this uses data and metadata from MAST at the Space Telescope Sc
 
 ## missions/roman/
 
-Planned coverage of the Roman High Latitude Wide Area Survey (wide and medium tiers) and the High Latitude Time Domain
-Survey, rasterised from pointing lists (RA, Dec, and PA where given) with an approximate outline of the Wide Field
-Instrument (`eusurvey roman`). The pointing lists are not in this repository.
+Planned coverage of the Roman High Latitude Wide Area Survey (wide, medium and deep tiers), High Latitude Time Domain
+Survey, Galactic Plane Survey and Galactic Bulge Time Domain Survey, rasterised with an approximate outline of the Wide
+Field Instrument (`eusurvey roman`) from the simulated survey pointings of the STScI roman_notebooks repository
+(https://github.com/spacetelescope/roman_notebooks, notebooks/footprint_visualization/aux_data/roman_*.sim.ecsv),
+Copyright (c) 2023, Space Telescope Science Institute, BSD 3-Clause License. Field names in the tooltips come from
+those tables. The tables themselves are not in this repository.
 
 ## Standard stars (skyextra.json, group "std")
 

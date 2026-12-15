@@ -58,11 +58,17 @@ def cmd_stdstars(a):
 
 
 def cmd_roman(a):
-    from .roman import build
-    man, size = build(os.path.join(a.output, 'roman'), a.folder, a.res)
+    from . import roman
+    if a.fits:
+        pts, src = roman.read_fits(a.folder), 'pointing lists in ' + a.folder + '/'
+    else:
+        pts = roman.pointings(roman.fetch(os.path.join(a.folder, 'raw', 'roman')))
+        src = 'STScI roman_notebooks, footprint_visualization/aux_data/roman_*.sim.ecsv (BSD 3-Clause)'
+        roman.write_pointings(os.path.join(a.folder, 'roman', 'roman_pointings.fits'), pts)
+    man, size = roman.build(os.path.join(a.output, 'roman'), pts, a.res, src)
     for s in man['surveys']:
-        print('%s: %d pointings, %d deg2%s' % (s['name'], s['n'], s['area_deg2'], ' (' + s['note'] + ')' if s['note'] else ''))
-    print('-> %s/roman/coverage.png (%.0f kB)' % (a.output, size / 1e3))
+        print('%-26s %7d pointings, %7.1f deg2' % (s['name'], s['n'], s['area_deg2']))
+    print('-> %s/roman/coverage.png (%.0f kB)%s' % (a.output, size / 1e3, '' if a.fits else '; pointings: data/roman/roman_pointings.fits'))
 
 
 def cmd_missions(a):
@@ -108,7 +114,8 @@ def main(argv=None):
     p.add_argument('--folder', default='data')
     p.add_argument('--skyextra', default=os.path.join('web', 'data', 'skyextra.json'))
     p.set_defaults(fn=cmd_stdstars)
-    p = sub.add_parser('roman', help='Roman survey coverage from the pointing lists in data/ -> web/data/missions/roman/; needs astropy, Pillow')
+    p = sub.add_parser('roman', help='Roman survey pointings (STScI roman_notebooks tables) -> data/roman/, coverage -> web/data/missions/roman/; needs astropy, Pillow')
+    p.add_argument('--fits', action='store_true', help='use the pointing lists data/hlwas_pointings.fits etc. instead')
     p.add_argument('--folder', default='data')
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
     p.add_argument('--res', type=float, default=0.1, help='grid cell in degrees; default %(default)s')

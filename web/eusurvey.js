@@ -1064,7 +1064,7 @@
     return { best: cand[0] || null, n: cand.length };
   };
   // ---- tiles that contain objects of one class
-  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas', 'Roman HLWAS (all tiers)', 'Roman HLWAS pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'JWST footprints (field below)', 'JWST footprint']];
+  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'JWST footprints (field below)', 'JWST footprint']];
   // -> [{ id, parents: [survey, ...], n, names: [first objects], ra, dec, t, k }] sorted by the number of objects (then tile number); the footprint polygons are tested, with a declination-band index
   // releases the list covers: up to the highest ticked one (DR2 contains DR1, ...); DR1 when none is ticked
   P._relRange = function (g) {
@@ -1100,7 +1100,7 @@
       if (sv) recs.forEach(function (r) {
         for (var a = 0; a < 5 && !r.n; a++) for (var c = 0; c < 5 && !r.n; c++) {
           var ra = r.t[1] + r.xlo + (r.xhi - r.xlo) * (a + 0.5) / 5, dec = r.t[2] + r.ylo + (r.yhi - r.ylo) * (c + 0.5) / 5;
-          if (self2._romanAt(g, ra, dec) & (1 << sv.channel)) { r.n = 1; r.objs.push([sv.name, r.t[1], r.t[2], null, null]); r.names.push(sv.name); }
+          if (self2._romanAt(g, ra, dec) & (1 << sv.bit)) { r.n = 1; r.objs.push([sv.name, r.t[1], r.t[2], null, null]); r.names.push(sv.name); }
         }
       });
     }
@@ -1563,6 +1563,9 @@
   var MIS_STATUS = ['observed', 'scheduled', 'planned'];
   function misBase(self) { return self.opts.missions || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'missions/'; }
   function mjdMs(t) { return (t - 40587) * 86400000; }
+  var ROMAN_SV = [['hlwas_wide', 'Wide', '#ff8a5c', 'High Latitude Wide Area Survey, wide tier'], ['hlwas_medium', 'Medium', '#c792ea', 'High Latitude Wide Area Survey, medium tier'],
+    ['hlwas_deep', 'Deep', '#ffd166', 'High Latitude Wide Area Survey, deep tier (COSMOS, XMM-LSS)'], ['hltds', 'Time domain', '#ff5fa2', 'High Latitude Time Domain Survey'],
+    ['gps', 'Galactic plane', '#9be564', 'Galactic Plane Survey'], ['gbtds', 'Bulge', '#f25f5c', 'Galactic Bulge Time Domain Survey']];
   P._misUI = function (g) {
     var self = this; if (this.opts.missions === false) return;
     var row = g.misRow = el('div', 'eus-gpar eus-gtog eus-mis', g.root); g.root.insertBefore(row, g.leg);
@@ -1577,9 +1580,11 @@
     var lp = el('label', 'eus-gp', row), cp = el('input', 'eus-cb', lp); cp.type = 'checkbox'; cp.dataset.layer = 'mis-planned'; cp.style.setProperty('--c', '#8fa3b8'); el('span', '', lp, 'Planned');
     lp.title = 'Also pointings after the date and approved ones not yet scheduled (outlines)';
     cp.addEventListener('change', function () { g.misOn.planned = cp.checked; self._globeDraw(); });
-    [['hlwas', 'Roman HLWAS', '#ff8a5c'], ['hlwas_medium', 'HLWAS medium', '#c792ea'], ['hltds', 'HLTDS', '#ff5fa2']].forEach(function (L) {
-      var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'roman-' + L[0]; cb.style.setProperty('--c', L[2]);
-      el('span', '', lb, L[1]); lb.title = 'Planned coverage of the Roman ' + (L[0] === 'hltds' ? 'High Latitude Time Domain Survey' : 'High Latitude Wide Area Survey' + (L[0] === 'hlwas_medium' ? ', medium tier' : ', all tiers')) + ' (outline and light fill)';
+    var rrow = g.romanRow = el('div', 'eus-gpar eus-gtog eus-mis', g.root); g.root.insertBefore(rrow, g.leg);
+    el('b', 'eus-gmh', rrow, 'Roman');
+    ROMAN_SV.forEach(function (L) {
+      var lb = el('label', 'eus-gp', rrow), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'roman-' + L[0]; cb.style.setProperty('--c', L[2]);
+      el('span', '', lb, L[1]); lb.title = 'Planned coverage of the Roman ' + L[3] + ' (outline and light fill; envelope of the detectors, from the STScI simulated pointings)';
       g.misOn['roman-' + L[0]] = false;
       cb.addEventListener('change', function () { g.misOn['roman-' + L[0]] = cb.checked; if (cb.checked) self._romanLoad(g); self._globeDraw(); });
     });
@@ -1754,20 +1759,20 @@
     });
     return out;
   };
-  // ---- Roman survey coverage (missions/roman/coverage.png: one survey per colour channel, equatorial plate carree; built by 'eusurvey roman')
+  // ---- Roman survey coverage (missions/roman/coverage.png: one bit per survey in the red channel, equatorial plate carree; built by 'eusurvey roman')
   P._romanLoad = function (g) {
     var self = this; if (g.romanP) return g.romanP;
     var base = misBase(this) + 'roman/';
     g.romanP = fetch(base + 'manifest.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (man) {
-      return loadRGB(base + 'coverage.png?v=' + encodeURIComponent(man.updated || man.surveys.map(function (s) { return s.area_deg2; }).join('-'))).then(function (I) { g.roman = { man: man, I: I }; self._globeDraw(); });
+      return loadRGB(base + 'coverage.png?v=' + encodeURIComponent(man.version || man.surveys.map(function (s) { return s.area_deg2; }).join('-'))).then(function (I) { g.roman = { man: man, I: I }; self._globeDraw(); });
     }).catch(function (e) { if (g.misMsg) g.misMsg.textContent = 'Roman coverage not available: ' + e.message; g.romanP = null; });
     return g.romanP;
   };
   P._romanAt = function (g, ra, dec) {                                                         // bit mask of the surveys covering (ra, dec)
     var Rm = g.roman; if (!Rm) return 0; var I = Rm.I, x = Math.floor(((ra % 360) + 360) % 360 / 360 * I.w), y = Math.floor((90 - dec) / 180 * I.h);
-    if (y < 0 || y >= I.h) return 0; var k = (y * I.w + Math.min(I.w - 1, x)) * 4; return (I.a[k] > 127 ? 1 : 0) | (I.a[k + 1] > 127 ? 2 : 0) | (I.a[k + 2] > 127 ? 4 : 0);
+    if (y < 0 || y >= I.h) return 0; return I.a[(y * I.w + Math.min(I.w - 1, x)) * 4];
   };
-  P._romanOn = function (g) { var m = 0; if (g.roman && g.misOn) g.roman.man.surveys.forEach(function (s) { if (g.misOn['roman-' + s.key]) m |= 1 << s.channel; }); return m; };
+  P._romanOn = function (g) { var m = 0; if (g.roman && g.misOn) g.roman.man.surveys.forEach(function (s) { if (g.misOn['roman-' + s.key]) m |= 1 << s.bit; }); return m; };
   P._romanDraw = function (g, ctx, w, h) {
     var on = this._romanOn(g); if (!on) return;
     var PJ = g.P, I = g.roman.I, st = g.fast ? 4 : 2, sw = Math.ceil(w / st), sh = Math.ceil(h / st), bits = new Uint8Array(sw * sh), A = I.a;
@@ -1776,18 +1781,18 @@
       var uv = PJ.unvec(px0, (j + 0.5) * st); if (!uv) continue;
       var dec = Math.asin(Math.max(-1, Math.min(1, uv[2]))) * R2D, ra = Math.atan2(uv[1], uv[0]) * R2D; if (ra < 0) ra += 360;
       var x = Math.min(I.w - 1, Math.floor(ra / 360 * I.w)), y = Math.min(I.h - 1, Math.floor((90 - dec) / 180 * I.h)), k = (y * I.w + x) * 4;
-      bits[j * sw + i] = ((A[k] > 127 ? 1 : 0) | (A[k + 1] > 127 ? 2 : 0) | (A[k + 2] > 127 ? 4 : 0)) & on | 8;      // 8: on the sky
+      bits[j * sw + i] = (A[k] & on) | 128;                                         // red channel: one bit per survey; 128: on the sky
     }
     var cv = g.romanCv || (g.romanCv = document.createElement('canvas')); if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; }
     var cx2 = cv.getContext('2d'), id = cx2.createImageData(sw, sh), d = id.data, cols = [];
-    g.roman.man.surveys.forEach(function (s) { var c = s.color; cols[s.channel] = [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; });
+    g.roman.man.surveys.forEach(function (s) { var c = s.color; cols[s.bit] = [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; });
     for (j = 0; j < sh; j++) for (i = 0; i < sw; i++) {
-      var b = bits[j * sw + i]; if (!(b & 8)) continue;
+      var b = bits[j * sw + i]; if (!(b & 128)) continue;
       var l = i > 0 ? bits[j * sw + i - 1] : b, u = j > 0 ? bits[(j - 1) * sw + i] : b, rr = i < sw - 1 ? bits[j * sw + i + 1] : b, dd = j < sh - 1 ? bits[(j + 1) * sw + i] : b;
       var o = (j * sw + i) * 4, a = 0, R = 0, G = 0, B = 0;
-      for (var ch = 0; ch < 3; ch++) {
+      for (var ch = 0; ch < 7; ch++) {
         var mk = 1 << ch; if (!(on & mk)) continue;
-        var inn = b & mk, edge = inn && (!(l & mk) && (l & 8) || !(u & mk) && (u & 8) || !(rr & mk) && (rr & 8) || !(dd & mk) && (dd & 8));
+        var inn = b & mk, edge = inn && (!(l & mk) && (l & 128) || !(u & mk) && (u & 128) || !(rr & mk) && (rr & 128) || !(dd & mk) && (dd & 128));
         if (edge) { R = cols[ch][0]; G = cols[ch][1]; B = cols[ch][2]; a = 235; }
         else if (inn && a < 235) { R = cols[ch][0]; G = cols[ch][1]; B = cols[ch][2]; a = Math.max(a, 46); }
       }
@@ -1797,12 +1802,11 @@
   };
   P._romanHit = function (g, ra, dec) {
     var b = this._romanAt(g, ra, dec) & this._romanOn(g); if (!b) return null;
-    var names = g.roman.man.surveys.filter(function (s) { return b & (1 << s.channel); }).map(function (s) {
-      if (s.key !== 'hltds') return s.name;
-      var best = null, bd = 9; g.roman.man.tds.forEach(function (t) { var dd = Math.hypot(((t[0] - ra + 540) % 360 - 180) * Math.cos(dec * D2R), t[1] - dec); if (dd < bd) { bd = dd; best = t[2]; } });
-      return s.name + (best ? ' · ' + best : '');
+    var names = g.roman.man.surveys.filter(function (s) { return b & (1 << s.bit); }).map(function (s) {
+      var best = null, bd = 6; (g.roman.man.fields || []).forEach(function (t) { if (t[0] !== s.key) return; var dd = Math.hypot(((t[2] - ra + 540) % 360 - 180) * Math.cos(dec * D2R), t[3] - dec); if (dd < bd) { bd = dd; best = t[1]; } });
+      return s.name + (best ? ' (' + best + ')' : '');
     });
-    return names.join(' + ') + ' · planned coverage (from the pointing list)';
+    return names.join(' + ') + ' · planned coverage (STScI simulated pointings)';
   };
   P._rsdUI = function (g) {
     var self = this, row = el('div', 'eus-gpar eus-gtog eus-rsd', g.root); g.root.insertBefore(row, g.leg);

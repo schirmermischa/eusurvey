@@ -1,490 +1,368 @@
 {
  "mission": "roman",
  "name": "Roman",
+ "source": "STScI roman_notebooks, footprint_visualization/aux_data/roman_*.sim.ecsv (BSD 3-Clause)",
  "grid": {
   "w": 3600,
   "h": 1800,
   "res": 0.1
  },
+ "footprint": {
+  "x": 0.8,
+  "y": 0.42,
+  "note": "envelope of the 18 WFI detectors, Y axis at PA"
+ },
  "surveys": [
   {
-   "key": "hlwas",
-   "name": "Roman HLWAS (all tiers)",
-   "channel": 0,
+   "key": "hlwas_wide",
+   "name": "Roman HLWAS wide",
+   "bit": 0,
    "color": "#ff8a5c",
-   "n": 254465,
-   "note": "",
-   "area_deg2": 5228
+   "n": 57312,
+   "area_deg2": 3325.7
   },
   {
    "key": "hlwas_medium",
    "name": "Roman HLWAS medium",
-   "channel": 1,
+   "bit": 1,
    "color": "#c792ea",
-   "n": 67129,
-   "note": "no position angle in the pointing list: PA 0 assumed",
-   "area_deg2": 2482
+   "n": 66048,
+   "area_deg2": 2857.4
+  },
+  {
+   "key": "hlwas_deep",
+   "name": "Roman HLWAS deep",
+   "bit": 2,
+   "color": "#ffd166",
+   "n": 726,
+   "area_deg2": 27.7
   },
   {
    "key": "hltds",
-   "name": "Roman HLTDS (time domain)",
-   "channel": 2,
+   "name": "Roman HLTDS",
+   "bit": 3,
    "color": "#ff5fa2",
-   "n": 89,
-   "note": "no position angle in the pointing list: PA 0 assumed",
-   "area_deg2": 21
+   "n": 532,
+   "area_deg2": 27.2
+  },
+  {
+   "key": "gps",
+   "name": "Roman Galactic Plane",
+   "bit": 4,
+   "color": "#9be564",
+   "n": 7331,
+   "area_deg2": 832.8
+  },
+  {
+   "key": "gbtds",
+   "name": "Roman Galactic Bulge TDS",
+   "bit": 5,
+   "color": "#f25f5c",
+   "n": 106,
+   "area_deg2": 3.4
   }
  ],
- "tds": [
+ "fields": [
   [
-   245.6906,
-   54.51,
-   "ELAIS-N1"
+   "hlwas_wide",
+   "HLWAS-wide-field1",
+   179.0881,
+   -8.4543
   ],
   [
-   245.6471,
-   54.8145,
-   "ELAIS-N1"
+   "hlwas_wide",
+   "HLWAS-wide-field2",
+   132.89,
+   -3.9837
   ],
   [
-   245.5179,
-   55.1107,
-   "ELAIS-N1"
+   "hlwas_wide",
+   "HLWAS-wide-field3",
+   356.1157,
+   -13.1957
   ],
   [
-   245.3065,
-   55.3905,
-   "ELAIS-N1"
+   "hlwas_wide",
+   "HLWAS-wide-field4",
+   74.9181,
+   -29.1139
   ],
   [
-   245.0187,
-   55.6463,
-   "ELAIS-N1"
+   "hlwas_medium",
+   "HLWAS-medium-field1",
+   151.5463,
+   -6.7513
   ],
   [
-   244.6622,
-   55.8711,
-   "ELAIS-N1"
+   "hlwas_medium",
+   "HLWAS-medium-field2",
+   39.7734,
+   -27.3717
   ],
   [
-   244.2469,
-   56.0588,
-   "ELAIS-N1"
+   "hlwas_deep",
+   "COSMOS",
+   150.1382,
+   2.1446
   ],
   [
-   243.784,
-   56.2042,
-   "ELAIS-N1"
+   "hlwas_deep",
+   "XMM-LSS",
+   35.7077,
+   -4.749
   ],
   [
-   243.2863,
-   56.3034,
-   "ELAIS-N1"
+   "gps",
+   "Bulge1_Bpos",
+   258.4425,
+   -32.0843
   ],
   [
-   242.7671,
-   56.3537,
-   "ELAIS-N1"
+   "gps",
+   "Bulge2_Bpos",
+   262.7512,
+   -26.6989
   ],
   [
-   242.2409,
-   56.3537,
-   "ELAIS-N1"
+   "gps",
+   "Bulge3_Bpos",
+   266.3928,
+   -21.2467
   ],
   [
-   241.7217,
-   56.3034,
-   "ELAIS-N1"
+   "gps",
+   "Bulge4_Bneg",
+   266.5054,
+   -36.4892
   ],
   [
-   241.224,
-   56.2042,
-   "ELAIS-N1"
+   "gps",
+   "Bulge5_Bneg",
+   270.4061,
+   -30.9023
   ],
   [
-   240.7611,
-   56.0588,
-   "ELAIS-N1"
+   "gps",
+   "Bulge6_Bneg",
+   274.0156,
+   -25.1838
   ],
   [
-   240.3458,
-   55.8711,
-   "ELAIS-N1"
+   "gps",
+   "Bulge7_Bpos",
+   262.6262,
+   -26.775
   ],
   [
-   239.9893,
-   55.6463,
-   "ELAIS-N1"
+   "gps",
+   "Bulge8_BNeg",
+   270.464,
+   -30.9758
   ],
   [
-   239.7015,
-   55.3905,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_ASSC_85",
+   251.9297,
+   -45.6465
   ],
   [
-   239.4901,
-   55.1107,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_Acrux",
+   186.9283,
+   -63.1019
   ],
   [
-   239.3609,
-   54.8145,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_G333",
+   245.1592,
+   -50.7795
   ],
   [
-   239.3174,
-   54.51,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_M17_Omega",
+   275.151,
+   -16.2768
   ],
   [
-   239.3609,
-   54.2055,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_NGC3324_Carina",
+   159.2684,
+   -58.7014
   ],
   [
-   239.4901,
-   53.9093,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_NGC5269+NGC5281",
+   206.5175,
+   -62.8247
   ],
   [
-   239.7015,
-   53.6295,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_NGC6357_Lobster",
+   261.203,
+   -34.311
   ],
   [
-   239.9893,
-   53.3737,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_Teutsch_84",
+   256.0854,
+   -42.1398
   ],
   [
-   240.3458,
-   53.1489,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_Trumpler_35",
+   280.7524,
+   -4.2925
   ],
   [
-   240.7611,
-   52.9612,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_VVV_CL001_UKS_1",
+   268.645,
+   -24.1415
   ],
   [
-   241.224,
-   52.8158,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_W40",
+   277.8469,
+   -2.0667
   ],
   [
-   241.7217,
-   52.7166,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_W44",
+   284.0187,
+   1.3274
   ],
   [
-   242.2409,
-   52.6663,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_W51",
+   290.7148,
+   14.4554
   ],
   [
-   242.7671,
-   52.6663,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_Window_319.5_-0.2",
+   226.1722,
+   -58.7906
   ],
   [
-   243.2863,
-   52.7166,
-   "ELAIS-N1"
+   "gps",
+   "Deep+Spec_Window_355_-0.3",
+   263.5922,
+   -33.3948
   ],
   [
-   243.784,
-   52.8158,
-   "ELAIS-N1"
+   "gps",
+   "Disk1_Carina",
+   160.6914,
+   -59.0492
   ],
   [
-   244.2469,
-   52.9612,
-   "ELAIS-N1"
+   "gps",
+   "Disk2",
+   196.7171,
+   -62.7953
   ],
   [
-   244.6622,
-   53.1489,
-   "ELAIS-N1"
+   "gps",
+   "Disk3",
+   235.3597,
+   -55.2474
   ],
   [
-   245.0187,
-   53.3737,
-   "ELAIS-N1"
+   "gps",
+   "Disk4",
+   255.3324,
+   -42.1
   ],
   [
-   245.3065,
-   53.6295,
-   "ELAIS-N1"
+   "gps",
+   "Disk5",
+   266.708,
+   -28.526
   ],
   [
-   245.5179,
-   53.9093,
-   "ELAIS-N1"
+   "gps",
+   "Disk6",
+   276.4679,
+   -12.3742
   ],
   [
-   245.6471,
-   54.2055,
-   "ELAIS-N1"
+   "gps",
+   "Disk7",
+   286.15,
+   6.3111
   ],
   [
-   243.3652,
-   54.51,
-   "ELAIS-N1"
+   "gps",
+   "Serpens_South",
+   277.9935,
+   -2.6971
   ],
   [
-   243.041,
-   54.9009,
-   "ELAIS-N1"
+   "gps",
+   "TDS_Carina_High-Cadence",
+   161.2147,
+   -59.6878
   ],
   [
-   242.3124,
-   54.9975,
-   "ELAIS-N1"
+   "gps",
+   "TDS_Carina_Region",
+   161.1627,
+   -59.696
   ],
   [
-   241.7281,
-   54.7269,
-   "ELAIS-N1"
+   "gps",
+   "TDS_GC_Neg_High+Hourly-Cadence",
+   265.6903,
+   -30.1878
   ],
   [
-   241.7281,
-   54.2931,
-   "ELAIS-N1"
+   "gps",
+   "TDS_GC_Pos_High+Hourly-Cadence",
+   267.3079,
+   -27.8745
   ],
   [
-   242.3124,
-   54.0225,
-   "ELAIS-N1"
+   "gps",
+   "TDS_Galactic_Center_Lneg",
+   265.7697,
+   -30.1027
   ],
   [
-   243.041,
-   54.1191,
-   "ELAIS-N1"
+   "gps",
+   "TDS_Galactic_Center_Lpos",
+   267.4912,
+   -27.6692
   ],
   [
-   242.504,
-   54.51,
-   "ELAIS-N1"
+   "gps",
+   "TDS_NGC6334_NGC6357",
+   260.8667,
+   -34.9763
   ],
   [
-   65.8987,
-   -47.6,
-   "EDFS_b"
+   "gps",
+   "TDS_NGC6334_NGC6357_High-Cad",
+   260.6738,
+   -35.0695
   ],
   [
-   65.8367,
-   -47.2425,
-   "EDFS_b"
+   "gps",
+   "TDS_W43",
+   281.9776,
+   -1.8855
   ],
   [
-   65.6542,
-   -46.9044,
-   "EDFS_b"
+   "gps",
+   "TDS_W43_High-Cadence",
+   281.9533,
+   -2.093
   ],
   [
-   65.3609,
-   -46.6037,
-   "EDFS_b"
-  ],
-  [
-   64.9727,
-   -46.3567,
-   "EDFS_b"
-  ],
-  [
-   64.5105,
-   -46.1768,
-   "EDFS_b"
-  ],
-  [
-   63.9992,
-   -46.0735,
-   "EDFS_b"
-  ],
-  [
-   63.4663,
-   -46.0526,
-   "EDFS_b"
-  ],
-  [
-   62.9407,
-   -46.1151,
-   "EDFS_b"
-  ],
-  [
-   62.4507,
-   -46.2577,
-   "EDFS_b"
-  ],
-  [
-   62.0226,
-   -46.4726,
-   "EDFS_b"
-  ],
-  [
-   61.6795,
-   -46.7483,
-   "EDFS_b"
-  ],
-  [
-   61.44,
-   -47.0699,
-   "EDFS_b"
-  ],
-  [
-   61.3169,
-   -47.4201,
-   "EDFS_b"
-  ],
-  [
-   61.3169,
-   -47.7799,
-   "EDFS_b"
-  ],
-  [
-   61.44,
-   -48.1301,
-   "EDFS_b"
-  ],
-  [
-   61.6795,
-   -48.4517,
-   "EDFS_b"
-  ],
-  [
-   62.0226,
-   -48.7274,
-   "EDFS_b"
-  ],
-  [
-   62.4507,
-   -48.9423,
-   "EDFS_b"
-  ],
-  [
-   62.9407,
-   -49.0849,
-   "EDFS_b"
-  ],
-  [
-   63.4663,
-   -49.1474,
-   "EDFS_b"
-  ],
-  [
-   63.9992,
-   -49.1265,
-   "EDFS_b"
-  ],
-  [
-   64.5105,
-   -49.0232,
-   "EDFS_b"
-  ],
-  [
-   64.9727,
-   -48.8433,
-   "EDFS_b"
-  ],
-  [
-   65.3609,
-   -48.5963,
-   "EDFS_b"
-  ],
-  [
-   65.6542,
-   -48.2956,
-   "EDFS_b"
-  ],
-  [
-   65.8367,
-   -47.9575,
-   "EDFS_b"
-  ],
-  [
-   60.8177,
-   -49.32,
-   "EDFS_a"
-  ],
-  [
-   60.6717,
-   -48.8416,
-   "EDFS_a"
-  ],
-  [
-   60.256,
-   -48.4361,
-   "EDFS_a"
-  ],
-  [
-   59.6339,
-   -48.1652,
-   "EDFS_a"
-  ],
-  [
-   58.9,
-   -48.07,
-   "EDFS_a"
-  ],
-  [
-   58.1661,
-   -48.1652,
-   "EDFS_a"
-  ],
-  [
-   57.544,
-   -48.4361,
-   "EDFS_a"
-  ],
-  [
-   57.1283,
-   -48.8416,
-   "EDFS_a"
-  ],
-  [
-   56.9823,
-   -49.32,
-   "EDFS_a"
-  ],
-  [
-   57.1283,
-   -49.7984,
-   "EDFS_a"
-  ],
-  [
-   57.544,
-   -50.2039,
-   "EDFS_a"
-  ],
-  [
-   58.1661,
-   -50.4748,
-   "EDFS_a"
-  ],
-  [
-   58.9,
-   -50.57,
-   "EDFS_a"
-  ],
-  [
-   59.6339,
-   -50.4748,
-   "EDFS_a"
-  ],
-  [
-   60.256,
-   -50.2039,
-   "EDFS_a"
-  ],
-  [
-   60.6717,
-   -49.7984,
-   "EDFS_a"
+   "gbtds",
+   "mosaic-tile3-00",
+   268.2298,
+   -29.2678
   ]
  ],
- "footprint": {
-  "x": 0.8,
-  "y": 0.42,
-  "note": "outer rectangle of the WFI focal plane, Y axis at PA_Y"
- }
+ "version": 909942
 }
