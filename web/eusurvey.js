@@ -631,8 +631,8 @@
     var sf = g.frameSel = el('select', 'eus-gsel2', row); Object.keys(FRAMES).forEach(function (k) { var o = el('option', '', sf, FRAMES[k].name); o.value = k; }); sf.value = g.frame; sf.dataset.view = 'frame';
     el('b', 'eus-gmh', row, 'Preset');
     var sp = g.presetSel = el('select', 'eus-gsel2', row); sp.dataset.view = 'preset';
-    [['', '\u2013'], ['polar', 'Polar'], ['equatorial', 'Equatorial']].forEach(function (P2) { var o = el('option', '', sp, P2[1]); o.value = P2[0]; });
-    sp.title = 'Polar: centred on the north pole of the frame (front + back: north left, south right). Equatorial: centred on the equator (front + back: opposite sides)';
+    [['', '\u2013'], ['polar', 'Pole'], ['equatorial', 'Equator']].forEach(function (P2) { var o = el('option', '', sp, P2[1]); o.value = P2[0]; });
+    sp.title = 'Pole: centred on the nearer pole of the frame (front + back: north left, south right). Equator: centred on the equator at the current meridian (front + back: opposite sides)';
     sp.addEventListener('change', function () { if (sp.value) self.preset(sp.value); });
     var tw = g.twinCtl = el('span', 'eus-gtwin', row);
     var ll = el('label', 'eus-gp', tw), lc = el('input', 'eus-cb', ll); lc.type = 'checkbox'; lc.checked = true; lc.dataset.view = 'link'; lc.style.setProperty('--c', '#8fa3b8'); el('span', '', ll, 'Linked');
@@ -2079,7 +2079,7 @@
     var g = this._gd, s = g.st; o = o || {};
     if (!o.mode && !o.frame) return { mode: g.mode, frame: g.frame };
     var c = g.P ? g.P.cen : fromFrame(g.frame, s.lam * R2D, s.phi * R2D);
-    if (o.frame && FRAMES[o.frame]) g.frame = o.frame;
+    if (o.frame && FRAMES[o.frame]) { if (o.frame !== g.frame) { g.preset = ''; if (g.presetSel) g.presetSel.value = ''; } g.frame = o.frame; }
     var m0 = g.mode; if (o.mode && MODES[o.mode]) g.mode = o.mode;
     var cf = toFrame(g.frame, c[0], c[1]); s.lam = cf[0] * D2R; s.phi = cf[1] * D2R; s.hy = 0;
     if (g.mode === 'hammer' && (m0 !== 'hammer' || o.frame)) { s.phi = 0; if (g.frame === 'gal') s.lam = 0; }   // all-sky map: equatorial aspect; galactic: centred on the Galactic centre
@@ -2090,13 +2090,25 @@
     this._globeDraw(); this._emit('view', { mode: g.mode, frame: g.frame });
     return { mode: g.mode, frame: g.frame };
   };
-  // preset orientation: 'polar' (north pole of the frame in the middle; front + back: north left, south right) or 'equatorial'
+  // preset orientation: 'polar' (the nearer pole of the frame in the middle; front + back: north left, south right) or 'equatorial' (latitude 0 at the current
+  // meridian; front + back: opposite sides); eased over 0.5 s, a drag or zoom stops it (they cancel g._raf)
   P.preset = function (name) {
-    var g = this._gd, s = g.st; (g.win || root).cancelAnimationFrame(g._raf);
-    if (name === 'polar') { s.phi = Math.PI / 2; g.st2 = { lam: s.lam, phi: -Math.PI / 2 }; }
-    else if (name === 'equatorial') { s.phi = 0; g.st2 = { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: 0 }; }
-    else return;
-    s.hy = 0; s.R = g.st2.R = this._globeFitR(g); if (g.presetSel) g.presetSel.value = name; this._globeDraw();
+    var self = this, g = this._gd, s = g.st, W = g.win || root; W.cancelAnimationFrame(g._raf);
+    if (name !== 'polar' && name !== 'equatorial') return;
+    var p1 = name === 'polar' ? (s.phi < 0 ? -Math.PI / 2 : Math.PI / 2) : 0, R1 = this._globeFitR(g);
+    var p0 = s.phi, R0 = s.R, h0 = s.hy || 0, unl = g.mode === 'twin' && g.link === false;
+    var q = unl ? (g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R }) : null;
+    var q0 = q && { lam: q.lam, phi: q.phi }, ql1 = name === 'polar' ? s.lam : (s.lam + Math.PI) % (2 * Math.PI), qp1 = -p1;
+    var dql = q ? ((ql1 - q0.lam + 3 * Math.PI) % (2 * Math.PI)) - Math.PI : 0;
+    g.preset = name; if (g.presetSel) g.presetSel.value = name;
+    var t0 = performance.now(), dur = 500;
+    (function step(now) {
+      var u = Math.min(1, Math.max(0, (now - t0) / dur)), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      s.phi = p0 + (p1 - p0) * e; s.R = R0 * Math.pow(R1 / R0, e); s.hy = h0 * (1 - e);
+      if (q) { q.lam = q0.lam + dql * e; q.phi = q0.phi + (qp1 - q0.phi) * e; q.R = s.R; } else if (g.st2) g.st2.R = s.R;
+      self._globeDraw();
+      if (u < 1) g._raf = W.requestAnimationFrame(step);
+    })(t0);
   };
   P.home = function () { this._globeGoTo(this._gd, true); };
   P.search = function (text) { var g = this._gd; g.q.value = text; this._globeSearch(g, text); };
