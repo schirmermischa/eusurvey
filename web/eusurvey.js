@@ -376,16 +376,18 @@
   // a release shows its tiles that no lower layer shows: DR1 surveys that are on, then DR2, then DR3 (each release contains the earlier ones); off, it holds all its tiles
   P._globeRelSync = function (g) {
     if (!g.rel) return;
-    var seen = {}, cum = [];
+    var seen = {}, cum = [], sel = g.ssel || {}, ps = g.relSub;
+    if (!ps) { ps = g.relSub = {}; Object.keys(g.sky.tiles).forEach(function (k) { if (REL[k] || k === 'F-014') return; g.sky.tiles[k].forEach(function (t) { if (!ps[t[0]]) ps[t[0]] = k; }); }); }
+    function inSub(t) { return sel[ps[t[0]] || 'EWS'] !== false; }                     // release tiles outside the DR1 tiling are wide-survey (EWS) tiles
     Object.keys(g.sky.tiles).forEach(function (k) { if (REL[k] || g.off[k]) return; g.sky.tiles[k].forEach(function (t) { seen[t[0]] = 1; }); });
     g.rel.order.forEach(function (name) {
       cum = cum.concat(g.rel.added[name]);
-      g.sky.tiles[name] = g.off[name] ? cum : cum.filter(function (t) { return !seen[t[0]]; });
-      if (!g.off[name]) cum.forEach(function (t) { seen[t[0]] = 1; });
+      g.sky.tiles[name] = g.off[name] ? cum : cum.filter(function (t) { return !seen[t[0]] && inSub(t); });
+      if (!g.off[name]) cum.forEach(function (t) { if (inSub(t)) seen[t[0]] = 1; });
     });
   };
   P._globeNoRel = function (g, n, cb) {
-    g.off[n] = true; cb.checked = false;
+    g.off[n] = true; if (g.ssel) g.ssel[n] = false; cb.checked = false;
     g.hint.textContent = 'No ' + n + ' tile list in this build (scripts/filter_releases.py, then make_tiling.py)';
     clearTimeout(g._hT); g._hT = setTimeout(function () { g.hint.textContent = g._hint0; }, 5000); this._globeDraw();
   };
@@ -421,34 +423,45 @@
     }
     return S;
   };
+  // release boxes first (DR1, DR2, DR3: what is shown), then the sub-surveys (which of their tiles), which apply to every release.
+  // g.ssel holds the boxes; g.off, which drawing and hit tests read, follows from it: a DR1 survey is drawn when both DR1 and the survey are ticked.
+  P._globeSurvSync = function (g) {
+    var sel = g.ssel; Object.keys(g.sky.tiles).forEach(function (k) { if (REL[k]) return; if (k === 'F-014' || !sel[k] || !sel.DR1) g.off[k] = true; else delete g.off[k]; });
+    Object.keys(REL).forEach(function (k) { if (sel[k]) delete g.off[k]; else g.off[k] = true; });
+    this._globeRelSync(g);
+  };
   P._globeParents = function (g) {
-    var self = this, names = Object.keys(g.sky.tiles).filter(function (k) { return !REL[k]; }).sort(function (a, b) { return g.sky.tiles[b].length - g.sky.tiles[a].length; }).concat(Object.keys(REL));   // later releases last
-    Object.keys(REL).forEach(function (k) { if (g.off[k] === undefined) g.off[k] = true; });
-    g.par.textContent = ''; if (g.off['F-014'] === undefined) g.off['F-014'] = true;   // F-014 (identical tiles to SELFCAL) is always hidden and not offered
-    var boxes = [];
-    names.forEach(function (n) {
-      if (n === 'F-014') return;
-      var lab = el('label', 'eus-gp', g.par), cb = el('input', 'eus-cb', lab); cb.type = 'checkbox'; cb.checked = !g.off[n]; cb.dataset.parent = n;
-      cb.style.setProperty('--c', REL[n] ? REL[n][0] : '#b9a64a'); el('span', '', lab, n); boxes.push([n, cb]);
-      if (REL[n]) lab.title = 'EWS tiles of the ' + n + ' footprint; with other layers on, only the tiles they do not show';
+    var self = this, rels = Object.keys(REL), subs = Object.keys(g.sky.tiles).filter(function (k) { return !REL[k] && k !== 'F-014'; }).sort(function (a, b) { return g.sky.tiles[b].length - g.sky.tiles[a].length; });
+    var names = ['DR1'].concat(rels, subs);
+    if (!g.ssel) { g.ssel = { DR1: true }; rels.forEach(function (k) { g.ssel[k] = g.off[k] === false; }); subs.forEach(function (k) { g.ssel[k] = !g.off[k]; }); }
+    g.par.textContent = ''; var boxes = [];
+    names.forEach(function (n, idx) {
+      var rel = n === 'DR1' || !!REL[n];
+      if (idx === 1 + rels.length) el('span', 'eus-gpsep', g.par);
+      var lab = el('label', 'eus-gp' + (rel ? ' eus-gprel' : ''), g.par), cb = el('input', 'eus-cb', lab); cb.type = 'checkbox'; cb.checked = !!g.ssel[n]; cb.dataset.parent = n;
+      cb.style.setProperty('--c', REL[n] ? REL[n][0] : n === 'DR1' ? '#e0c45a' : '#b9a64a'); el('span', '', lab, n); boxes.push([n, cb]);
+      lab.title = n === 'DR1' ? 'Tiles of data release 1, of the surveys ticked below'
+        : REL[n] ? 'Tiles ' + n + ' adds to the earlier releases, of the surveys ticked below; each release contains the earlier ones'
+        : n + ' tiles, in every release that is ticked';
       cb.addEventListener('change', function () {
-        if (cb.checked) delete g.off[n]; else { g.off[n] = true; if (g.hl === n) g.hl = null; }
-        self._globeRelSync(g); self._globeDraw();
+        g.ssel[n] = cb.checked; if (!cb.checked && g.hl === n) g.hl = null;
+        self._globeSurvSync(g); self._globeDraw();
         if (REL[n] && cb.checked && !g.relHave) self._globeExtra(g).then(function () { if (!g.relHave) self._globeNoRel(g, n, cb); });             // the tile lists come with skyextra.json
       });
+      if (n === 'DR1') return;
       lab.addEventListener('mouseenter', function () { g.hl = n; self._globeDraw(); });   // highlight this survey's tiles in the current view (no rotation)
       lab.addEventListener('mouseleave', function () { g.hl = null; self._globeDraw(); });
       lab.addEventListener('dblclick', function () { var v = n === 'EWS' || n === 'OTHER' || REL[n] ? null : self._surveyView(g, n); if (v) { g.searched = true; self._globeGoTo(g, true, v); } });   // slew to the survey (not the all-sky EWS / OTHER)
     });
     var all = el('button', 'eus-gdesel', g.par, 'Deselect all'); all.type = 'button'; all.title = 'Hide the tiles of every survey (click again to show them)';
     all.addEventListener('click', function () {
-      var some = boxes.some(function (b) { return b[1].checked; });                      // any survey on: switch all off; none on: switch all on
-      boxes.forEach(function (b) { if (!some && REL[b[0]]) return; b[1].checked = !some; if (some) { g.off[b[0]] = true; } else delete g.off[b[0]]; });   // 'select all' leaves the later releases off
-      g.hl = null; self._globeRelSync(g); all.textContent = some ? 'Select all' : 'Deselect all'; self._globeDraw();
+      var some = boxes.some(function (b) { return b[1].checked; });                      // any box on: switch all off; none on: DR1 and all its surveys on
+      boxes.forEach(function (b) { if (!some && REL[b[0]]) return; b[1].checked = !some; g.ssel[b[0]] = !some; });
+      g.hl = null; self._globeSurvSync(g); all.textContent = some ? 'Select all' : 'Deselect all'; self._globeDraw();
     });
     g.par.addEventListener('change', function () { all.textContent = boxes.some(function (b) { return b[1].checked; }) ? 'Deselect all' : 'Select all'; });
+    this._globeSurvSync(g);
   };
-  // centre and size of a survey's tiles -> { ra, dec, fov } for _globeGoTo: mean direction of the tile centres, field of view = twice the largest distance from it (+ half a tile), 1.15 margin
   P._surveyView = function (g, n) {
     var T = g.sky.tiles[n]; if (!T || !T.length) return null;
     var vx = 0, vy = 0, vz = 0, u = T.map(function (t) { var a = t[1] * D2R, d = t[2] * D2R; return [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)]; });
@@ -1345,7 +1358,7 @@
     var self = this, row = el('div', 'eus-gpar eus-gtog eus-rsd', g.root); g.root.insertBefore(row, g.leg);
     el('b', 'eus-gmh', row, 'Reference survey');
     g.rsdOn = { fields: false, depth: false, planned: true, tiles: true };
-    [['fields', 'Fields', '#5fa8ff'], ['depth', 'Depth', '#f0c040'], ['planned', 'Planned', '#8fa3b8'], ['tiles', 'DR1 tiles', '#b9a64a']].forEach(function (L) {
+    [['fields', 'Fields', '#5fa8ff'], ['depth', 'Depth', '#f0c040'], ['planned', 'Planned', '#8fa3b8'], ['tiles', 'Data-release tiles', '#b9a64a']].forEach(function (L) {
       var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = g.rsdOn[L[0]]; cb.dataset.layer = 'rsd-' + L[0];
       cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]);
       if (L[0] === 'planned') lb.title = 'Fields observed after the date are drawn as outlines';
@@ -1573,6 +1586,7 @@
     '.eus-gsel{color:#28dcff}' +
     '.eus-gsel a{color:#28dcff;text-decoration:underline;cursor:pointer}' +
     '.eus-gtip{position:absolute;background:#0b1118f2;border:1px solid #ffffff40;border-radius:4px;padding:3px 7px;font-size:12px;color:#e8eef5;pointer-events:none;white-space:nowrap}' +
+    '.eus-gpsep{flex-basis:100%;height:0}.eus-gprel span{font-weight:600}' +
     '.eus-gpar{display:flex;flex-wrap:wrap;gap:3px 12px;padding:5px 10px;border-top:1px solid #ffffff20;color:#b9c0c9;font-size:11px}' +
     '.eus-gp{display:flex;align-items:center;gap:4px;cursor:pointer}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
