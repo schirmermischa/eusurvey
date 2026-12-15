@@ -52,6 +52,36 @@ def cmd_gaia(a):
         print('  %s: %s' % (k, v))
 
 
+def cmd_stdstars(a):
+    from .stdstars import merge
+    print('%d standard stars -> %s' % (merge(a.skyextra, a.folder), a.skyextra))
+
+
+def cmd_roman(a):
+    from .roman import build
+    man, size = build(os.path.join(a.output, 'roman'), a.folder, a.res)
+    for s in man['surveys']:
+        print('%s: %d pointings, %d deg2%s' % (s['name'], s['n'], s['area_deg2'], ' (' + s['note'] + ')' if s['note'] else ''))
+    print('-> %s/roman/coverage.png (%.0f kB)' % (a.output, size / 1e3))
+
+
+def cmd_missions(a):
+    from .missions import update_jwst, check_lookahead, FormatError
+    out = os.path.join(a.output, 'jwst')
+    try:
+        if a.action == 'update':
+            t = time.time()
+            man, ne, npl, size = update_jwst(out, os.path.join('data', 'raw', 'missions'), full=a.full, schedule=not a.no_schedule, resume=a.resume)
+            s = man.get('schedule') or {}
+            print('JWST: %d executed footprints in %d months, %d planned, schedule to %s -> %s (%.1f MB) in %.0f s' % (
+                ne, len(man['chunks']) - 1, npl, s.get('end_iso'), out, size / 1e6, time.time() - t))
+        end, ahead = check_lookahead(out, a.days)
+        print('JWST schedule ends %s UTC (%.1f days ahead)' % (end, ahead))
+    except FormatError as e:
+        print('error: %s' % e, file=sys.stderr)
+        return 2
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='eusurvey', description=__doc__)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -74,6 +104,23 @@ def main(argv=None):
     p.add_argument('--quality', type=int, default=85, help='JPEG quality; default %(default)s')
     p.add_argument('--projection', choices=['carree', 'hammer'], help='source projection; default: from the image title or file name')
     p.set_defaults(fn=cmd_gaia)
+    p = sub.add_parser('stdstars', help='spectrophotometric standard stars (FITS tables in data/) -> skyextra.json group "std"; needs astropy')
+    p.add_argument('--folder', default='data')
+    p.add_argument('--skyextra', default=os.path.join('web', 'data', 'skyextra.json'))
+    p.set_defaults(fn=cmd_stdstars)
+    p = sub.add_parser('roman', help='Roman survey coverage from the pointing lists in data/ -> web/data/missions/roman/; needs astropy, Pillow')
+    p.add_argument('--folder', default='data')
+    p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
+    p.add_argument('--res', type=float, default=0.1, help='grid cell in degrees; default %(default)s')
+    p.set_defaults(fn=cmd_roman)
+    p = sub.add_parser('missions', help='other missions (JWST): pointings from MAST and the STScI schedules -> web/data/missions/')
+    p.add_argument('action', choices=['update', 'check'], help='update: fetch and write; check: fail unless the schedule reaches --days ahead')
+    p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
+    p.add_argument('--full', action='store_true', help='refetch every executed observation (default: from the start of the previous month)')
+    p.add_argument('--no-schedule', action='store_true', help='leave schedule.json as it is')
+    p.add_argument('--resume', action='store_true', help='reuse the MAST answers cached in data/raw/missions/ (after a failed run)')
+    p.add_argument('--days', type=float, default=1.0, help='look-ahead the check requires, in days; default %(default)s')
+    p.set_defaults(fn=cmd_missions)
     a = ap.parse_args(argv)
     return a.fn(a)
 

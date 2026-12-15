@@ -87,3 +87,38 @@ on the sky. In code: `survey.view({mode: 'globe' | 'twin' | 'hammer', frame: 'eq
 
 The "Euclid now" line under the map counts up through the current observation (e.g. 51 s / 996 s); click it to
 centre the view on the current pointing, which the map marks with a small Euclid spacecraft.
+
+## Other missions
+
+"Other missions" adds JWST pointings and the planned Roman survey coverage.
+
+**JWST** (`web/data/missions/jwst/`): footprints of every executed observation since 2022 and of the approved, not yet
+executed ones (from MAST), merged per observation and instrument, about 18,000 footprints in monthly files
+(3 MB, 1 MB compressed). Pointings up to the date of the time slider are filled, later and planned ones are outlines
+("Planned"). The "Field" menu picks named surveys (NEXUS, NEP Time-Domain Field, COSMOS-Web, PRIMER, JADES, ...; listed
+in `python/eusurvey/jwst_fields.py`) or program numbers; "Tiles with: JWST footprints" lists the Euclid tiles they
+overlap. The line under the map says where JWST observes at the date ("JWST now: ..."), from the STScI weekly observing
+schedules, and the map marks it; a click centres on it. The page fetches only the manifest and the files whose
+hash changed since the last visit (browser cache).
+
+The data are updated by the GitHub Action `.github/workflows/missions.yml`, twice a day: STScI posts each week's
+schedule a few days ahead, so the committed schedule always reaches past the current moment. The run commits only
+when something changed, and fails (with an e-mail from GitHub and an issue) when MAST or the STScI reports no longer
+parse or the schedule reaches less than a day ahead. By hand:
+
+    eusurvey missions update            # executed observations since the start of the previous month, planned ones, schedule
+    eusurvey missions update --full     # every executed observation (about 15 minutes)
+    eusurvey missions check             # fails unless the schedule reaches a day ahead
+
+**Roman** (`web/data/missions/roman/coverage.png`, 28 kB): coverage of the High Latitude Wide Area Survey (all tiers,
+and the medium tier on its own) and the High Latitude Time Domain Survey, drawn as outline and light fill, rasterised at 0.1 degree
+from pointing lists (`eusurvey roman`, reads `data/hlwas_pointings.fits`, `data/hlwas_medium_pointings.fits`,
+`data/hltds_pointings.fits`; each pointing is the outer rectangle of the Wide Field Instrument, 0.80 x 0.42 degrees,
+at PA_Y, or PA 0 where the list has none; checked against the STScI exposure maps of the roman_notebooks footprint
+notebook: 99 % agreement for HLWAS). "Tiles with" lists the Euclid tiles that overlap each survey.
+
+**Standard stars** (Layers row): CALSPEC, Narayan et al. faint white dwarfs, and the Suzuki & Fukugita / Cooke
+blackbody-like standards, merged into `skyextra.json` by `eusurvey stdstars` (needs astropy).
+
+The mission structure is generic: a mission folder with a `manifest.json` and data files; CSST can be added the
+same way when pointings are published.

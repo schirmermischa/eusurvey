@@ -13,3 +13,5 @@ data/*.xml.gz
 web/data/depth.bin
 # large source images (Gaia all-sky PNG): web/data/gaia_dr4.jpg is built from them
 data/*.png
+# Roman pointing lists and standard-star tables (inputs of eusurvey roman / stdstars)
+data/*.fits

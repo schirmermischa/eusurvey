@@ -19,7 +19,28 @@ The widget shows the credit line on the map while the image is the background. T
 must stay with the image when it is redistributed; under CC BY-SA, a modified version of the image is shared under
 the same licence.
 
-## Euclid spacecraft icon
+## missions/jwst/
 
-The current-pointing marker is a 96-pixel version of the Euclid spacecraft artwork (`data/Euclid_spacecraft_20170329.png`,
+JWST pointings: footprints of the executed observations (calibration level 3) and of the planned observations
+(level -1) from the Mikulski Archive for Space Telescopes (MAST, https://mast.stsci.edu), merged per observation and
+instrument; times of the coming visits from the STScI weekly JWST observing schedules
+(https://www.stsci.edu/jwst/science-execution/observing-schedules). Built by `eusurvey missions update`.
+Acknowledgement: this uses data and metadata from MAST at the Space Telescope Science Institute.
+
+## missions/roman/
+
+Planned coverage of the Roman High Latitude Wide Area Survey (wide and medium tiers) and the High Latitude Time Domain
+Survey, rasterised from pointing lists (RA, Dec, and PA where given) with an approximate outline of the Wide Field
+Instrument (`eusurvey roman`). The pointing lists are not in this repository.
+
+## Standard stars (skyextra.json, group "std")
+
+HST CALSPEC standards (Bohlin, Gordon & Tremblay 2014, PASP 126, 711; https://www.stsci.edu/hst/instrumentation/reference-data-for-calibration-and-tools/astronomical-catalogs/calspec),
+faint DA white dwarfs of Narayan et al. (2019, ApJS 241, 20), and the blackbody-like standards of
+Suzuki & Fukugita (2018, AJ 156, 219) and Cooke et al. (`eusurvey stdstars`).
+
+## Spacecraft icons
+
+JWST and Roman: simple drawings made for this widget (no artwork), embedded in `eusurvey.js`.
+The Euclid current-pointing marker is a 96-pixel version of the Euclid spacecraft artwork (`data/Euclid_spacecraft_20170329.png`,
 not in the repository), embedded in `eusurvey.js`. Credit: ESA/C. Carreau.

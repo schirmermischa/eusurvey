@@ -1,0 +1,55 @@
+# JWST pointings for the "Other missions" layer: executed and planned footprints from MAST, times from the STScI
+# weekly observing schedules. STScI posts each week's schedule a few days ahead, so the job runs twice a day and the
+# committed data always reach past the current moment. It commits only when the data changed.
+# The run fails (and GitHub e-mails the repository owner) when MAST or the STScI reports no longer parse,
+# or when the schedule reaches less than a day ahead; an issue is opened for it as well.
+name: Update JWST pointings
+on:
+  schedule:
+    - cron: '23 5,17 * * *'
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Refetch every executed observation'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  issues: write
+concurrency: missions
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy
+      - name: Update
+        env:
+          PYTHONPATH: python
+        run: python -m eusurvey.cli missions update ${{ inputs.full && '--full' || '' }}
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add web/data/missions
+          if git diff --cached --quiet; then echo 'no change'; exit 0; fi
+          git commit -m "JWST pointings: update $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
+      - name: Look-ahead
+        env:
+          PYTHONPATH: python
+        run: python -m eusurvey.cli missions check --days 1
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t='JWST pointings update failed'
+          if [ -z "$(gh issue list --state open --search "$t in:title" --json number -q '.[].number')" ]; then
+            gh issue create --title "$t" --body "Run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} failed: the MAST or STScI format may have changed, or the schedule reaches less than a day ahead."
+          fi
