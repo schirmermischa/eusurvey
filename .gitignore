@@ -11,3 +11,5 @@ web/data/rsd.bin
 data/*.xml
 data/*.xml.gz
 web/data/depth.bin
+# large source images (Gaia all-sky PNG): web/data/gaia_dr4.jpg is built from them
+data/*.png

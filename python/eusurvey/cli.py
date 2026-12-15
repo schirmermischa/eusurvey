@@ -38,6 +38,20 @@ def cmd_depth(a):
     print('-> %s (%.1f MB) in %.0f s' % (a.output, os.path.getsize(a.output) / 1e6, time.time() - t))
 
 
+def cmd_gaia(a):
+    from .gaia import make_background
+    if not a.image:
+        import glob
+        files = sorted(glob.glob(os.path.join('data', 'Gaia*.png')) + glob.glob(os.path.join('data', 'Gaia*.jpg')))
+        if not files:
+            raise SystemExit('no data/Gaia*.png; give the file name')
+        a.image = files[-1]
+    size, meta = make_background(a.image, a.output, a.width, a.quality)
+    print('%s -> %s (%d x %d, %.1f MB)' % (os.path.basename(a.image), a.output, size[0], size[1], os.path.getsize(a.output) / 1e6))
+    for k, v in meta.items():
+        print('  %s: %s' % (k, v))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='eusurvey', description=__doc__)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -53,6 +67,12 @@ def main(argv=None):
     p.add_argument('--samples', type=int, default=20, help='S x S samples per tile / field (default %(default)s)')
     p.add_argument('-j', '--workers', type=int, default=None, help='processes (default: min(24, CPUs))')
     p.set_defaults(fn=cmd_depth)
+    p = sub.add_parser('gaia', help='all-sky background (galactic plate carree RGB image) -> web/data/gaia_dr4.jpg; needs Pillow')
+    p.add_argument('image', nargs='?', help='source image; default: the newest data/Gaia*.png')
+    p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'gaia_dr4.jpg'))
+    p.add_argument('--width', type=int, default=4096, help='output width in pixels (height = width / 2); default %(default)s')
+    p.add_argument('--quality', type=int, default=85, help='JPEG quality; default %(default)s')
+    p.set_defaults(fn=cmd_gaia)
     a = ap.parse_args(argv)
     return a.fn(a)
 

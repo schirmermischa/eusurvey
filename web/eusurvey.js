@@ -139,20 +139,23 @@
     g.leg = el('div', 'eus-gleg', g.root);
     el('i', 'eus-gsw eus-go', el('span', '', g.leg), ''); g.leg.lastChild.appendChild(document.createTextNode(' this tile'));
     // layers: constellations, grid, stars, and the deep-sky groups (each can be switched on and off)
-    g.layers = { con: true, grid: true, stars: true, mc: true, ecl: true, ebv: false, gal: false, gc: false, pn: false, cl: false, nb: false, hcg: false, arp: false, sz: false };
+    g.layers = { con: true, grid: true, stars: true, mc: true, ecl: true, ebv: false, gaia: false, gal: false, gc: false, pn: false, cl: false, nb: false, hcg: false, arp: false, sz: false };
     g.togLb = {};
     g.tog = el('div', 'eus-gpar eus-gtog', g.root); g.root.insertBefore(g.tog, g.leg);
     function mkToggle(parent, L) {
       var lb = el('label', 'eus-gp', parent), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = g.layers[L[0]]; cb.dataset.layer = L[0];
       cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]); g.togLb[L[0]] = lb; if (L[0] === 'sz') lb.style.display = 'none';       // these appear when the data file has them
-      cb.addEventListener('change', function () { g.layers[L[0]] = cb.checked; if (cb.checked && g.sky && ['con', 'grid', 'stars', 'mc', 'ecl'].indexOf(L[0]) < 0) self._globeExtra(g); self._globeDraw();
+      cb.addEventListener('change', function () { g.layers[L[0]] = cb.checked;
+        if (L[0] === 'gaia') { if (cb.checked) self._gaiaLoad(g); self._globeDraw(); return; }
+        if (cb.checked && g.sky && ['con', 'grid', 'stars', 'mc', 'ecl'].indexOf(L[0]) < 0) self._globeExtra(g); self._globeDraw();
         if (L[0] === 'ebv' && cb.checked && g.sky) self._globeExtra(g).then(function () { if (!g.ebvHave) self._globeNoEbv(g); });      // data come with skyextra.json
       });
     }
     [['con', 'Constellations', '#5b7da3'], ['grid', 'Grid', '#8fa3b8'], ['stars', 'Stars', '#e6e6dc'], ['gal', 'Galaxies', '#d08fd0'],
      ['gc', 'Globular clusters', '#3d8bff'], ['pn', 'Planetary nebulae', '#5fd0b0'], ['cl', 'Galaxy clusters', '#ff4040'], ['nb', 'Galactic nebulae', '#ffb347'], ['hcg', 'Hickson groups', '#ff8fb8'], ['arp', 'Arp galaxies', '#7bd88f'], ['sz', 'SZ / X-ray clusters', '#ff7a2e']].forEach(function (L) { mkToggle(g.tog, L); });
     g.maps = el('div', 'eus-gpar eus-gtog eus-gmaps', g.root); g.root.insertBefore(g.maps, g.leg); el('b', 'eus-gmh', g.maps, 'Maps');       // sky maps: shaded layers with a value at the cursor
-    [['ecl', 'Zodi at L2', '#80a5e6'], ['ebv', 'E(B-V) Planck', '#e0783a']].forEach(function (L) { mkToggle(g.maps, L); });
+    [['gaia', 'Gaia DR4 sky', '#d9c9a3'], ['ecl', 'Zodi at L2', '#80a5e6'], ['ebv', 'E(B-V) Planck', '#e0783a']].forEach(function (L) { mkToggle(g.maps, L); });
+    g.togLb.gaia.title = 'Gaia DR4 all-sky image as the background, in place of the shaded Milky Way and Magellanic Clouds. ' + GAIA_CREDIT;
     g.rd = el('div', 'eus-grd', g.root); g.root.insertBefore(g.rd, g.leg.nextSibling); g.rd1 = el('div', '', g.rd); g.rd2 = el('div', '', g.rd); g.ptr = null;                                            // cursor readout (bottom)
     g.cv.addEventListener('pointermove', function (e) { var r = g.cv.getBoundingClientRect(); g.ptr = [e.clientX - r.left, e.clientY - r.top]; self._globeReadout(g); });
     g.cv.addEventListener('pointerleave', function () { g.ptr = null; self._globeReadout(g); });
@@ -239,6 +242,7 @@
       if (ptrs.size === 1) { drag = [e.clientX, e.clientY]; moved = 0; g.cv.classList.add('eus-gdrag'); }
       else if (ptrs.size === 2) { drag = null; moved += 10; g.tip.style.display = 'none'; pinch = { d: Math.max(1, twoDist()), R: g.st.R }; }   // second finger: pinch instead of rotate
     });
+    g.cred = el('div', 'eus-gcred', g.body, GAIA_CREDIT); g.cred.style.display = 'none';
     g.tip = el('div', 'eus-gtip', g.body); g.tip.style.display = 'none'; g.pp = el('div', 'eus-gpop', g.body);
     g.cv.addEventListener('pointerleave', function () { g.tip.style.display = 'none'; });
     g.cv.addEventListener('pointermove', function (e) {
@@ -315,9 +319,23 @@
     { ra: 13.187, dec: -72.829, c: [[1.2, 0.7, 45, 0.42]] }                                    // SMC (extent ~ 5.3 x 3.2 deg)
   ];
   CLOUDS.forEach(function (m) { var a = m.ra * D2R, d = m.dec * D2R; m.sa = Math.sin(a); m.ca = Math.cos(a); m.sd = Math.sin(d); m.cd = Math.cos(d); m.v = [m.cd * m.ca, m.cd * m.sa, m.sd]; });
+  var GAIA_CREDIT = 'Image: ESA/Gaia/DPAC, S. Moreira, A. Moitinho (CC BY-SA 4.0 IGO)';
+  function gaiaUrl(self) { return self.opts.gaia || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'gaia_dr4.jpg'; }
+  P._gaiaLoad = function (g) {
+    var self = this; if (g.gaiaP) return g.gaiaP;
+    g.gaiaP = new Promise(function (ok, bad) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { bad(new Error('cannot load ' + gaiaUrl(self))); }; im.src = gaiaUrl(self); })
+      .then(function (im) {
+        var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0);
+        g.gaiaImg = { a: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; self._globeDraw();
+      }).catch(function (e) {
+        g.gaiaP = null; g.layers.gaia = false; var cb = g.togLb.gaia.querySelector('input'); cb.checked = false;
+        g.hint.textContent = e.message; clearTimeout(g._hT); g._hT = setTimeout(function () { g.hint.textContent = g._hint0; }, 5000); self._globeDraw();
+      });
+    return g.gaiaP;
+  };
   P._globeMW = function (g, ctx, w, h, cx, cy, R) {
-    var m = g.mwImg, E = g.ebvImg, useEcl = g.layers.ecl, useMc = g.layers.mc, useEbv = g.layers.ebv && E; if (!m && !useEcl && !useMc && !useEbv) return;
-    var st = g.fast ? 6 : 3, sw = Math.ceil(w / st), sh = Math.ceil(h / st), s = g.st, sp = Math.sin(s.phi), cp = Math.cos(s.phi);
+    var GI = g.layers.gaia && g.gaiaImg, m = GI ? null : g.mwImg, E = g.ebvImg, useEcl = g.layers.ecl, useMc = g.layers.mc && !GI, useEbv = g.layers.ebv && E; if (!m && !useEcl && !useMc && !useEbv && !GI) return;
+    var st = GI ? Math.max(g.fast ? 4 : 2, Math.min(4, Math.round(360 / GI.w * D2R * R))) : (g.fast ? 6 : 3), sw = Math.ceil(w / st), sh = Math.ceil(h / st), s = g.st, sp = Math.sin(s.phi), cp = Math.cos(s.phi);
     var cv = g.mwCv || (g.mwCv = document.createElement('canvas'));
     if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; g.mwId = cv.getContext('2d').createImageData(sw, sh); }
     var id = g.mwId, d = id.data, W = m ? m.w : 0, H = m ? m.h : 0, bmax = m ? m.bmax * D2R : 0;
@@ -331,8 +349,16 @@
         var dec = Math.asin(Math.max(-1, Math.min(1, cc * sp + ys * sc * cp / rho)));
         var ra = s.lam + Math.atan2(xs * sc, rho * cp * cc - ys * sp * sc);
         var cd = Math.cos(dec), x = cd * Math.cos(ra), y = cd * Math.sin(ra), z = Math.sin(dec);
-        if (useEbv || m) { var gz = -0.8676661490 * x - 0.1980763734 * y + 0.4559837762 * z, b = Math.asin(Math.max(-1, Math.min(1, gz)));
+        if (useEbv || m || GI) { var gz = -0.8676661490 * x - 0.1980763734 * y + 0.4559837762 * z, b = Math.asin(Math.max(-1, Math.min(1, gz)));
           var l = Math.atan2(0.4941094279 * x - 0.4448296300 * y + 0.7469822445 * z, -0.0548755604 * x - 0.8734370902 * y - 0.4838350155 * z); if (l < 0) l += 6.283185307; }
+        if (GI) {                                                                                      // Gaia DR4 image: plate carree, l = 0 in the middle, l increasing to the left; bilinear
+          var gu = (0.5 - l / 6.283185307) * GI.w - 0.5, gv = (1.5707963 - b) / 3.1415927 * GI.h - 0.5; gu = ((gu % GI.w) + GI.w) % GI.w;
+          var gu0 = Math.floor(gu), gv0 = Math.floor(gv), gfu = gu - gu0, gfv = gv - gv0, gu1 = (gu0 + 1) % GI.w, gv1 = Math.min(GI.h - 1, gv0 + 1); gv0 = Math.max(0, gv0);
+          var A = GI.a, i00 = (gv0 * GI.w + gu0) * 4, i01 = (gv0 * GI.w + gu1) * 4, i10 = (gv1 * GI.w + gu0) * 4, i11 = (gv1 * GI.w + gu1) * 4;
+          var w00 = (1 - gfu) * (1 - gfv), w01 = gfu * (1 - gfv), w10 = (1 - gfu) * gfv, w11 = gfu * gfv;
+          br = A[i00] * w00 + A[i01] * w01 + A[i10] * w10 + A[i11] * w11; bg = A[i00 + 1] * w00 + A[i01 + 1] * w01 + A[i10 + 1] * w10 + A[i11 + 1] * w11;
+          bb = A[i00 + 2] * w00 + A[i01 + 2] * w01 + A[i10 + 2] * w10 + A[i11 + 2] * w11; ba = 1;
+        }
         if (useEbv) {                                                                                  // Planck E(B-V): log-coded galactic raster -> colour ramp, bilinear in the code
           var eu = l / 6.283185307 * E.w - 0.5, ev = (1.5707963 - b) / 3.1415927 * E.h - 0.5, eu0 = Math.floor(eu), ev0 = Math.floor(ev), efu = eu - eu0, efv = ev - ev0;
           var eu1 = (eu0 + 1 + E.w) % E.w; eu0 = (eu0 + E.w) % E.w; var ev1 = Math.min(E.h - 1, Math.max(0, ev0 + 1)); ev0 = Math.max(0, Math.min(E.h - 1, ev0));
@@ -1260,6 +1286,7 @@
     }
     var ra0 = (s.lam * R2D + 360) % 360, de0 = s.phi * R2D;
     this._globeReadout(g);
+    g.cred.style.display = g.layers.gaia && g.gaiaImg ? '' : 'none';
     g.info.textContent = fov.toFixed(fov < 10 ? 1 : 0) + '° wide · centre ' + ra0.toFixed(2) + ', ' + (de0 >= 0 ? '+' : '−') + Math.abs(de0).toFixed(2);
   };
 
@@ -1663,7 +1690,7 @@
     '.eus-gsel{color:#28dcff}' +
     '.eus-gsel a{color:#28dcff;text-decoration:underline;cursor:pointer}' +
     '.eus-gtip{position:absolute;background:#0b1118f2;border:1px solid #ffffff40;border-radius:4px;padding:3px 7px;font-size:12px;color:#e8eef5;pointer-events:none;white-space:nowrap}' +
-    '.eus-gpsep{flex-basis:100%;height:0}.eus-gpspec span{font-style:italic}.eus-rgrp{display:contents}.eus-gprel span{font-weight:600}' +
+    '.eus-gcred{position:absolute;right:6px;bottom:4px;font-size:10px;color:#ffffffa0;pointer-events:none;text-shadow:0 0 3px #000}.eus-gpsep{flex-basis:100%;height:0}.eus-gpspec span{font-style:italic}.eus-rgrp{display:contents}.eus-gprel span{font-weight:600}' +
     '.eus-gpar{display:flex;flex-wrap:wrap;gap:3px 12px;padding:5px 10px;border-top:1px solid #ffffff20;color:#b9c0c9;font-size:11px}' +
     '.eus-gp{display:flex;align-items:center;gap:4px;cursor:pointer}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
