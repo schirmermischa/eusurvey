@@ -55,6 +55,8 @@ angle (east of ecliptic north); `--fov` changes the size. In the widget the "Ref
 (observed and planned at the chosen date), the exposure depth up to the date, a date slider with playback, and "Now":
 the pointing Euclid is executing at this moment. "Tiles with" > "Exposures" lists DR1 tiles with at least N exposures
 over a chosen fraction of their area. `rsd.bin` and `depth.bin` are not in git.
+The widget loads `rsd.bin` (next to `skymap.json`, or `opts.rsd`) when it opens and follows the clock: the current pointing is updated every 10 s.
+Pass `rsd: false` to leave the reference survey out.
 
 ## License
 
