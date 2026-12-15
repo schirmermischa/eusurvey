@@ -448,7 +448,24 @@
    "programs": [
     2738
    ],
-   "note": "PEARLS JWST NEP Time-Domain Field"
+   "note": "PEARLS JWST NEP Time-Domain Field",
+   "cone": [
+    260.6885,
+    65.8216,
+    0.24
+   ]
+  },
+  {
+   "name": "NEP Time-Domain Field (IRAC Dark Field)",
+   "programs": [
+    2738
+   ],
+   "note": "PEARLS JWST NEP Time-Domain Field",
+   "cone": [
+    265.0271,
+    68.9727,
+    0.162
+   ]
   },
   {
    "name": "COSMOS-Web",
@@ -465,9 +482,25 @@
    "note": "COSMOS-3D NIRCam grism survey"
   },
   {
-   "name": "PRIMER (COSMOS, UDS)",
+   "name": "PRIMER (UDS)",
    "programs": [
     1837
+   ],
+   "cone": [
+    34.3587,
+    -5.2048,
+    0.351
+   ]
+  },
+  {
+   "name": "PRIMER (COSMOS)",
+   "programs": [
+    1837
+   ],
+   "cone": [
+    150.1244,
+    2.3386,
+    0.316
    ]
   },
   {
@@ -477,13 +510,33 @@
    ]
   },
   {
-   "name": "JADES (GOODS-S, GOODS-N)",
+   "name": "JADES (GOODS-S)",
    "programs": [
     1180,
     1181,
     1210,
     1286,
     1287
+   ],
+   "cone": [
+    53.1018,
+    -27.8128,
+    0.293
+   ]
+  },
+  {
+   "name": "JADES (GOODS-N)",
+   "programs": [
+    1180,
+    1181,
+    1210,
+    1286,
+    1287
+   ],
+   "cone": [
+    189.2138,
+    62.2275,
+    0.261
    ]
   },
   {
@@ -505,11 +558,52 @@
    ]
   },
   {
-   "name": "MINERVA",
+   "name": "MINERVA (EGS)",
    "programs": [
     7814
    ],
-   "note": "NIRCam medium-band imaging of the PRIMER/CEERS fields"
+   "note": "NIRCam medium-band imaging of the PRIMER/CEERS fields",
+   "cone": [
+    214.9976,
+    52.9033,
+    0.344
+   ]
+  },
+  {
+   "name": "MINERVA (GOODS-N)",
+   "programs": [
+    7814
+   ],
+   "note": "NIRCam medium-band imaging of the PRIMER/CEERS fields",
+   "cone": [
+    189.2292,
+    62.1579,
+    0.28
+   ]
+  },
+  {
+   "name": "MINERVA (UDS)",
+   "programs": [
+    7814
+   ],
+   "note": "NIRCam medium-band imaging of the PRIMER/CEERS fields",
+   "cone": [
+    34.4018,
+    -5.2004,
+    0.363
+   ]
+  },
+  {
+   "name": "MINERVA (COSMOS)",
+   "programs": [
+    7814
+   ],
+   "note": "NIRCam medium-band imaging of the PRIMER/CEERS fields",
+   "cone": [
+    150.1301,
+    2.3377,
+    0.325
+   ]
   }
  ]
 }

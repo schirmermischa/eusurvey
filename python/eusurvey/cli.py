@@ -71,6 +71,20 @@ def cmd_roman(a):
     print('-> %s/roman/coverage.png (%.0f kB)%s' % (a.output, size / 1e3, '' if a.fits else '; pointings: data/roman/roman_pointings.fits'))
 
 
+def cmd_relmap(a):
+    from . import relmap
+    if not a.tiles_only:
+        m, n = relmap.build_map(a.rsd, a.until)
+        relmap.write_map(a.map, m, a.rsd)
+        print('%d observations -> %s (%.1f%% of the sky covered)' % (n, a.map, 100.0 * (m > 0).mean()))
+    if a.overview and a.old_csv:
+        r = relmap.retile(a.map, a.overview, a.old_csv, a.out_csv, special=a.special)
+        print('DR3 tiles: %(before)d before, %(after)d now: %(kept)d kept, %(added)d added, %(removed)d removed '
+              '(%(removed_not_in_plan)d not in the plan, %(removed_special)d special); %(special_dropped)d special tiles left out, '
+              '%(special_in_dr2)d special tiles in DR2 kept; %(dr2_kept_outside_plan)d DR2 tiles outside the plan kept' % r)
+        print('-> %s' % a.out_csv)
+
+
 def cmd_missions(a):
     from .missions import update_jwst, check_lookahead, FormatError
     out = os.path.join(a.output, 'jwst')
@@ -120,6 +134,16 @@ def main(argv=None):
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
     p.add_argument('--res', type=float, default=0.1, help='grid cell in degrees; default %(default)s')
     p.set_defaults(fn=cmd_roman)
+    p = sub.add_parser('relmap', help='DR3 coverage map (time-tagged HEALPix, like DR3_healpix.fits) from the survey plan, and the DR3 tile flags')
+    p.add_argument('--rsd', default='web/data/rsd.bin', help='RSD file written by "eusurvey rsd" (default web/data/rsd.bin)')
+    p.add_argument('--map', default='data/DR3_healpix_rsd.fits', help='map to write (about 800 MB)')
+    p.add_argument('--until', help='only observations starting before this date, YYYY-MM-DD')
+    p.add_argument('--overview', help='tile table field_all_sky_overview.fits (tileId, RA, Dec)')
+    p.add_argument('--old-csv', help='current releases.csv (tileId, RA, Dec, DR2, DR3)')
+    p.add_argument('--out-csv', default='data/releases_rsd.csv')
+    p.add_argument('--tiles-only', action='store_true', help='reuse the map, only re-flag the tiles')
+    p.add_argument('--special', action='store_true', help='keep SPECIAL tiles in DR3 (left out by default: not produced so far)')
+    p.set_defaults(fn=cmd_relmap)
     p = sub.add_parser('missions', help='other missions (JWST): pointings from MAST and the STScI schedules -> web/data/missions/')
     p.add_argument('action', choices=['update', 'check'], help='update: fetch and write; check: fail unless the schedule reaches --days ahead')
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))

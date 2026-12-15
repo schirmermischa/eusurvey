@@ -886,8 +886,37 @@
     var tb = el('button', 'eus-dx eus-dctl', hd.querySelector('.eus-dbtns') || hd, '\u2630'); tb.type = 'button'; tb.title = 'Show or hide the controls'; tb.setAttribute('aria-label', 'Show or hide the controls');
     var bx = hd.querySelector('.eus-dbtns'); if (bx) bx.insertBefore(tb, bx.firstChild);
     tb.addEventListener('click', function () { g.root.classList.toggle('eus-noctl'); self._globeDraw(); });
-    function fit() { var r = g.root.getBoundingClientRect(); g.root.classList.toggle('eus-wide', r.width >= 760 && r.width >= 1.25 * r.height); }
-    var RO = (g.win || root).ResizeObserver; if (RO) new RO(fit).observe(g.root); fit();
+    // dock: drag the grip and drop near an edge of the viewer (top, bottom, left, right); remembered in localStorage; 'auto' = right when wide, else below
+    var DOCKS = ['top', 'bottom', 'left', 'right'], store = (g.win || root).localStorage, dock = 'auto';
+    try { dock = store.getItem('eusurvey.dock') || 'auto'; } catch (e) { /* no storage */ }
+    var grip = el('div', 'eus-grip', null, '\u2807 Controls'); ctl.insertBefore(grip, ctl.firstChild);
+    grip.title = 'Drag to the top, bottom, left or right edge to move the controls; double-click: back to automatic';
+    var ghost = el('div', 'eus-dockghost', main);
+    function setDock(d) {
+      dock = DOCKS.indexOf(d) >= 0 ? d : 'auto';
+      DOCKS.forEach(function (k) { g.root.classList.toggle('eus-dock-' + k, dock === k); });
+      g.root.classList.toggle('eus-dockv', dock === 'left' || dock === 'right'); g.root.classList.toggle('eus-dockh', dock === 'top' || dock === 'bottom');
+      try { store.setItem('eusurvey.dock', dock); } catch (e) { /* no storage */ }
+      fit(); self._globeDraw();
+    }
+    g.setDock = setDock; g.getDock = function () { return dock; };
+    function edgeAt(x, y) {
+      var r = main.getBoundingClientRect(), fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+      var d = [[fy, 'top'], [1 - fy, 'bottom'], [fx, 'left'], [1 - fx, 'right']].sort(function (a, c) { return a[0] - c[0]; });
+      return d[0][1];
+    }
+    var drag = null;
+    grip.addEventListener('pointerdown', function (e) { if (e.button) return; drag = { x: e.clientX, y: e.clientY, moved: false }; grip.setPointerCapture(e.pointerId); e.preventDefault(); });
+    grip.addEventListener('pointermove', function (e) {
+      if (!drag) return; if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      drag.moved = true; var ed = edgeAt(e.clientX, e.clientY); ghost.className = 'eus-dockghost eus-dg-' + ed; drag.edge = ed;
+    });
+    function end(e) { if (!drag) return; var d = drag; drag = null; ghost.className = 'eus-dockghost'; if (d.moved && d.edge) setDock(d.edge); }
+    grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', function () { drag = null; ghost.className = 'eus-dockghost'; });
+    grip.addEventListener('dblclick', function () { setDock('auto'); });
+    function fit() { var r = g.root.getBoundingClientRect(); g.root.classList.toggle('eus-wide', dock === 'auto' ? r.width >= 760 && r.width >= 1.25 * r.height : dock === 'left' || dock === 'right'); }
+    var RO = (g.win || root).ResizeObserver; if (RO) new RO(fit).observe(g.root);
+    setDock(dock);
   };
   P._globeOpen = function () {
     var self = this, o = this.opts, g = this._globeDlg(); if (g.win && !g.win.closed) g.win.focus(); else g.show();
@@ -1595,10 +1624,10 @@
     g.misMsg = el('span', 'eus-gtwm', fr);
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.misProg.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') pick(true); }); });
     function pick(fly) {
-      var v = g.misFSel.value, progs = null, name = '';
+      var v = g.misFSel.value, progs = null, name = '', cone = null;
       if (g.misProg.value.trim() && (fly || v === '')) { progs = g.misProg.value.split(/[^0-9]+/).filter(Boolean).map(Number); name = 'program' + (progs.length > 1 ? 's ' : ' ') + progs.join(', '); g.misFSel.value = ''; }
-      else if (v !== '') { var F = self._misFields(g)[+v]; progs = F.programs; name = F.name; g.misProg.value = ''; }
-      g.misSel = progs && progs.length ? { name: name, progs: progs.reduce(function (o, p) { o[p] = 1; return o; }, {}) } : null;
+      else if (v !== '') { var F = self._misFields(g)[+v]; progs = F.programs; name = F.name; cone = F.cone || null; g.misProg.value = ''; }
+      g.misSel = progs && progs.length ? { name: name, progs: progs.reduce(function (o, p) { o[p] = 1; return o; }, {}), cone: cone && [vec(cone[0], cone[1]), Math.cos(cone[2] * D2R)] } : null;
       var it = self._misItems(g, true); g.misMsg.textContent = g.misSel ? it.length + ' footprints' + (it.length ? '' : ' (switch on Planned or move the date for planned ones)') : '';
       if (g.misSel && it.length && fly) { var c = self._misCentre(it); g.searched = true; self._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: Math.max(1.5, Math.min(60, c[2] * 2.6)) }); }
       if (g.twRes && g.twRes.cls === 'mis') self._globeTilesList(g, 'mis');
@@ -1673,12 +1702,16 @@
   };
   P._misDate = function (g) { return g.rsd && g.rsdT != null ? g.rsd.t0 + g.rsdT * 1000 : Date.now(); };
   // footprints that are switched on: drawn filled (observed by the date) or as outlines (later or planned); sel: only the chosen field
+  P._misInSel = function (s, it) {                                                 // in the selected programs and, for a field split by area, inside its cone
+    if (!s.progs[it.prog]) return false; if (!s.cone) return true; var a = s.cone[0];
+    return it.c[0] * a[0] + it.c[1] * a[1] + it.c[2] * a[2] >= s.cone[1];
+  };
   P._misItems = function (g, sel) {
-    var out = [], d = this._misDate(g);
+    var self = this, out = [], d = this._misDate(g);
     Object.keys(g.mis || {}).forEach(function (m) {
       var M = g.mis[m]; if (!M || !M.ok || !g.misOn[m]) return;
       M.items.forEach(function (it) {
-        if (sel && !(g.misSel && g.misSel.progs[it.prog])) return;
+        if (sel && !(g.misSel && self._misInSel(g.misSel, it))) return;
         var done = it.t <= d; if (!done && !g.misOn.planned) return;
         out.push(it);
       });
@@ -1698,7 +1731,7 @@
     for (var i = 0; i < its.length; i++) {
       var it = its[i], c = it.c, dd = c[0] * v[0] + c[1] * v[1] + c[2] * v[2];
       if (dd < vmin - it.rad) continue;
-      var hl = sel && sel.progs[it.prog], done = it.t <= d;
+      var hl = sel && this._misInSel(sel, it), done = it.t <= d;
       if (it.rad * pxr < 1.2) {                                                                // smaller than a pixel or two: a dot
         var q = proj((Math.atan2(c[1], c[0]) * R2D + 360) % 360, Math.asin(c[2]) * R2D); if (!q[2]) continue;
         (hl ? sdots : dots).push(q[0], q[1], done ? 1 : 0); continue;
@@ -2089,6 +2122,11 @@
     '.eus-ctl{flex:0 1 auto;max-height:42%;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}.eus-ctl>*{flex:0 0 auto}.eus-ctl>.eus-gtl{flex:0 1 auto}' +
     '.eus-ctl,.eus-gtl{scrollbar-width:thin;scrollbar-color:#6b7785 #ffffff10}.eus-ctl::-webkit-scrollbar,.eus-gtl::-webkit-scrollbar{width:9px;height:9px}' +
     '.eus-ctl::-webkit-scrollbar-thumb,.eus-gtl::-webkit-scrollbar-thumb{background:#6b7785;border-radius:5px}.eus-ctl::-webkit-scrollbar-track,.eus-gtl::-webkit-scrollbar-track{background:#ffffff10}.eus-gtrel{color:#00ccaa}.eus-ctl{border-top:1px solid #ffffff20}.eus-wide .eus-main{flex-direction:row}.eus-wide .eus-ctl{width:330px;max-height:none;flex:0 0 330px;border-top:0;border-left:1px solid #ffffff20}' +
+    '.eus-main{position:relative}.eus-grip{cursor:grab;touch-action:none;user-select:none;font-size:11px;color:#8fa3b8;padding:3px 8px;background:#ffffff08;border-bottom:1px solid #ffffff14;column-span:all}.eus-grip:active{cursor:grabbing}' +
+    '.eus-dockghost{display:none;position:absolute;background:#4da3ff33;border:2px dashed #4da3ffaa;pointer-events:none;z-index:5}.eus-dg-top{display:block;left:0;right:0;top:0;height:30%}.eus-dg-bottom{display:block;left:0;right:0;bottom:0;height:30%}' +
+    '.eus-dg-left{display:block;top:0;bottom:0;left:0;width:330px;max-width:40%}.eus-dg-right{display:block;top:0;bottom:0;right:0;width:330px;max-width:40%}' +
+    '.eus-dock-left .eus-ctl{order:-1;border-left:0;border-right:1px solid #ffffff20}.eus-dock-top .eus-ctl{order:-1;border-top:0;border-bottom:1px solid #ffffff20}' +
+    '.eus-dockh .eus-ctl{display:block;column-width:330px;column-gap:0;column-fill:auto;max-height:36%}.eus-dockh .eus-ctl>*{break-inside:avoid}.eus-dockh .eus-ctl>.eus-gtl{column-span:all}' +
     '.eus-wide .eus-ctl .eus-gsr{flex-wrap:wrap}.eus-ctl .eus-ghint{margin-left:0;white-space:normal}.eus-noctl .eus-ctl{display:none}.eus-dctl{font-size:17px!important}.eus-under{flex:0 0 auto}.eus-gtwe{display:inline-flex;align-items:center;gap:4px}.eus-gtwe input.eus-gfi{width:44px}.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
     '.eus-misnow{white-space:pre-line}.eus-misp{width:150px}.eus-misf{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eus-rsdn:hover{color:#fff}.eus-rsdn{cursor:pointer;padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.eus-panel .eus-dh{cursor:default}.eus-panel .eus-dt{font-weight:600}' +

@@ -321,6 +321,64 @@ def _chunk_rows(path):
     return [r[:4] + [d['inst'][r[4]]] + r[5:] for r in d['rows']]
 
 
+def split_fields(fields, rows, link=2.0, minor=0.15, log=print):
+    """Named fields -> menu entries, one per compact area. rows: chunk rows (prog at 2, polygon at 7).
+    The footprint centres of a field's programs are grouped (friends of friends, `link` degrees); each group becomes an
+    entry 'name (area)' with cone [ra, dec, radius]; a small group (< `minor` of the footprints) far from any named
+    area is left out of the menu (reported)."""
+    from .jwst_fields import AREAS
+    cen = {}
+    for r in rows:
+        p = np.asarray(r[7], float).reshape(-1, 2)
+        ra = p[0, 0] + ((p[:, 0] - p[0, 0] + 180) % 360 - 180).mean()
+        cen.setdefault(r[2], []).append((ra % 360, p[:, 1].mean(), float(np.hypot(((p[:, 0] - ra + 180) % 360 - 180) * math.cos(math.radians(p[:, 1].mean())), p[:, 1] - p[:, 1].mean()).max())))
+    def sep(a, b):
+        return math.hypot(((a[0] - b[0] + 180) % 360 - 180) * math.cos(math.radians((a[1] + b[1]) / 2)), a[1] - b[1])
+    out = []
+    for f in fields:
+        pts = [c for p in f['programs'] for c in cen.get(p, [])]
+        if not pts:
+            out.append(dict(f)); continue
+        lab = [-1] * len(pts); groups = []
+        for i in range(len(pts)):
+            if lab[i] >= 0: continue
+            lab[i] = len(groups); st, g = [i], [i]
+            while st:
+                j = st.pop()
+                for k in range(len(pts)):
+                    if lab[k] < 0 and sep(pts[j], pts[k]) < link:
+                        lab[k] = lab[i]; st.append(k); g.append(k)
+            groups.append(g)
+        if len(groups) == 1:
+            out.append(dict(f)); continue
+        for g in sorted(groups, key=len, reverse=True):
+            x = sum(math.cos(math.radians(pts[k][1])) * math.cos(math.radians(pts[k][0])) for k in g)
+            y = sum(math.cos(math.radians(pts[k][1])) * math.sin(math.radians(pts[k][0])) for k in g)
+            z = sum(math.sin(math.radians(pts[k][1])) for k in g)
+            c = (math.degrees(math.atan2(y, x)) % 360, math.degrees(math.atan2(z, math.hypot(x, y))))
+            rad = max(sep(c, pts[k]) + pts[k][2] for k in g) + 0.1
+            area = min(AREAS, key=lambda a: sep(c, AREAS[a]))
+            if sep(c, AREAS[area]) > 1.5:
+                area = None
+            if area is None and len(g) < minor * len(pts):
+                log('  field %s: %d footprints at %.2f %+.2f left out of the menu' % (f['name'], len(g), c[0], c[1])); continue
+            e = dict(f, name=f['name'] if area and area in f['name'] else '%s (%s)' % (f['name'], area or '%.1f %+.1f' % c), cone=[round(c[0], 4), round(c[1], 4), round(rad, 3)])
+            out.append(e)
+    return out
+
+
+def refresh_fields(out_dir, log=print):
+    """Rewrite only the field menu of manifest.json from the chunks already there (after editing jwst_fields.py)."""
+    import importlib
+    from . import jwst_fields
+    importlib.reload(jwst_fields)
+    man_path = os.path.join(out_dir, 'manifest.json'); man = json.load(open(man_path))
+    rows = [r for c in man['chunks'] for r in _chunk_rows(os.path.join(out_dir, c['file']))]
+    man['fields'] = split_fields(jwst_fields.FIELDS, rows, log=log)
+    json.dump(man, open(man_path, 'w'), indent=1)
+    return man['fields']
+
+
 def update_jwst(out_dir, raw_dir, full=False, schedule=True, resume=False, log=print):
     """Executed pointings (all, or since the start of the previous month), planned pointings and the schedule
     -> monthly chunks, planned.json, schedule.json, manifest.json in out_dir."""
@@ -376,7 +434,8 @@ def update_jwst(out_dir, raw_dir, full=False, schedule=True, resume=False, log=p
     man = {'mission': 'jwst', 'name': 'JWST', 'color': '#f2b84b', 'updated': time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime()),
            'sources': ['MAST CAOM, https://mast.stsci.edu (calibration level 3: executed; -1: planned)',
                        'STScI weekly observing schedules, ' + STSCI_PAGE],
-           'chunks': chunks, 'schedule': sched, 'fields': FIELDS}
+           'chunks': chunks, 'schedule': sched,
+           'fields': split_fields(FIELDS, [r for rows in months.values() for r in rows] + planned, log=log)}
     json.dump(man, open(man_path, 'w'), indent=1)
     size = sum(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir))
     return man, sum(len(v) for v in months.values()), len(planned), size
