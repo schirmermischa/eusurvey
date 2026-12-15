@@ -1302,7 +1302,7 @@
   var RSD_LABELS = { WIDE_SURVEY: 'EWS', DEEP_SURVEY_N: 'EDF-N', DEEP_SURVEY_S: 'EDF-S', DEEP_SURVEY_FORNAX: 'EDF-F', CALIBRATION: 'Calibration', NONE: 'Other' };
   var RSD_ORDER = ['WIDE_SURVEY', 'DEEP_SURVEY_N', 'DEEP_SURVEY_S', 'DEEP_SURVEY_FORNAX', 'CALIBRATION', 'NONE'];   // EWS, then the deep fields as a group
   // special fields without DR tiles yet: reference-survey field ids (ObservationRequest), and a fallback centre (deg) for search before the survey is loaded
-  var SPECIAL = { SXDS: { ids: [18488], ra: 36.536, dec: -4.479, col: '#e8a33c' }, VVDS: { ids: [15233, 15234, 15235, 15236], ra: 34.454, dec: -5.006, col: '#d77be0' } };
+  var SPECIAL = { SXDS: { ids: [15233, 15234, 15235, 15236], ra: 34.454, dec: -5.006, col: '#e8a33c' }, VVDS: { ids: [18488], ra: 36.536, dec: -4.479, col: '#d77be0' } };
   var EPS = 23.4392911 * D2R, CEPS = Math.cos(EPS), SEPS = Math.sin(EPS), DAY = 86400;
   // depth colour scale for 1 .. 16 (and more) exposures
   var DEPTH_RGB = [[40, 52, 120], [45, 90, 170], [40, 130, 200], [35, 165, 200], [40, 190, 170], [70, 205, 130], [120, 215, 90], [165, 220, 60], [205, 215, 50], [235, 200, 50], [250, 175, 50], [255, 145, 55], [255, 115, 70], [250, 90, 100], [240, 80, 150], [235, 110, 210]];
