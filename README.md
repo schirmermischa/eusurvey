@@ -52,7 +52,7 @@ the files the widget reads; run them from the repository after each new RSD:
 
 Footprints are 0.709 x 0.787 deg rectangles centred on the commanded attitude, the 0.709 deg side along the position
 angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" row (in the "Euclid" container) shows the fields
-(observed and planned at the chosen date), the exposure depth up to the date, a date slider with playback, and "Now":
+(observed at the chosen date; with "Planned", off by default, also the later ones), the exposure depth up to the date, a date slider with playback, and "Now":
 the pointing Euclid is executing at this moment. "Tiles with" > "Exposures" lists DR1 tiles with at least N exposures
 over a chosen fraction of their area. `rsd.bin` and `depth.bin` are not in git.
 The widget loads `rsd.bin` (next to `skymap.json`, or `opts.rsd`) when it opens and follows the clock: the current pointing is updated every 10 s.
@@ -101,10 +101,10 @@ when the data are more than two weeks old.
 
 **JWST** (`web/data/missions/jwst/`): footprints of every executed observation since 2022 and of the approved, not yet
 executed ones (from MAST), merged per observation and instrument, about 18,000 footprints in monthly files
-(3 MB, 1 MB compressed). Pointings up to the date of the time slider are filled, later and planned ones are outlines
-("Planned", one per container). The "Field" menu picks named surveys (NEXUS, NEP Time-Domain Field, COSMOS-Web, PRIMER, JADES, ...; listed
-in `python/eusurvey/jwst_fields.py`; a survey spread over several areas gets one entry per area) or program numbers (Hubble and X-ray: proposal numbers);
-hovering a field in the open menu highlights it in the current view (whole surveys and missions are never highlighted);
+(3 MB, 1 MB compressed). Pointings up to the date of the time slider are filled; later and planned ones appear, as outlines,
+only for a chosen survey or proposal. The "Survey" menu picks named surveys (NEXUS, NEP Time-Domain Field, COSMOS-Web, PRIMER, JADES, ...; listed
+in `python/eusurvey/jwst_fields.py`; a survey spread over several areas gets one entry per area); the field next to it takes any proposal numbers in the data (also for Hubble and X-ray) and names those it does not have;
+hovering a survey in the open menu highlights it in the current view (whole surveys and missions are never highlighted);
 "Tiles with: Other-mission footprints" lists the Euclid tiles they overlap. The line under the map says where JWST
 observes at the date ("JWST now: ..."), from the STScI weekly observing schedules, and the map marks it; a click centres
 on it. The page fetches only the manifests and the files whose hash changed since the last visit (browser cache).
@@ -114,7 +114,7 @@ instrument shapes instead of footprint polygons. XMM-Newton (HEASARC xmmmaster):
 a circle around the main field, since the table has no roll angle. NuSTAR (numaster): 12' square at its roll angle.
 Hubble (MAST, calibration level 3, science): one entry per proposal, instrument and position (footprints within 0.02
 degrees chained), drawn as the smallest rectangle around them (the grouping runs on all cores). Scheduled and
-planned observations are included where the archive lists them (Chandra).
+planned observations are included where the archive lists them (Chandra); they show for a chosen proposal.
 
 The data are updated by the GitHub Action `.github/workflows/missions.yml`, weekly on Fridays: STScI posts each week's
 JWST schedule a few days ahead, so the committed schedule reaches 7-10 days past the current moment. It is self-healing:
@@ -127,6 +127,11 @@ comments on it while it is open. By hand:
     eusurvey missions update --only xmm,chandra   # some of them (also: transients; needs healpy)
     eusurvey missions update --full               # everything again (Hubble: about an hour, MAST is slow)
 
+A click on a footprint opens a popup with the programs that observed there (the five newest) and a link to each
+proposal: Hubble and JWST to the STScI program page, Chandra to the abstract at the Chandra Data Archive, XMM-Newton to
+the observation in ESA's archive, and NuSTAR, which has no page per proposal, to the observation in the HEASARC
+catalogue with PI, title and abstract. Hubble mosaics combined from several visits have no single program.
+
 **GRB and GW** (under Sources; `web/data/transients/`, 2.9 MB, updated with the missions every Friday):
 "GRB" marks the gamma-ray bursts with a position to 10 arcsec or better (Swift XRT or UVOT, from the HEASARC table
 `swiftgrbba`; about 1,700 since 2004; coarse BAT and Fermi GBM positions are left out). "GW" draws the
@@ -135,6 +140,9 @@ region outlined, the 50 % region filled, from the catalogue sky map where there 
 The tooltip gives time, classification, luminosity distance and the redshift for it in flat LambdaCDM (Planck 2018,
 H0 = 67.66, Om0 = 0.30966), with the range from the distance's standard deviation. The menu below the sources shows the last
 12 months (to the date of the slider), all events, or one event (and centres on it). Both follow the time slider.
+A click opens a popup with links to the official pages: for a GRB its GCN Circulars (NASA) and, if Swift has a target ID
+for it, its page in the Swift XRT catalogue (UKSSDC, Leicester); for a GW region GraceDB and, if the event is in a
+published catalogue (GWTC), its GWOSC page. Where regions overlap, the popup lists the five newest events.
 
 **Euclid x GRB**: `euclid_grb.json` lists every GRB that lies inside a Euclid pointing of the survey plan
 (`web/data/rsd.bin`; Euclid follows the plan to the second, so a pointing before now counts as observed) during the

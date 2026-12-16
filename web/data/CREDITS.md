@@ -44,7 +44,8 @@ Gamma-ray bursts with accurate positions from the Swift GRB table of the burst a
 Swift is a NASA mission with participation of the UK Space Agency and the Italian Space Agency). Gravitational-wave
 events and sky maps from the public Gravitational-Wave Candidate Event Database (GraceDB, https://gracedb.ligo.org)
 of the LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration. Redshifts computed with
-astropy (Planck 2018 cosmology). Acknowledgement: this uses data obtained from HEASARC (NASA/GSFC) and from GraceDB,
+astropy (Planck 2018 cosmology). Names in the published catalogues (GWTC) from the Gravitational Wave Open Science Center
+(GWOSC, https://gwosc.org). Acknowledgement: this uses data obtained from HEASARC (NASA/GSFC) and from GraceDB,
 a service of the LIGO Scientific Collaboration, the Virgo Collaboration and KAGRA.
 
 ## missions/roman/

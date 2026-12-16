@@ -24,6 +24,7 @@ import urllib.request
 import numpy as np
 
 GRB_ERR = 10.0                                                   # arcsec: largest error radius kept
+GWOSC = 'https://gwosc.org/eventapi/json/allevents/'
 GRACEDB = 'https://gracedb.ligo.org/api/superevents/?format=json&count=200&start=0'
 MATCH_DAYS = 365                                                 # the log keeps matches within a year of the burst
 UA = {'User-Agent': 'eusurvey (sky viewer; weekly update)'}
@@ -47,7 +48,7 @@ def _mjd(gps):
 def fetch_grbs(log=print):
     from .archives import tap, _f, _s
     t = tap("SELECT name, time, xrt_ra, xrt_dec, xrt_error_radius, uvot_ra, uvot_dec, uvot_error_radius, redshift, "
-            "error_radius, bat_t90 FROM swiftgrbba")
+            "error_radius, bat_t90, target_id FROM swiftgrbba")
     out = []
     for r in t:
         best = None
@@ -64,9 +65,10 @@ def fetch_grbs(log=print):
             continue
         z = _s(r['redshift']).strip()
         t90 = _f(r['bat_t90'])
+        sid = _f(r['target_id'])                                  # Swift target ID: its page in the XRT catalogue; none for bursts found by other satellites
         out.append({'name': _s(r['name']).strip(), 't': round(tm, 5), 'ra': round(best[1], 5), 'dec': round(best[2], 5),
                     'err': round(best[3], 2) if best[3] is not None else None, 'src': best[0],
-                    'z': z or None, 't90': round(t90, 2) if t90 else None})
+                    'z': z or None, 't90': round(t90, 2) if t90 else None, 'sid': int(sid) if sid else None})
     out.sort(key=lambda g: g['t'])
     log('  GRBs: %d of %d with a position to %g" (XRT, UVOT)' % (len(out), len(t), GRB_ERR))
     if len(out) < 100:
@@ -310,6 +312,24 @@ def fetch_gws(old, log=print):
     return out
 
 
+def gwtc_names(events, log=print):
+    """Set ev['gwtc'], the name in the published catalogues (GWTC), from the GWOSC event list: same time within 1.5 s.
+    Without GWOSC the names of the previous run stay."""
+    try:
+        cat = json.loads(_get(GWOSC))['events'].values()
+    except Exception as e:                                       # noqa: BLE001 (only the names are missing)
+        log('  GWOSC: %s (catalogue names not updated)' % e)
+        return
+    cat = sorted((_mjd(c['GPS']), c.get('version') or 0, c['commonName']) for c in cat if c.get('GPS') and c['commonName'].startswith('GW'))
+    t = np.array([c[0] for c in cat])
+    n = 0
+    for ev in events:
+        near = [cat[i] for i in np.where(np.abs(t - ev['t']) * 86400 <= 1.5)[0]]
+        if near:
+            ev['gwtc'] = max(near, key=lambda c: c[1])[2]; n += 1         # the newest version
+    log('  GWOSC: %d of %d events are in the published catalogues' % (n, len(events)))
+
+
 # ---------------------------------------------------------------------------------------------- GRBs in Euclid pointings
 EPS = math.radians(23.4392911)
 
@@ -409,11 +429,12 @@ def update_transients(out_dir, web_dir, log=print):
     os.makedirs(out_dir, exist_ok=True)
     grbs = fetch_grbs(log)
     _dump(os.path.join(out_dir, 'grb.json'), {'updated': _stamp(), 'max_err': GRB_ERR, 'source': 'HEASARC swiftgrbba',
-                                              'cols': ['name', 't', 'ra', 'dec', 'err', 'src', 'z', 't90'],
-                                              'rows': [[g[k] for k in ('name', 't', 'ra', 'dec', 'err', 'src', 'z', 't90')] for g in grbs]})
+                                              'cols': ['name', 't', 'ra', 'dec', 'err', 'src', 'z', 't90', 'sid'],
+                                              'rows': [[g[k] for k in ('name', 't', 'ra', 'dec', 'err', 'src', 'z', 't90', 'sid')] for g in grbs]})
     gp = os.path.join(out_dir, 'gw.json')
     old = {e['id']: e for e in json.load(open(gp))['events']} if os.path.exists(gp) else {}
     gws = fetch_gws(old, log)
+    gwtc_names(gws.values(), log)
     _dump(gp, {'updated': _stamp(), 'source': 'GraceDB (public)', 'cosmology': 'flat LambdaCDM, Planck 2018 (H0 = 67.66, Om0 = 0.30966)',
                'events': sorted(gws.values(), key=lambda e: e['t'])})
     mp = os.path.join(out_dir, 'euclid_grb.json')
