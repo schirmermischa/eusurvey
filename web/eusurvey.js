@@ -658,6 +658,21 @@
   // eq (deg) -> frame (deg) and back
   function toFrame(fr, ra, dec) { return lonlat(mul(FRAMES[fr].M, vec(ra, dec))); }
   function fromFrame(fr, lon, lat) { return lonlat(mulT(FRAMES[fr].M, vec(lon, lat))); }
+  // the rotation that takes the view basis B (rows: centre, east, north) to A: { k: axis, a: angle }, and a vector turned by it
+  function turnOf(B, A) {
+    var M = [0, 1, 2].map(function (i) { return [0, 1, 2].map(function (j) { return A[0][i] * B[0][j] + A[1][i] * B[1][j] + A[2][i] * B[2][j]; }); });
+    var w = [M[2][1] - M[1][2], M[0][2] - M[2][0], M[1][0] - M[0][1]], c = (M[0][0] + M[1][1] + M[2][2] - 1) / 2, sn = Math.hypot(w[0], w[1], w[2]) / 2, a = Math.atan2(sn, c), k = w;
+    if (a < 1e-6) return null;
+    if (sn < 1e-3 && c < 0) {                                                              // half a turn: the axis from the symmetric part
+      var i = [0, 1, 2].reduce(function (p, q) { return M[q][q] > M[p][p] ? q : p; }); k = [0, 1, 2].map(function (j) { return (M[i][j] + M[j][i]) / 2 + (i === j ? 1 : 0); });
+      if (k[0] * w[0] + k[1] * w[1] + k[2] * w[2] < 0) k = k.map(function (x) { return -x; });
+    }
+    var n = Math.hypot(k[0], k[1], k[2]); return { k: [k[0] / n, k[1] / n, k[2] / n], a: a };
+  }
+  function turned(v, k, a) {
+    var c = Math.cos(a), sn = Math.sin(a), d = (k[0] * v[0] + k[1] * v[1] + k[2] * v[2]) * (1 - c);
+    return [v[0] * c + (k[1] * v[2] - k[2] * v[1]) * sn + k[0] * d, v[1] * c + (k[2] * v[0] - k[0] * v[2]) * sn + k[1] * d, v[2] * c + (k[0] * v[1] - k[1] * v[0]) * sn + k[2] * d];
+  }
   // radius that shows the whole sky in a w x h canvas
   function fitR(mode, w, h) { return mode === 'hammer' ? 0.97 * Math.min(w / (4 * SQ2), h / (2 * SQ2)) : mode === 'twin' ? Math.min(w / 4.12, h / 2.06) : 0.48 * Math.min(w, h); }
   // ---- survey containers, in this order, folded except those with open: true (remembered per browser). ms: missions of MISSIONS shown in it; a container with
@@ -719,7 +734,7 @@
   // the globes to draw: one, or two side by side (twin: left = g.st, right = g.st2, or the far side of the left one while they are linked)
   P._globePasses = function (g, w, h) {
     if (g.mode !== 'twin') return [this._globeProj(g, w, h)];
-    var s = g.st, s2 = g.link !== false ? { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R } : (g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R });
+    var s = g.st, s2 = g.link !== false ? { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R, turn: s.turn } : (g.st2 = g.st2 || { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R });
     if (!s2.R) s2.R = s.R;
     return [this._globeProj(g, w, h, { st: s, cx: w / 4, x0: 0, x1: w / 2 }), this._globeProj(g, w, h, { st: s2, cx: 3 * w / 4, x0: w / 2, x1: w, back: true })];
   };
@@ -728,15 +743,16 @@
     pass = pass || {};
     var s = pass.st || g.st, R = s.R || g.st.R, mode = g.mode || 'globe', fr = g.frame || 'eq', M = FRAMES[fr].M, cx = pass.cx != null ? pass.cx : w / 2, cy = h / 2;
     var cl0 = Math.cos(s.lam), sl0 = Math.sin(s.lam), sp = Math.sin(s.phi), cp = Math.cos(s.phi);
-    var C = [cp * cl0, cp * sl0, sp], E = [-sl0, cl0, 0], N = [-sp * cl0, -sp * sl0, cp];           // view centre, east, north (frame)
+    var C = [cp * cl0, cp * sl0, sp], E = [-sl0, cl0, 0], N = [-sp * cl0, -sp * sl0, cp], T = s.turn;           // view centre, east, north (frame)
+    if (T) { C = turned(C, T.k, T.a); E = turned(E, T.k, T.a); N = turned(N, T.k, T.a); }             // on the way to a new frame (P.view)
     var hy = mode === 'hammer' ? (g.st.hy || 0) : 0;
     function pv(v) {                                                                    // frame unit vector -> [x, y, visible, side]
       var X = v[0], Y = v[1], Z = v[2];
       if (mode === 'hammer') {
-        var zn = Math.max(-1, Math.min(1, X * N[0] + Y * N[1] + Z * N[2])), dl = Math.atan2(X * E[0] + Y * E[1], X * C[0] + Y * C[1] + Z * C[2]), cb = Math.sqrt(1 - zn * zn), D = Math.sqrt(1 + cb * Math.cos(dl / 2));
+        var zn = Math.max(-1, Math.min(1, X * N[0] + Y * N[1] + Z * N[2])), dl = Math.atan2(X * E[0] + Y * E[1] + Z * E[2], X * C[0] + Y * C[1] + Z * C[2]), cb = Math.sqrt(1 - zn * zn), D = Math.sqrt(1 + cb * Math.cos(dl / 2));
         return [cx - R * 2 * SQ2 * cb * Math.sin(dl / 2) / D, cy + hy - R * SQ2 * zn / D, true, dl, zn];      // oblique Hammer: the view centre (lam, phi) in the middle
       }
-      var ve = X * E[0] + Y * E[1], vn = X * N[0] + Y * N[1] + Z * N[2], vc = X * C[0] + Y * C[1] + Z * C[2];
+      var ve = X * E[0] + Y * E[1] + Z * E[2], vn = X * N[0] + Y * N[1] + Z * N[2], vc = X * C[0] + Y * C[1] + Z * C[2];
       return [cx - R * ve, cy - R * vn, vc > 0, 0];
     }
     function proj(ra, dec) { var v = vec(ra, dec); return pv(fr === 'eq' ? v : mul(M, v)); }
@@ -746,10 +762,10 @@
       if (mode === 'hammer') {
         var X = (cx - x) / R, Y = (cy + hy - y) / R; if (X * X / 8 + Y * Y / 2 > 1) return null;
         var z = Math.sqrt(Math.max(0, 1 - X * X / 16 - Y * Y / 4)), dl = 2 * Math.atan2(z * X, 2 * (2 * z * z - 1)), sb = Math.max(-1, Math.min(1, z * Y)), cb = Math.sqrt(1 - sb * sb);
-        var a = cb * Math.cos(dl), e = cb * Math.sin(dl); v = [a * C[0] + e * E[0] + sb * N[0], a * C[1] + e * E[1] + sb * N[1], a * C[2] + sb * N[2]];
+        var a = cb * Math.cos(dl), e = cb * Math.sin(dl); v = [a * C[0] + e * E[0] + sb * N[0], a * C[1] + e * E[1] + sb * N[1], a * C[2] + e * E[2] + sb * N[2]];
       } else {
         var xs = (cx - x) / R, ys = (cy - y) / R, r2 = xs * xs + ys * ys; if (r2 >= 1) return null;
-        var zc = Math.sqrt(1 - r2); v = [xs * E[0] + ys * N[0] + zc * C[0], xs * E[1] + ys * N[1] + zc * C[1], ys * N[2] + zc * C[2]];
+        var zc = Math.sqrt(1 - r2); v = [xs * E[0] + ys * N[0] + zc * C[0], xs * E[1] + ys * N[1] + zc * C[1], xs * E[2] + ys * N[2] + zc * C[2]];
       }
       return fr === 'eq' ? v : mulT(M, v);
     }
@@ -770,7 +786,7 @@
     var fov = mode === 'hammer' ? Math.min(360, 180 * fit / R) : (2 * Math.asin(Math.min(1, (Math.min(vw, h) / 2) / R))) * R2D;
     var cull = mode === 'hammer' ? { v: [0, 0, 1], cos: -2 } : { v: fr === 'eq' ? C : mulT(M, C), cos: Math.cos(Math.asin(Math.min(1, Math.hypot(vw, h) / 2 / R))) - 0.002 };
     var cen = fromFrame(fr, s.lam * R2D, s.phi * R2D);
-    return { proj: proj, projF: projF, unvec: unvec, quadOk: quadOk, jump: jump, ham: ham, pole: lonlat(fr === 'eq' ? N : mulT(M, N)), limb: limb, fov: fov, fit: fit, cull: cull, mode: mode, frame: fr, fast: mode === 'globe' && fr === 'eq',
+    return { proj: proj, projF: projF, unvec: unvec, quadOk: quadOk, jump: jump, ham: ham, pole: lonlat(fr === 'eq' ? N : mulT(M, N)), limb: limb, fov: fov, fit: fit, cull: cull, mode: mode, frame: fr, fast: mode === 'globe' && fr === 'eq' && !T, basis: [C, E, N].map(function (v) { return fr === 'eq' ? v : mulT(M, v); }),
       cx: cx, cy: cy, R: R, w: w, h: h, cen: cen, st: s, x0: pass.x0 || 0, x1: pass.x1 != null ? pass.x1 : w, back: !!pass.back, ortho: mode !== 'hammer' };
   };
   P._globeUnproj = function (g, x, y) {                  // screen -> [ra, dec] (degrees), else null
@@ -1343,7 +1359,7 @@
     this._globeDraw();
   };
   P._globeDock = function (g, closed) {
-    var w = g.win; if (!w) return; g.win = null;
+    var w = g.win; if (!w) return; g.win = null; g.st.turn = null; if (g.st2) g.st2.turn = null;
     if (g.ro2) { g.ro2.disconnect(); g.ro2 = null; }
     g.home.appendChild(g.root); g.root.style.cssText = g.saved; g.popBtn.textContent = '\u2197'; g.popBtn.title = 'Open in a separate window';
     if (!closed) try { w.close(); } catch (e) {}
@@ -2426,20 +2442,34 @@
     var g = this._gd, cur = g.P ? Math.min(180, g.P.fov) : 180;
     g.searched = true; this._globeGoTo(g, true, { ra: +ra, dec: +dec, fov: fov ? +fov : cur });
   };
-  // view mode ('globe', 'twin', 'hammer') and coordinate frame ('eq', 'ecl', 'gal'); the centre of the view stays where it is
+  // view mode ('globe', 'twin', 'hammer') and coordinate frame ('eq', 'ecl', 'gal'); the centre of the view stays where it is, north of the frame is up.
+  // A new frame turns the sky into its orientation in 0.5 s: st.lam / phi have their final values at once, st.turn is the rotation still to go
   P.view = function (o) {
     var g = this._gd, s = g.st; o = o || {};
     if (!o.mode && !o.frame) return { mode: g.mode, frame: g.frame };
-    var c = g.P ? g.P.cen : fromFrame(g.frame, s.lam * R2D, s.phi * R2D);
+    var self = this, f0 = g.frame, W = g.win || root, c = fromFrame(f0, s.lam * R2D, s.phi * R2D), c2 = g.st2 && fromFrame(f0, g.st2.lam * R2D, g.st2.phi * R2D), B0 = (g.Ps || []).map(function (p) { return p.basis; });
     if (o.frame && FRAMES[o.frame]) { if (o.frame !== g.frame) { g.preset = ''; if (g.presetSel) g.presetSel.value = ''; } g.frame = o.frame; }
     var m0 = g.mode; if (o.mode && MODES[o.mode]) g.mode = o.mode;
+    if (g.frame !== f0) { W.cancelAnimationFrame(g._raf); if (c2) { c2 = toFrame(g.frame, c2[0], c2[1]); g.st2.lam = c2[0] * D2R; g.st2.phi = c2[1] * D2R; } }
+    W.cancelAnimationFrame(g._turnRaf); s.turn = null; if (g.st2) g.st2.turn = null;
     var cf = toFrame(g.frame, c[0], c[1]); s.lam = cf[0] * D2R; s.phi = cf[1] * D2R; s.hy = 0;
     if (g.mode === 'hammer' && (m0 !== 'hammer' || o.frame)) { s.phi = 0; if (g.frame === 'gal') s.lam = 0; }   // all-sky map: equatorial aspect; galactic: centred on the Galactic centre
     if (g.mode !== m0 || g.mode !== 'globe') s.R = this._globeFitR(g);
     if (g.modeSel) { g.modeSel.value = g.mode; g.frameSel.value = g.frame; g.twinCtl.style.display = g.mode === 'twin' ? '' : 'none'; }
     if (g.mode === 'twin' && (g.link !== false || !g.st2)) g.st2 = { lam: (s.lam + Math.PI) % (2 * Math.PI), phi: -s.phi, R: s.R };
     if (g.st2) g.st2.R = s.R;
-    this._globeDraw(); this._emit('view', { mode: g.mode, frame: g.frame });
+    var cw = g.cv.clientWidth, ch = g.cv.clientHeight, T = [];
+    if (g.frame !== f0 && g.mode === m0 && cw && ch) this._globePasses(g, cw, ch).forEach(function (p, i) { var t = B0[i] && turnOf(p.basis, B0[i]); if (!t) return; if (g.frame !== 'eq') t.k = mul(FRAMES[g.frame].M, t.k); T.push([p.st, t, t.a]); });
+    if (T.length) {
+      T = T.filter(function (t) { return t[0] === s || t[0] === g.st2; });                     // a linked far side follows the left globe
+      var t0 = performance.now(); (function step(now) {
+        var u = Math.min(1, Math.max(0, (now - t0) / 500)), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        T.forEach(function (t) { t[1].a = t[2] * (1 - e); t[0].turn = u < 1 ? t[1] : null; });
+        if (u < 1) g._turnRaf = W.requestAnimationFrame(step);
+        self._globeDraw();
+      })(t0);
+    } else this._globeDraw();
+    this._emit('view', { mode: g.mode, frame: g.frame });
     return { mode: g.mode, frame: g.frame };
   };
   // preset orientation: 'polar' (the nearer pole of the frame in the middle; front + back: north left, south right) or 'equatorial' (latitude 0 at the current

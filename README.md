@@ -82,7 +82,7 @@ the far side of the left one, otherwise each turns on its own), and a Hammer
 equal-area all-sky map (drag turns it in longitude and latitude, the wheel zooms). "Preset" sets a polar or an
 equatorial view in every mode (front + back: north left and south right, or opposite sides of the equator). "Frame" puts the
 graticule, the view centre and "north up" in equatorial, ecliptic or galactic coordinates; every overlay keeps its place
-on the sky. In code: `survey.view({mode: 'globe' | 'twin' | 'hammer', frame: 'eq' | 'ecl' | 'gal'})`, or the
+on the sky; the sky turns there in half a second, around the same centre. In code: `survey.view({mode: 'globe' | 'twin' | 'hammer', frame: 'eq' | 'ecl' | 'gal'})`, or the
 `view` / `frame` options. With the globes unlinked, the wheel zooms only the globe under the pointer.
 
 The "Euclid now" line under the map counts up through the current observation (e.g. 51 s / 996 s); click it to
