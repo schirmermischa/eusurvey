@@ -51,7 +51,7 @@ the files the widget reads; run them from the repository after each new RSD:
     eusurvey depth -j 24             # -> web/data/depth.bin: per DR1 tile and field, the area with >= N exposures (N = 1..16)
 
 Footprints are 0.709 x 0.787 deg rectangles centred on the commanded attitude, the 0.709 deg side along the position
-angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" row shows the fields
+angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" row (in the "Euclid" container) shows the fields
 (observed and planned at the chosen date), the exposure depth up to the date, a date slider with playback, and "Now":
 the pointing Euclid is executing at this moment. "Tiles with" > "Exposures" lists DR1 tiles with at least N exposures
 over a chosen fraction of their area. `rsd.bin` and `depth.bin` are not in git.
@@ -90,15 +90,20 @@ centre the view on the current pointing, which the map marks with a small Euclid
 
 ## Other missions
 
-"Other missions" adds the observations of JWST, Hubble, XMM-Newton, Chandra and NuSTAR (one checkbox each, each in
-its colour) and the planned Roman survey coverage. A checkbox's tooltip gives the date of its data; it turns amber
+The menu has one container per survey below the global settings, sources and the date ("Until", for all surveys): Euclid,
+Roman, JWST, X-ray (XMM-Newton, Chandra, NuSTAR) and Hubble. A click on the name unfolds it; several can be open, and the
+browser remembers which. The checkbox in the header switches all of the survey off and back on as it was; folded, the
+header shows how many parts are on. The list is `SECTIONS` in `web/eusurvey.js`: order, names, colours, and the
+missions in each container.
+
+JWST, Hubble, XMM-Newton, Chandra and NuSTAR show their observations, Roman its planned coverage. A checkbox's tooltip gives the date of its data; it turns amber
 when the data are more than two weeks old.
 
 **JWST** (`web/data/missions/jwst/`): footprints of every executed observation since 2022 and of the approved, not yet
 executed ones (from MAST), merged per observation and instrument, about 18,000 footprints in monthly files
 (3 MB, 1 MB compressed). Pointings up to the date of the time slider are filled, later and planned ones are outlines
-("Planned"). The "Field" menu picks named surveys (NEXUS, NEP Time-Domain Field, COSMOS-Web, PRIMER, JADES, ...; listed
-in `python/eusurvey/jwst_fields.py`; a survey spread over several areas gets one entry per area) or program numbers;
+("Planned", one per container). The "Field" menu picks named surveys (NEXUS, NEP Time-Domain Field, COSMOS-Web, PRIMER, JADES, ...; listed
+in `python/eusurvey/jwst_fields.py`; a survey spread over several areas gets one entry per area) or program numbers (Hubble and X-ray: proposal numbers);
 "Tiles with: Other-mission footprints" lists the Euclid tiles they overlap. The line under the map says where JWST
 observes at the date ("JWST now: ..."), from the STScI weekly observing schedules, and the map marks it; a click centres
 on it. The page fetches only the manifests and the files whose hash changed since the last visit (browser cache).
@@ -137,7 +142,7 @@ when a later plan drops them. When the page loads it reads the log in the backgr
 observed during the burst or within the window after it (default 30 days; the "Euclid x GRB within" box, shown when GRB is ticked) - a click
 centres on the burst and flashes it; "Don't show these again" remembers those GRBs (browser storage).
 
-**Roman** (own row; `web/data/missions/roman/outlines.json`, 75 kB): the outer envelopes of the planned HLWAS wide,
+**Roman** (`web/data/missions/roman/outlines.json`, 75 kB): the outer envelopes of the planned HLWAS wide,
 medium and deep tiers, the High Latitude Time Domain Survey, the Galactic Plane Survey and the Galactic Bulge TDS, drawn
 as vector outlines with a light fill, like the reference survey. `eusurvey roman` downloads the STScI simulated pointing
 tables (roman_notebooks, footprint_visualization/aux_data, BSD 3-Clause; ~60 MB, cached in `data/raw/roman/`), keeps

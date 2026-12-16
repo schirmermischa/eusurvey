@@ -233,6 +233,7 @@
     g.selTxt = el('span', 'eus-gsel', g.leg);
     var coarse = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
     g.hint = el('span', 'eus-ghint', g.leg, coarse ? 'pinch: zoom · double-tap: reset' : 'dbl-click: reset · right-click object: copy coords · middle button: lasso tiles'); g._hint0 = g.hint.textContent;
+    this._secUI(g);
     this._viewUI(g);
     this._rsdUI(g);
     this._misUI(g);
@@ -501,7 +502,7 @@
     var self = this, rels = Object.keys(REL), subs = Object.keys(g.sky.tiles).filter(function (k) { return !REL[k] && k !== 'F-014'; }).sort(function (a, b) { var ia = TOP.indexOf(a), ib = TOP.indexOf(b); return ((ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)) || (g.sky.tiles[b].length - g.sky.tiles[a].length); });   // EWS and the deep fields first
     var spec = Object.keys(SPECIAL), names = ['DR1'].concat(rels, subs, spec);
     if (!g.ssel) { g.ssel = { DR1: true }; rels.forEach(function (k) { g.ssel[k] = g.off[k] === false; }); subs.forEach(function (k) { g.ssel[k] = !g.off[k]; }); spec.forEach(function (k) { g.ssel[k] = false; }); }
-    g.par.textContent = ''; var boxes = [];
+    g.par.textContent = ''; el('b', 'eus-gmh', g.par, 'Tiles'); var boxes = [];
     names.forEach(function (n, idx) {
       var rel = n === 'DR1' || !!REL[n];
       if (idx === 1 + rels.length) el('span', 'eus-gpsep', g.par);
@@ -659,6 +660,43 @@
   function fromFrame(fr, lon, lat) { return lonlat(mulT(FRAMES[fr].M, vec(lon, lat))); }
   // radius that shows the whole sky in a w x h canvas
   function fitR(mode, w, h) { return mode === 'hammer' ? 0.97 * Math.min(w / (4 * SQ2), h / (2 * SQ2)) : mode === 'twin' ? Math.min(w / 4.12, h / 2.06) : 0.48 * Math.min(w, h); }
+  // ---- survey containers, in this order, folded except those with open: true (remembered per browser). ms: missions of MISSIONS shown in it; a container with
+  // one mission has that mission's checkbox in its header, the others a checkbox for all they contain. A new survey needs an entry here and its checkboxes in g.sec[key].body.
+  var SECTIONS = [{ key: 'euclid', name: 'Euclid', col: '#33b89f', open: true }, { key: 'roman', name: 'Roman', col: '#ff8a5c' }, { key: 'jwst', name: 'JWST', col: '#f2b84b', ms: ['jwst'] },
+    { key: 'xray', name: 'X-ray', col: '#b48cff', ms: ['xmm', 'chandra', 'nustar'] }, { key: 'hst', name: 'Hubble', col: '#6fa8ff', ms: ['hst'] }];
+  P._secUI = function (g) {
+    var self = this, st = lsGet('eusurvey.sections', {}); g.sec = {};
+    SECTIONS.forEach(function (D) {
+      if (D.key !== 'euclid' && self.opts.missions === false) return;
+      var S = g.sec[D.key] = { def: D, root: el('div', 'eus-sec', g.root), open: st[D.key] !== undefined ? !!st[D.key] : !!D.open }; g.root.insertBefore(S.root, g.leg); S.root.dataset.section = D.key;
+      S.head = el('div', 'eus-sech', S.root); S.arrow = el('span', 'eus-seca', S.head); S.arrow.setAttribute('aria-hidden', 'true');
+      S.cb = el('input', 'eus-cb', S.head); S.cb.type = 'checkbox'; S.cb.style.setProperty('--c', D.col); S.cb.setAttribute('aria-label', D.name);
+      S.btn = el('button', 'eus-sect', S.head, D.name); S.btn.type = 'button'; S.note = el('span', 'eus-secn', S.head); S.body = el('div', 'eus-secb', S.root);
+      S.single = !!(D.ms && D.ms.length === 1);
+      function fold() { S.root.classList.toggle('eus-open', S.open); S.arrow.textContent = S.open ? '\u25be' : '\u25b8'; S.btn.setAttribute('aria-expanded', String(S.open)); }
+      S.setOpen = function (o) { S.open = o; fold(); var m = lsGet('eusurvey.sections', {}); m[D.key] = o; lsSet('eusurvey.sections', m); self._secSync(g); };
+      S.head.addEventListener('click', function (e) { if (e.target !== S.cb) S.setOpen(!S.open); }); fold();
+      if (S.single) return;
+      S.cb.title = 'Switch everything in ' + D.name + ' off, and back on as it was';
+      S.cb.addEventListener('change', function () {                                          // anything on: all off, remembered; else what was on before (or all)
+        var all = self._secBoxes(S), on = all.filter(function (b) { return b.checked; }), want = on.length ? [] : S.last && S.last.length ? S.last : all; if (on.length) S.last = on;
+        g.hold = true; try { all.forEach(function (b) { if (b.checked !== (want.indexOf(b) >= 0)) b.click(); }); } finally { g.hold = false; }
+        self._secSync(g); self._globeDraw();
+      });
+    });
+  };
+  P._secBoxes = function (S) { return [].filter.call(S.body.querySelectorAll('input.eus-cb'), function (b) { return !/^(mis-planned|rsd-planned|rsd-tiles)/.test(b.dataset.layer || ''); }); };      // without the boxes that only change how the others are drawn
+  P._secSync = function (g) {                                                              // header checkboxes and counts; called with every redraw
+    for (var k in g.sec || {}) {
+      var S = g.sec[k], txt = '';
+      if (!S.single) {
+        var all = this._secBoxes(S).filter(function (b) { return !/^DR\d/.test(b.dataset.parent || ''); }), n = all.filter(function (b) { return b.checked; }).length;      // the releases are not counted: they choose among the surveys' tiles
+        S.cb.checked = n > 0 && n === all.length; S.cb.indeterminate = n > 0 && n < all.length; if (n && !S.open) txt = n + ' on';
+      }
+      if ((S.def.ms || []).some(function (m) { return g.misOn && g.misOn[m] && g.mis[m] && !g.mis[m].ok; })) txt = 'loading \u2026'; else if (S.err) txt = 'not available';
+      if (S.note.textContent !== txt) S.note.textContent = txt;
+    }
+  };
   P._viewUI = function (g) {
     var self = this, row = g.viewRow = el('div', 'eus-gpar eus-gview', g.root); g.root.insertBefore(row, g.par);
     function fld(name) { var w = el('label', 'eus-gvf', row); el('b', 'eus-gmh', w, name); return el('select', 'eus-gsel2', w); }
@@ -922,7 +960,8 @@
       if (c === hd) return;
       if (c === g.body) left.appendChild(c); else if (c === g.rd || c === g.rsdTxt || c === g.misNowTxt) under.appendChild(c); else ctl.appendChild(c);
     });
-    [g.viewRow, g.maps, g.sr, g.src, g.tw, g.twList].reverse().forEach(function (c) { if (c) ctl.insertBefore(c, ctl.firstChild); });       // global settings first, then the surveys
+    [g.viewRow, g.maps, g.sr, g.src, g.rsdTime].reverse().forEach(function (c) { if (c) ctl.insertBefore(c, ctl.firstChild); });       // global settings first, then the surveys
+    [g.par, g.rsdRow, g.tw, g.twList].forEach(function (c) { if (c) g.sec.euclid.body.appendChild(c); });
     left.appendChild(under); g.root.appendChild(main); g.main = main; g.ctl = ctl;
     var tb = el('button', 'eus-dx eus-dctl', hd.querySelector('.eus-dbtns') || hd, '\u2630'); tb.type = 'button'; tb.title = 'Show or hide the controls'; tb.setAttribute('aria-label', 'Show or hide the controls');
     var bx = hd.querySelector('.eus-dbtns'); if (bx) bx.insertBefore(tb, bx.firstChild);
@@ -1123,7 +1162,7 @@
     return { best: cand[0] || null, n: cand.length };
   };
   // ---- tiles that contain objects of one class
-  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['clusters', 'Galaxy clusters', 'galaxy cluster'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'Other-mission footprints (ticked, field below)', 'footprint of another mission'], ['grb', 'Gamma-ray bursts (accurate positions)', 'gamma-ray burst']];
+  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['clusters', 'Galaxy clusters', 'galaxy cluster'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'Other-mission footprints (those ticked)', 'footprint of another mission'], ['grb', 'Gamma-ray bursts (accurate positions)', 'gamma-ray burst']];
   // -> [{ id, parents: [survey, ...], n, names: [first objects], ra, dec, t, k }] sorted by the number of objects (then tile number); the footprint polygons are tested, with a declination-band index
   // releases the list covers: up to the highest ticked one (DR2 contains DR1, ...); DR1 when none is ticked
   P._relRange = function (g) {
@@ -1311,7 +1350,7 @@
     this._globeDraw();
   };
   P._globeDraw = function () {
-    var g = this._gd; if (!g || !g.visible()) return;
+    var g = this._gd; if (!g || g.hold || !g.visible()) return; this._secSync(g);
     // while the view changes quickly (drag, zoom, slew, playback) the raster layers are drawn coarser; one full-quality frame follows when it stops
     var self0 = this, tnow = performance.now(); g.fast = tnow - (g.lastDraw || 0) < 90; g.lastDraw = tnow;
     clearTimeout(g.refT); if (g.fast) g.refT = setTimeout(function () { g.lastDraw = 0; self0._globeDraw(); }, 140);
@@ -1645,59 +1684,65 @@
   var ROMAN_FILL = {}; ROMAN_SV.forEach(function (L) { ROMAN_FILL[L[0]] = L[4]; });
   P._misUI = function (g) {
     var self = this; if (this.opts.missions === false) return;
-    var row = g.misRow = el('div', 'eus-gpar eus-gtog eus-mis', g.root); g.root.insertBefore(row, g.leg);
-    el('b', 'eus-gmh', row, 'Other missions');
-    g.mis = {}; g.misOn = { planned: false }; g.misSel = null;
-    g.misLab = {};
-    MISSIONS.forEach(function (M0) {
-      var m = M0[0], lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'mis-' + m; cb.style.setProperty('--c', M0[2]);
-      el('span', '', lb, M0[1]); lb.title = 'Observations of ' + M0[1] + ' up to the date (filled); with "Planned", later and planned ones as outlines'; g.misLab[m] = lb;
-      g.misOn[m] = false; self._hlOn(g, lb, 'mis-' + m);
-      cb.addEventListener('change', function () { g.misOn[m] = cb.checked; if (cb.checked) self._misLoad(g, m); self._misNowText(g); self._globeDraw(); });
-    });
-    var lp = el('label', 'eus-gp', row), cp = el('input', 'eus-cb', lp); cp.type = 'checkbox'; cp.dataset.layer = 'mis-planned'; cp.style.setProperty('--c', '#8fa3b8'); el('span', '', lp, 'Planned');
-    lp.title = 'Also pointings after the date and approved ones not yet scheduled (outlines)';
-    cp.addEventListener('change', function () { g.misOn.planned = cp.checked; self._globeDraw(); });
-    var rrow = g.romanRow = el('div', 'eus-gpar eus-gtog eus-mis', g.root); g.root.insertBefore(rrow, g.leg);
-    el('b', 'eus-gmh', rrow, 'Roman');
+    g.mis = {}; g.misOn = {}; g.misPl = {}; g.misSel = null; g.misLab = {}; g.misSay = {}; g.misPick = [];
+    SECTIONS.forEach(function (D) { if (D.ms) self._misSec(g, g.sec[D.key]); });
+    var rrow = el('div', 'eus-gpar eus-gtog eus-mis', g.sec.roman.body);
     ROMAN_SV.forEach(function (L) {
       var lb = el('label', 'eus-gp', rrow), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'roman-' + L[0]; cb.style.setProperty('--c', L[2]); cb.style.setProperty('--cf', rgba(L[2], 2 * L[4]));   // ticked: filled as strongly as on the sky (deepest = solid)
       el('span', '', lb, L[1]); lb.title = 'Planned coverage of the Roman ' + L[3] + ' (outer envelope, outline and light fill, from the STScI simulated pointings)';
       g.misOn['roman-' + L[0]] = false; self._hlOn(g, lb, 'roman-' + L[0]);
       cb.addEventListener('change', function () { g.misOn['roman-' + L[0]] = cb.checked; if (cb.checked) self._romanLoad(g); self._globeDraw(); });
     });
-    var fr = el('div', 'eus-gpar eus-misf', g.root); g.root.insertBefore(fr, g.leg); g.misFRow = fr; fr.style.display = 'none';
-    el('span', '', fr, 'Field');
-    g.misFSel = el('select', 'eus-gsel2', fr); g.misFSel.dataset.view = 'mis-field';
-    g.misProg = el('input', 'eus-gfi eus-misp', fr); g.misProg.placeholder = 'or programs: 1727, 5105'; g.misProg.setAttribute('aria-label', 'Program numbers');
-    g.misMsg = el('span', 'eus-gtwm', fr);
-    ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.misProg.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') pick(true); }); });
-    function pick(fly) {
-      var v = g.misFSel.value, progs = null, name = '', cone = null;
-      if (g.misProg.value.trim() && (fly || v === '')) { progs = g.misProg.value.split(/[^0-9]+/).filter(Boolean).map(Number); name = 'program' + (progs.length > 1 ? 's ' : ' ') + progs.join(', '); g.misFSel.value = ''; }
-      else if (v !== '') { var F = self._misFields(g)[+v]; progs = F.programs; name = F.name; cone = F.cone || null; g.misProg.value = ''; }
-      g.misSel = progs && progs.length ? { name: name, progs: progs.reduce(function (o, p) { o[p] = 1; return o; }, {}), cone: cone && [vec(cone[0], cone[1]), Math.cos(cone[2] * D2R)] } : null;
-      var it = self._misItems(g, true); g.misMsg.textContent = g.misSel ? it.length + ' footprints' + (it.length ? '' : ' (switch on Planned or move the date for planned ones)') : '';
-      if (g.misSel && it.length && fly) { var c = self._misCentre(it); g.searched = true; self._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: Math.max(1.5, Math.min(60, c[2] * 2.6)) }); }
-      if (g.twRes && g.twRes.cls === 'mis') self._globeTilesList(g, 'mis');
-      self._globeDraw();
-    }
-    g.misFSel.addEventListener('change', function () { pick(true); });
     g.misNowTxt = el('div', 'eus-rsdn eus-misnow', g.root); g.root.insertBefore(g.misNowTxt, g.leg); g.misNowTxt.style.display = 'none'; g.misNowTxt.title = 'Center on current JWST observation';
     g.misNowTxt.addEventListener('click', function () { var n = self._misNow(g, 'jwst'); if (n && n.ra != null) { g.searched = true; self._globeGoTo(g, true, { ra: n.ra, dec: n.dec, fov: 6 }); } });
     if (!g.misTick) g.misTick = setInterval(function () { if (g.misNowTxt.style.display !== 'none') { self._misNowText(g); } }, 1000);
+  };
+  // the missions of one container: checkboxes (a single one: in the header), Planned, and the choice of a field or of program numbers once the data are there
+  P._misSec = function (g, S) {
+    var self = this, ms = S.def.ms, row = el('div', 'eus-gpar eus-gtog eus-mis', S.body), box = {};
+    ms.forEach(function (m) {
+      var M0 = MISSIONS.filter(function (x) { return x[0] === m; })[0], lb = S.single ? S.head : el('label', 'eus-gp', row), cb = S.single ? S.cb : el('input', 'eus-cb', lb);
+      cb.type = 'checkbox'; cb.dataset.layer = 'mis-' + m; cb.style.setProperty('--c', M0[2]); if (!S.single) el('span', '', lb, M0[1]);
+      lb.title = 'Observations of ' + M0[1] + ' up to the date (filled); with "Planned", later and planned ones as outlines'; g.misLab[m] = lb;
+      g.misOn[m] = g.misPl[m] = false; self._hlOn(g, lb, 'mis-' + m);
+      cb.addEventListener('change', function () { g.misOn[m] = cb.checked; if (cb.checked) self._misLoad(g, m); self._misNowText(g); self._globeDraw(); });
+    });
+    var lp = el('label', 'eus-gp', row), cp = el('input', 'eus-cb', lp); cp.type = 'checkbox'; cp.dataset.layer = 'mis-planned-' + S.def.key; cp.style.setProperty('--c', '#8fa3b8'); el('span', '', lp, 'Planned');
+    lp.title = 'Also pointings after the date and approved ones not yet scheduled (outlines)';
+    cp.addEventListener('change', function () { ms.forEach(function (m) { g.misPl[m] = cp.checked; }); self._globeDraw(); });
+    var fr = el('div', 'eus-gpar eus-misf', S.body), sel = null, prog; fr.style.display = 'none';
+    if (ms.indexOf('jwst') >= 0) { el('span', '', fr, 'Field'); sel = g.misFSel = el('select', 'eus-gsel2', fr); sel.dataset.view = 'mis-field'; }      // named surveys: so far only JWST has them
+    prog = el('input', 'eus-gfi eus-misp', fr); prog.placeholder = sel ? 'or programs: 1727, 5105' : 'proposal numbers'; prog.setAttribute('aria-label', sel ? 'Program numbers' : 'Proposal numbers');
+    var msg = el('span', 'eus-gtwm', fr), say = ms.map(function (m) { return (g.misSay[m] = el('div', 'eus-gpar eus-missay', S.body)); });
+    ms.forEach(function (m) { box[m] = 1; g.misSay[m].row = fr; });
+    g.misPick.push(function () { prog.value = ''; if (sel) sel.value = ''; msg.textContent = ''; });
+    ['keydown', 'keyup', 'keypress'].forEach(function (ev) { prog.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') pick(); }); });
+    var reset = g.misPick[g.misPick.length - 1];
+    function pick(field) {                                                                   // one choice at a time: a new one clears the other containers' boxes
+      var progs = null, name = '', cone = null, t = prog.value.trim();
+      if (field && sel.value !== '') { var F = self._misFields(g)[+sel.value]; progs = F.programs; name = F.name; cone = F.cone || null; prog.value = ''; }
+      else if (!field && t) { progs = t.split(/[^0-9]+/).filter(Boolean).map(Number); name = 'program' + (progs.length > 1 ? 's ' : ' ') + progs.join(', '); if (sel) sel.value = ''; }
+      g.misPick.forEach(function (f) { if (f !== reset) f(); });
+      g.misSel = progs && progs.length ? { name: name, ms: box, progs: progs.reduce(function (o, p) { o[p] = 1; return o; }, {}), cone: cone && [vec(cone[0], cone[1]), Math.cos(cone[2] * D2R)] } : null;
+      var it = self._misItems(g, true); msg.textContent = g.misSel ? it.length + ' footprints' + (it.length ? '' : ' (switch on Planned or move the date for planned ones)') : '';
+      if (g.misSel && it.length) { var c = self._misCentre(it); g.searched = true; self._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: Math.max(1.5, Math.min(60, c[2] * 2.6)) }); }
+      if (g.twRes && g.twRes.cls === 'mis') self._globeTilesList(g, 'mis');
+      self._globeDraw();
+    }
+    if (sel) sel.addEventListener('change', function () { pick(true); });
   };
   P._misFields = function (g) { var out = []; Object.keys(g.mis).forEach(function (m) { var M = g.mis[m]; if (M.ok) (M.man.fields || []).forEach(function (f) { out.push(Object.assign({ mission: m }, f)); }); }); return out; };
   P._misFieldsUI = function (g) {
     var s = g.misFSel, cur = s.value; s.textContent = ''; var o = el('option', '', s, 'All programs'); o.value = '';
     this._misFields(g).forEach(function (f, i) { var e = el('option', '', s, f.name); e.value = String(i); if (f.note) e.title = f.note; });
-    s.value = cur; g.misFRow.style.display = '';
+    s.value = cur;
   };
   P._misLoad = function (g, m) {
     var self = this, M = g.mis[m]; if (M) return M.p;
     var base = misBase(this) + m + '/'; M = g.mis[m] = { items: [], ok: false };
     function get(u, opt) { return fetch(u, opt).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
-    g.misMsg && (g.misMsg.textContent = 'Loading ' + m.toUpperCase() + ' …'); g.misFRow.style.display = '';
+    var say = g.misSay[m], sec = null, name = MISSIONS.filter(function (x) { return x[0] === m; })[0][1]; for (var sk in g.sec) if ((g.sec[sk].def.ms || []).indexOf(m) >= 0) sec = g.sec[sk];
+    say.textContent = 'Loading ' + name + ' …'; if (sec) sec.err = false;
     M.p = get(base + 'manifest.json', { cache: 'no-cache' }).then(function (man) {
       M.man = man; M.key = m;
       var age = (Date.now() - Date.parse(man.updated.replace('Z', ':00Z'))) / 86400000, lb = g.misLab && g.misLab[m];
@@ -1705,11 +1750,11 @@
       return Promise.all(man.chunks.map(function (c) { return get(base + c.file + '?v=' + c.hash); })).then(function (chunks) {
         chunks.forEach(function (ch) { self._misAdd(M, ch); });
         M.ok = true; M.last = 0; M.items.forEach(function (it) { if (it.st === 0 && it.t > M.last) M.last = it.t; });
-        self._misFieldsUI(g); g.misMsg.textContent = M.items.length + ' ' + man.name + ' footprints (archive to ' + new Date(M.last).toISOString().slice(0, 10) + (man.schedule ? ', schedule to ' + man.schedule.end_iso.slice(0, 10) : '') + ')';
+        self._misFieldsUI(g); say.row.style.display = ''; say.textContent = M.items.length + ' ' + man.name + ' footprints (archive to ' + new Date(M.last).toISOString().slice(0, 10) + (man.schedule ? ', schedule to ' + man.schedule.end_iso.slice(0, 10) : '') + ')';
         self._globeDraw(); self._emit('missions', { mission: m, footprints: M.items.length, until: new Date(M.last).toISOString() });
         if (man.schedule) return get(base + man.schedule.file + '?v=' + man.schedule.hash).then(function (S) { self._misSchedule(g, m, S.rows); self._misNowText(g); self._globeDraw(); });
       });
-    }).catch(function (e) { g.misMsg.textContent = (g.misLab && g.misLab[m] ? g.misLab[m].textContent : m) + ' not available: ' + e.message; g.mis[m] = null; });
+    }).catch(function (e) { say.textContent = name + ' not available: ' + e.message; g.mis[m] = null; if (sec) sec.err = true; self._secSync(g); });
     return M.p;
   };
   // thin shapes: [ra, dec, r] circle, [ra, dec, w, h, pa] rectangle (h side at pa east of north) -> outline
@@ -1763,7 +1808,7 @@
   P._misDate = function (g) { return g.rsd && g.rsdT != null ? g.rsd.t0 + g.rsdT * 1000 : Date.now(); };
   // footprints that are switched on: drawn filled (observed by the date) or as outlines (later or planned); sel: only the chosen field
   P._misInSel = function (s, it) {                                                 // in the selected programs and, for a field split by area, inside its cone
-    if (!s.progs[it.prog]) return false; if (!s.cone) return true; var a = s.cone[0];
+    if (!s.ms[it.m] || !s.progs[it.prog]) return false; if (!s.cone) return true; var a = s.cone[0];
     return it.c[0] * a[0] + it.c[1] * a[1] + it.c[2] * a[2] >= s.cone[1];
   };
   P._misItems = function (g, sel) {
@@ -1772,7 +1817,7 @@
       var M = g.mis[m]; if (!M || !M.ok || !g.misOn[m]) return;
       M.items.forEach(function (it) {
         if (sel && !(g.misSel && self._misInSel(g.misSel, it))) return;
-        var done = it.t <= d; if (!done && !g.misOn.planned) return;
+        var done = it.t <= d; if (!done && !g.misPl[m]) return;
         out.push(it);
       });
     });
@@ -1801,12 +1846,11 @@
       if (!ok || !PJ.quadOk(pts)) continue;
       P2.moveTo(pts[0][0], pts[0][1]); for (k = 1; k < n; k++) P2.lineTo(pts[k][0], pts[k][1]); P2.lineTo(pts[0][0], pts[0][1]);
     }
-    var dim = sel ? 0.45 : 1;
     ctx.save(); ctx.lineWidth = 1;
     function dotsDraw(a, cf, cl) { for (var j = 0; j < a.length; j += 3) { ctx.fillStyle = a[j + 2] ? cf : cl; ctx.fillRect(a[j] - 1, a[j + 1] - 1, 2.2, 2.2); } }
     Object.keys(by).forEach(function (m) {
       var B = by[m], col = MIS_COL[m] || '#f2b84b';
-      ctx.globalAlpha = dim; ctx.fillStyle = rgba(col, 0.3); ctx.strokeStyle = rgba(col, 0.9); ctx.fill(B.fillP); ctx.stroke(B.fillP);
+      ctx.globalAlpha = sel && sel.ms[m] ? 0.45 : 1; ctx.fillStyle = rgba(col, 0.3); ctx.strokeStyle = rgba(col, 0.9); ctx.fill(B.fillP); ctx.stroke(B.fillP);
       ctx.setLineDash([3, 2]); ctx.strokeStyle = rgba(col, 0.75); ctx.stroke(B.lineP); ctx.setLineDash([]);
       dotsDraw(B.dots, rgba(col, 0.9), rgba(col, 0.45));
     });
@@ -2040,7 +2084,7 @@
         });
         g.roman = { man: man }; self._globeDraw();
       });
-    }).catch(function (e) { if (g.misMsg) g.misMsg.textContent = 'Roman coverage not available: ' + e.message; g.romanP = null; });
+    }).catch(function (e) { var R0 = g.sec && g.sec.roman; if (R0) { R0.err = true; R0.head.title = 'Roman coverage not available: ' + e.message; self._secSync(g); } g.romanP = null; });
     return g.romanP;
   };
   function romanIn(R, ra, dec) {                                                              // point in one envelope ring (RA unwrapped around the point)
@@ -2128,7 +2172,7 @@
     return names.join(' + ') + ' · planned coverage, outer envelope (STScI simulated pointings)';
   };
   P._rsdUI = function (g) {
-    var self = this, row = el('div', 'eus-gpar eus-gtog eus-rsd', g.root); g.root.insertBefore(row, g.leg);
+    var self = this, row = g.rsdRow = el('div', 'eus-gpar eus-gtog eus-rsd', g.root); g.root.insertBefore(row, g.leg);
     el('b', 'eus-gmh', row, 'Reference survey');
     g.rsdOn = { fields: true, depth: false, planned: true, tiles: true };
     g.rsdSv = el('span', 'eus-rsv', row);                         // one checkbox per survey, filled when the data are loaded
@@ -2140,7 +2184,7 @@
       cb.addEventListener('change', function () { g.rsdOn[L[0]] = cb.checked; if (cb.checked && L[0] !== 'tiles') self._rsdLoad(g); self._globeDraw(); });
     });
     var tr = g.rsdTime = el('div', 'eus-gpar eus-rsdt', g.root); g.root.insertBefore(tr, g.leg); tr.style.display = 'none';
-    el('span', '', tr, 'Until');
+    el('b', 'eus-gmh', tr, 'Until'); tr.title = 'Date for all surveys and missions: observed up to it, planned after it';
     g.rsdDate = el('input', 'eus-gfi eus-rsdd', tr); g.rsdDate.type = 'date';
     g.rsdSl = el('input', 'eus-rsds', tr); g.rsdSl.type = 'range'; g.rsdSl.min = 0; g.rsdSl.max = 1000; g.rsdSl.step = 1;
     g.rsdPlay = el('button', 'eus-gqb', tr, '▶'); g.rsdPlay.type = 'button'; g.rsdPlay.title = 'Play the survey up to the end';
@@ -2409,6 +2453,7 @@
     this._legHere(g); this._globeDraw();
   };
   P.setLayer = function (name, on) {
+    var me = this; if (name === 'mis-planned') { SECTIONS.forEach(function (D) { if (D.ms) me.setLayer('mis-planned-' + D.key, on); }); return; }
     if (name === 'sz') name = 'cl';                                                          // SZ / X-ray clusters: part of the galaxy clusters
     var g = this._gd, cb = g.root.querySelector('input[data-layer="' + name + '"]');
     if (!cb) throw new Error("Unknown layer '" + name + "'");
@@ -2471,9 +2516,13 @@
     '.eus-gcred{position:absolute;right:6px;bottom:4px;font-size:10px;color:#ffffffa0;pointer-events:none;text-shadow:0 0 3px #000}.eus-gcred a{color:inherit;pointer-events:auto}.eus-gtwin{display:inline-flex;gap:6px;align-items:center}.eus-gsel2{background:#0d1117;color:#d0d6dd;border:1px solid #ffffff30;border-radius:4px;font-size:11px;padding:1px 3px}.eus-gpsep{flex-basis:100%;height:0}.eus-gpspec span{font-style:italic}.eus-rgrp{display:contents}.eus-gprel span{font-weight:600}' +
     '.eus-gpar{display:flex;flex-wrap:wrap;gap:3px 12px;padding:5px 10px;border-top:1px solid #ffffff20;color:#b9c0c9;font-size:11px}' +
     '.eus-gp{display:flex;align-items:center;gap:4px;cursor:pointer}' +
+    '.eus-sec{border-top:1px solid #ffffff20}.eus-sech{display:flex;align-items:center;gap:6px;padding:5px 10px;cursor:pointer;font-size:12px;user-select:none;-webkit-user-select:none}.eus-sech:hover{background:#ffffff0c}.eus-seca{width:10px;color:#8fa3b8}' +
+    '.eus-sect{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:600;color:#d0d6dd;cursor:pointer}.eus-secn{margin-left:auto;color:#8fa3b8;font-size:11px}.eus-secb{display:none;padding-bottom:4px}.eus-open>.eus-secb{display:block}.eus-open>.eus-sech{background:#ffffff08}' +
+    '.eus-secb>.eus-gpar,.eus-secb>.eus-gtw{border-top:0;padding:4px 10px 4px 26px}.eus-secb>.eus-missay{color:#8fa3b8;padding-top:0}.eus-secb>.eus-missay:empty{display:none}.eus-secb>.eus-gtl{max-height:320px;border-top:1px solid #ffffff20}.eus-stale .eus-sect{color:#f0b040}' +
+    '.eus-cb:indeterminate{background:linear-gradient(var(--c),var(--c)) center/7px 2px no-repeat}' +
     '.eus-gview{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px 10px}.eus-gvf{display:flex;flex-direction:column;gap:2px;min-width:0}.eus-gvf select{width:100%}.eus-gview .eus-gtwin{grid-column:1/-1}' +
     '.eus-gov{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px}.eus-gov .eus-gmh{grid-column:1/-1}.eus-gsrc{display:block}.eus-gtog{column-gap:12px}.eus-gsrc .eus-gtog{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:3px 10px;margin-top:3px}' +
-    '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsrc input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
+    '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsrc input.eus-gfi,.eus-misf input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
     '.eus-gfr{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:4px 6px;margin-top:4px}.eus-gfn{color:#8fa3b8}.eus-gfp{grid-column:2;display:flex;align-items:center;gap:4px}.eus-gfp>span:first-child{min-width:32px}.eus-gfu{white-space:nowrap}.eus-gfp .eus-gdesel{margin-left:auto}.eus-gfr input.eus-gbad{border-color:#ff6b6b}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
     '.eus-gdesel:hover{border-color:#ffffff70;color:#fff}' +
