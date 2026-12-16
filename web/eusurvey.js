@@ -1314,7 +1314,14 @@
       var lc = s.lam * R2D, rlo = full ? 0 : lc - rw, rhi = full ? 360 : lc + rw, ds = Math.max(0.02, Math.min(step / 4, vr / 60));
       if (PJ.mode !== 'globe') ds = Math.max(ds, 1);
       for (d = Math.ceil(dlo / step) * step; d <= dhi; d += step) { if (d <= -90 || d >= 90) continue; pts = []; for (r2 = rlo; r2 <= rhi + 1e-9; r2 += ds / Math.max(0.05, Math.cos(d * D2R))) pts.push(projF(r2, d)); pts.push(projF(rhi, d)); path(pts); }
-      for (r2 = Math.ceil(rlo / step) * step; r2 < (full ? 360 : rhi + 1e-9); r2 += step) { pts = []; for (d = dlo; d <= dhi + 1e-9; d += ds) pts.push(projF(r2, d)); pts.push(projF(r2, dhi)); path(pts); }
+      // meridians thin out towards the poles: those of a step (1, 5, 15, 30 deg ...) end at the parallel beyond which they would be closer than 60 px; every 90 deg one reaches the pole
+      var cuts = [0.5, 1, 5, 15, 30, 90].filter(function (S) { return S >= step; }).map(function (S) {
+        var cut = S === 90 ? 90 : Math.ceil(Math.acos(Math.min(1, 60 / (S * D2R * R))) * R2D / step) * step; return [S, cut >= 90 && S < 90 && step < 30 ? 90 - step : cut]; });
+      for (r2 = Math.ceil(rlo / step) * step; r2 < (full ? 360 : rhi + 1e-9); r2 += step) {
+        var cut = 0; cuts.forEach(function (c) { if (r2 % c[0] === 0) cut = Math.max(cut, c[1]); });
+        var m0 = Math.max(dlo, -cut), m1 = Math.min(dhi, cut); if (m0 >= m1) continue;
+        pts = []; for (d = m0; d < m1; d += ds) pts.push(projF(r2, d)); pts.push(projF(r2, m1)); path(pts);
+      }
     }
     ctx.stroke();
     if (!sky) { if (clip) ctx.restore(); continue; }
