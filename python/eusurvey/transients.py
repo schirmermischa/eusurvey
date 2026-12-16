@@ -5,7 +5,8 @@
   gw.json           significant, not retracted LIGO/Virgo/KAGRA superevents (public GraceDB): time, false-alarm rate,
                     classification, luminosity distance and redshift (flat LambdaCDM, Planck 2018), and the outlines of
                     the 50 % and 90 % credible regions of the sky map.
-  euclid_grb.json   GRBs inside a Euclid pointing of the reference survey (web/data/rsd.bin) within a year of the burst;
+  euclid_grb.json   GRBs inside a Euclid pointing of the reference survey (web/data/rsd.bin) that ends after the burst
+                    (during it or up to a year later; earlier pointings are of no interest);
                     the survey follows the plan to the second, so a pointing before now counts as observed. The log
                     accumulates: entries stay when a later survey plan no longer has them.
 
@@ -346,13 +347,14 @@ def euclid_matches(grbs, web_dir, log=print):
     fp = hd.get('footprint') or {}
     DX, DY = fp.get('dx', 0.709), fp.get('dy', 0.787)
     pt = t0 + p['t'] / 86400.0
+    pe = pt + p['dur'] / 86400.0
     lon, lat, pa = p['lon'].astype(float), p['lat'].astype(float), np.radians(p['pa'].astype(float))
     sv = hd['codes']['survey']
     tid, tra, tde, trel, ts = _tiles(web_dir)
     now = time.time() / 86400 + 40587
     out = []
     for g in grbs:
-        sel = np.where(np.abs(pt - g['t']) <= MATCH_DAYS)[0]
+        sel = np.where((pe >= g['t']) & (pt - g['t'] <= MATCH_DAYS))[0]           # the pointing ends after the burst
         if not len(sel):
             continue
         L, B = _ecl(g['ra'], g['dec'])
@@ -383,7 +385,7 @@ def euclid_matches(grbs, web_dir, log=print):
         for fi, i in best.items():
             out.append({'grb': g['name'], 't_grb': g['t'], 'ra': g['ra'], 'dec': g['dec'], 'err': g['err'], 'src': g['src'],
                         'field': int(f['id'][fi]), 'dither': int(p['dither'][i]), 'survey': sv[int(f['survey'][fi])],
-                        't_obs': round(float(pt[i]), 5), 'dt': round(float(pt[i] - g['t']), 3),
+                        't_obs': round(float(pt[i]), 5), 'dur': int(p['dur'][i]), 'dt': round(float(pt[i] - g['t']), 3), 'during': bool(pt[i] <= g['t']),
                         'observed': bool(pt[i] <= now), 'tiles': [x[0] for x in tiles], 'tile_rel': [x[1] for x in tiles]})
     out.sort(key=lambda m: abs(m['dt']))
     log('  Euclid: %d GRB / pointing matches within %d days (%d within 30)' % (len(out), MATCH_DAYS, sum(abs(m['dt']) <= 30 for m in out)))
@@ -418,7 +420,7 @@ def update_transients(out_dir, web_dir, log=print):
     oldm = json.load(open(mp))['matches'] if os.path.exists(mp) else []
     new, plan = euclid_matches(grbs, web_dir, log)
     keys = {(m['grb'], m['field']) for m in new}
-    merged = new + [m for m in oldm if (m['grb'], m['field']) not in keys]
+    merged = new + [m for m in oldm if (m['grb'], m['field']) not in keys and m['t_obs'] + m.get('dur', 0) / 86400 >= m['t_grb']]
     merged.sort(key=lambda m: abs(m['dt']))
     _dump(mp, {'updated': _stamp(), 'plan': plan, 'days': MATCH_DAYS, 'matches': merged})
     _dump(os.path.join(out_dir, 'manifest.json'), {'updated': _stamp(), 'grb': len(grbs), 'gw': len(gws), 'matches': len(merged)})

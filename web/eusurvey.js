@@ -1810,7 +1810,7 @@
   // ---------------------------------------------------------------------------------------------- transients: GRBs and GW events
   // data/transients/ (eusurvey missions update --only transients, weekly): grb.json (positions to 10"), gw.json (50 / 90 % regions of the
   // LVK sky maps), euclid_grb.json (GRBs inside a Euclid pointing of the survey plan, within a year). On load, the matches within the
-  // window (default 30 days) of a burst that Euclid has observed by now come up in a note; "don't show again" remembers those GRBs.
+  // window (default 30 days) after a burst that Euclid has observed by now come up in a note; "don't show again" remembers those GRBs.
   var GRB_COL = '#ffd34d', GW_COL = '#ff6bd6';
   function trBase(self) { return self.opts.transients || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'transients/'; }
   function lsGet(k, d) { try { var v = root.localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
@@ -1827,8 +1827,8 @@
       el('span', '', lb, L[1]); lb.title = L[3]; g.trLab[L[0]] = lb; g.trCb = g.trCb || {}; g.trCb[L[0]] = cb;
       cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; self._globeDraw(); });
     });
-    var wl = el('label', 'eus-gp eus-trw', row); el('span', '', wl, 'Euclid × GRB ±'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
-    g.trWin.value = lsGet('eusurvey.grbwin', 30); el('span', '', wl, 'd'); wl.title = 'Note GRBs that Euclid observed within this many days of the burst (before or after)';
+    var wl = el('label', 'eus-gp eus-trw', row); el('span', '', wl, 'Euclid × GRB within'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
+    g.trWin.value = lsGet('eusurvey.grbwin', 30); el('span', '', wl, 'd'); wl.title = 'Note GRBs that Euclid observed during the burst or within this many days after it';
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.trWin.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     g.trWin.addEventListener('change', function () { var v = Math.max(1, Math.min(365, +g.trWin.value || 30)); g.trWin.value = v; lsSet('eusurvey.grbwin', v); self._trNote(g, true); });
     var gr = g.gwRow = el('div', 'eus-gpar eus-misf', g.root); g.root.insertBefore(gr, g.leg); gr.style.display = 'none';
@@ -1914,9 +1914,9 @@
     ctx.restore();
   };
   P._trGrbText = function (g, x) {
-    var m = (g.trMatch || []).filter(function (a) { return a.grb === x.name; }).sort(function (a, b) { return Math.abs(a.dt) - Math.abs(b.dt); })[0];
+    var m = (g.trMatch || []).filter(function (a) { return a.grb === x.name && a.t_obs + (a.dur || 0) / 86400 >= a.t_grb; }).sort(function (a, b) { return Math.abs(a.dt) - Math.abs(b.dt); })[0];
     return x.name + ' · ' + utcMin(x.t) + ' · ' + x.src + (x.err != null ? ' ' + x.err + '"' : '') + (x.z ? ' · z ' + x.z : '') +
-      (m ? ' · Euclid ' + (m.observed ? 'observed it ' : 'observes it ') + Math.abs(m.dt).toFixed(1) + ' days ' + (m.dt < 0 ? 'before' : 'after') + ' (field ' + m.field + (m.tiles.length ? ', tile ' + m.tiles[0] : '') + ')' : '');
+      (m ? ' · Euclid ' + (m.observed ? 'observed it ' : 'observes it ') + (m.during ? 'during the burst' : m.dt.toFixed(1) + ' days after') + ' (field ' + m.field + (m.tiles.length ? ', tile ' + m.tiles[0] : '') + ')' : '');
   };
   P._trHit = function (g, x, y) {
     if (!g.tr) return null; var best = null, bd = 49;
@@ -1950,15 +1950,15 @@
     p.then(function (ms) {
       var win = +g.trWin.value || 30, seen = lsGet('eusurvey.grbseen', []), now = Date.now(), by = {};
       ms.forEach(function (m) {
-        if (Math.abs(m.dt) > win || mjdMs(m.t_obs) > now || seen.indexOf(m.grb) >= 0) return;
+        if (m.dt > win || m.t_obs + (m.dur || 0) / 86400 < m.t_grb || mjdMs(m.t_obs) > now || seen.indexOf(m.grb) >= 0) return;   // during the burst or after it
         if (!by[m.grb] || Math.abs(m.dt) < Math.abs(by[m.grb].dt)) by[m.grb] = m;
       });
       var list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t_grb - a.t_grb; });
       if (!list.length) { N.style.display = 'none'; return; }
-      N.textContent = ''; var hd = el('div', 'eus-trh', N, list.length === 1 ? 'Euclid observed a GRB position within ' + win + ' days of the burst:' : 'Euclid observed ' + list.length + ' GRB positions within ' + win + ' days of the burst:');
+      N.textContent = ''; var hd = el('div', 'eus-trh', N, list.length === 1 ? 'Euclid observed a GRB position within ' + win + ' days after the burst:' : 'Euclid observed ' + list.length + ' GRB positions within ' + win + ' days after the burst:');
       var x = el('button', 'eus-trx', hd, '×'); x.type = 'button'; x.title = 'Close'; x.addEventListener('click', function () { N.style.display = 'none'; });
       list.slice(0, 6).forEach(function (m) {
-        var a = el('div', 'eus-tri', N, m.grb + ': ' + Math.abs(m.dt).toFixed(1) + ' days ' + (m.dt < 0 ? 'before' : 'after') + ' the burst, ' + new Date(mjdMs(m.t_obs)).toISOString().slice(0, 10) + ' · ' + (RSD_LABELS[m.survey] || m.survey) + ' field ' + m.field + (m.tiles.length ? ' · tile ' + m.tiles[0] : ''));
+        var a = el('div', 'eus-tri', N, m.grb + ': ' + (m.during ? 'during the burst' : m.dt < 0.1 ? Math.round(m.dt * 1440) + ' min after the burst' : m.dt.toFixed(1) + ' days after the burst') + ', ' + new Date(mjdMs(m.t_obs)).toISOString().slice(0, 10) + ' · ' + (RSD_LABELS[m.survey] || m.survey) + ' field ' + m.field + (m.tiles.length ? ' · tile ' + m.tiles[0] : ''));
         a.title = 'Show it'; a.addEventListener('click', function () { self._trShow(g, m); });
       });
       if (list.length > 6) el('div', 'eus-tri', N, '… and ' + (list.length - 6) + ' more (narrow the window in Transients)');

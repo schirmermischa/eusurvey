@@ -131,10 +131,10 @@ H0 = 67.66, Om0 = 0.30966), with the range from the distance's standard deviatio
 12 months (to the date of the slider), all events, or one event (and centres on it). Both follow the time slider.
 
 **Euclid x GRB**: `euclid_grb.json` lists every GRB that lies inside a Euclid pointing of the survey plan
-(`web/data/rsd.bin`; Euclid follows the plan to the second, so a pointing before now counts as observed) within a
-year of the burst, with field, dither, survey, time offset and the tiles there. The log accumulates: entries stay
+(`web/data/rsd.bin`; Euclid follows the plan to the second, so a pointing before now counts as observed) during the
+burst or up to a year after it (earlier pointings are left out), with field, dither, survey, time offset and the tiles there. The log accumulates: entries stay
 when a later plan drops them. When the page loads it reads the log in the background and notes the GRBs that Euclid
-observed within the window (default 30 days, before or after the burst; the "Euclid x GRB +-" box) - a click
+observed during the burst or within the window after it (default 30 days; the "Euclid x GRB within" box) - a click
 centres on the burst and flashes it; "Don't show these again" remembers those GRBs (browser storage).
 
 **Roman** (own row; `web/data/missions/roman/outlines.json`, 75 kB): the outer envelopes of the planned HLWAS wide,
