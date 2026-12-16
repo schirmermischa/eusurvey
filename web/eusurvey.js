@@ -2128,7 +2128,8 @@
     var p = R.p, n = p.length / 2, ins = false;
     for (var a = 0, b = n - 1; a < n; b = a++) {
       var xa = (p[2 * a] - ra + 540) % 360 - 180, ya = p[2 * a + 1] - dec, xb = (p[2 * b] - ra + 540) % 360 - 180, yb = p[2 * b + 1] - dec;
-      if ((ya > 0) !== (yb > 0) && 0 < (xb - xa) * (0 - ya) / (yb - ya) + xa) ins = !ins;
+      if (xb - xa > 180) xb -= 360; else if (xb - xa < -180) xb += 360;                        // an edge across the meridian opposite to ra
+      if ((ya > 0) === (yb > 0)) continue; var x = (xb - xa) * (0 - ya) / (yb - ya) + xa; if (0 < x && x <= 180) ins = !ins;
     }
     return ins;
   }
@@ -2156,7 +2157,20 @@
         function cut(a, c) { return !glob && Math.abs(a[3] - c[3]) > Math.PI; }                 // this edge crosses the left / right edge of the all-sky map
         for (k = 0; k < n; k++) if (cut(pts[(k + n - 1) % n], pts[k])) seam = true;
         if (seam) seamFill(fill, pts, PJ, romanIn(R, PJ.pole[0], PJ.pole[1]), romanIn(R, (PJ.pole[0] + 180) % 360, -PJ.pole[1]));
-        else { fill.moveTo(pts[0][0], pts[0][1]); for (k = 1; k < n; k++) fill.lineTo(pts[k][0], pts[k][1]); fill.closePath(); }
+        else {
+          fill.moveTo(pts[0][0], pts[0][1]);
+          for (k = 1; k <= n; k++) {
+            var u = pts[k - 1], z = pts[k % n];
+            if (glob && !u[2] && !z[2]) {                                                        // both behind the globe: along the limb, the short way
+              var t0 = Math.atan2(u[1] - PJ.cy, u[0] - PJ.cx), dt = Math.atan2(z[1] - PJ.cy, z[0] - PJ.cx) - t0; dt -= 2 * Math.PI * Math.round(dt / (2 * Math.PI));
+              for (var j = 1, m = Math.ceil(Math.abs(dt) / 0.05); j < m; j++) fill.lineTo(PJ.cx + PJ.R * Math.cos(t0 + dt * j / m), PJ.cy + PJ.R * Math.sin(t0 + dt * j / m));
+            }
+            fill.lineTo(z[0], z[1]);
+          }
+          fill.closePath();
+          // pushed onto the limb, a ring round the point opposite to the view centre encloses the visible rest of the sky instead of its area: the whole disc on top inverts it (even-odd)
+          if (glob) { var A0 = lonlat([-v[0], -v[1], -v[2]]); if (romanIn(R, A0[0], A0[1])) { fill.moveTo(PJ.cx + PJ.R, PJ.cy); fill.arc(PJ.cx, PJ.cy, PJ.R, 0, 2 * Math.PI); fill.closePath(); } }
+        }
         for (k = 0; k <= n; k++) {                                                               // the outline: only the visible edges, up to the all-sky seam on either side
           var a = pts[(k + n - 1) % n], c = pts[k % n];
           if (k === 0 || !(c[2] && a[2])) line.moveTo(c[0], c[1]);
