@@ -137,15 +137,16 @@ when a later plan drops them. When the page loads it reads the log in the backgr
 observed within the window (default 30 days, before or after the burst; the "Euclid x GRB +-" box) - a click
 centres on the burst and flashes it; "Don't show these again" remembers those GRBs (browser storage).
 
-**Roman** (own row; `web/data/missions/roman/coverage.png`, 38 kB): planned coverage of the HLWAS wide, medium and deep
-tiers, the High Latitude Time Domain Survey, the Galactic Plane Survey and the Galactic Bulge TDS, drawn as outline and
-light fill, rasterised at 0.1 degree. `eusurvey roman` downloads the STScI simulated pointing tables (roman_notebooks,
-footprint_visualization/aux_data, BSD 3-Clause; ~60 MB, cached in `data/raw/roman/`), keeps the distinct pointings of each
-survey and tier (`data/roman/roman_pointings.fits`, 11 MB, not in git) and draws each as the outer rectangle of the Wide
-Field Instrument, 0.80 x 0.42 degrees, Y axis at PA + 90. Against the STScI exposure maps: HLWAS wide 99.6 %, medium
-98.8 %, deep 96 %, HLTDS 94 %, bulge 91 %, galactic plane 86 % agreement (the rest is mostly detector gaps).
-`eusurvey roman --fits` uses older pointing lists in data/ instead. The tooltip names the nearest field; "Tiles with"
-lists the Euclid tiles that overlap each survey.
+**Roman** (own row; `web/data/missions/roman/outlines.json`, 75 kB): the outer envelopes of the planned HLWAS wide,
+medium and deep tiers, the High Latitude Time Domain Survey, the Galactic Plane Survey and the Galactic Bulge TDS, drawn
+as vector outlines with a light fill, like the reference survey. `eusurvey roman` downloads the STScI simulated pointing
+tables (roman_notebooks, footprint_visualization/aux_data, BSD 3-Clause; ~60 MB, cached in `data/raw/roman/`), keeps
+the distinct pointings of each survey and tier (`data/roman/roman_pointings.fits`, 11 MB, not in git), paints each as
+the outer rectangle of the Wide Field Instrument (0.80 x 0.42 degrees, Y axis at PA + 90) on a fine grid, bridges gaps
+up to 0.25 degree (`--close`), fills the holes and keeps the outlines (one survey per core, a few seconds). Against the
+STScI exposure maps the pointings agree to 86-99.6 % (the rest is mostly detector gaps). `eusurvey roman --fits` uses
+older pointing lists in data/ instead. The tooltip names the nearest field; "Tiles with" lists the Euclid tiles that
+overlap each survey.
 
 **Standard stars** (Layers row): CALSPEC, Narayan et al. faint white dwarfs, and the Suzuki & Fukugita / Cooke
 blackbody-like standards, merged into `skyextra.json` by `eusurvey stdstars` (needs astropy).

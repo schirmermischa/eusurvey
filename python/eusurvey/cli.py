@@ -65,10 +65,13 @@ def cmd_roman(a):
         pts = roman.pointings(roman.fetch(os.path.join(a.folder, 'raw', 'roman')))
         src = 'STScI roman_notebooks, footprint_visualization/aux_data/roman_*.sim.ecsv (BSD 3-Clause)'
         roman.write_pointings(os.path.join(a.folder, 'roman', 'roman_pointings.fits'), pts)
-    man, size = roman.build(os.path.join(a.output, 'roman'), pts, a.res, src)
+    out = os.path.join(a.output, 'roman')
+    man, size = roman.build_outlines(out, pts, src, close=a.close)
+    if os.path.exists(os.path.join(out, 'coverage.png')):                          # the raster of earlier versions
+        os.remove(os.path.join(out, 'coverage.png'))
     for s in man['surveys']:
-        print('%-26s %7d pointings, %7.1f deg2' % (s['name'], s['n'], s['area_deg2']))
-    print('-> %s/roman/coverage.png (%.0f kB)%s' % (a.output, size / 1e3, '' if a.fits else '; pointings: data/roman/roman_pointings.fits'))
+        print('%-26s %7d pointings, %7.1f deg2, %d outline(s), %d vertices' % (s['name'], s['n'], s['area_deg2'], s['rings'], s['vertices']))
+    print('-> %s/outlines.json (%.0f kB)%s' % (out, size / 1e3, '' if a.fits else '; pointings: data/roman/roman_pointings.fits'))
 
 
 def cmd_relmap(a):
@@ -168,11 +171,11 @@ def main(argv=None):
     p.add_argument('--folder', default='data')
     p.add_argument('--skyextra', default=os.path.join('web', 'data', 'skyextra.json'))
     p.set_defaults(fn=cmd_stdstars)
-    p = sub.add_parser('roman', help='Roman survey pointings (STScI roman_notebooks tables) -> data/roman/, coverage -> web/data/missions/roman/; needs astropy, Pillow')
+    p = sub.add_parser('roman', help='Roman survey pointings (STScI roman_notebooks tables) -> data/roman/, outer envelopes -> web/data/missions/roman/; needs astropy, scipy')
     p.add_argument('--fits', action='store_true', help='use the pointing lists data/hlwas_pointings.fits etc. instead')
     p.add_argument('--folder', default='data')
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
-    p.add_argument('--res', type=float, default=0.1, help='grid cell in degrees; default %(default)s')
+    p.add_argument('--close', type=float, default=0.25, help='bridge gaps between pointings up to this many degrees; default %(default)s')
     p.set_defaults(fn=cmd_roman)
     p = sub.add_parser('relmap', help='DR3 coverage map (time-tagged HEALPix, like DR3_healpix.fits) from the survey plan, and the DR3 tile flags')
     p.add_argument('--rsd', default='web/data/rsd.bin', help='RSD file written by "eusurvey rsd" (default web/data/rsd.bin)')

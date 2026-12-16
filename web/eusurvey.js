@@ -1622,7 +1622,7 @@
     el('b', 'eus-gmh', rrow, 'Roman');
     ROMAN_SV.forEach(function (L) {
       var lb = el('label', 'eus-gp', rrow), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'roman-' + L[0]; cb.style.setProperty('--c', L[2]);
-      el('span', '', lb, L[1]); lb.title = 'Planned coverage of the Roman ' + L[3] + ' (outline and light fill; envelope of the detectors, from the STScI simulated pointings)';
+      el('span', '', lb, L[1]); lb.title = 'Planned coverage of the Roman ' + L[3] + ' (outer envelope, outline and light fill, from the STScI simulated pointings)';
       g.misOn['roman-' + L[0]] = false;
       cb.addEventListener('change', function () { g.misOn['roman-' + L[0]] = cb.checked; if (cb.checked) self._romanLoad(g); self._globeDraw(); });
     });
@@ -1981,45 +1981,68 @@
     return out;
   };
   // ---- Roman survey coverage (missions/roman/coverage.png: one bit per survey in the red channel, equatorial plate carree; built by 'eusurvey roman')
+  // Roman (missions/roman/outlines.json, `eusurvey roman`): outer envelope of each survey, rings of [ra, dec, ...]; drawn as vectors
+  // like the reference survey (outline and light fill); manifest 'surveys' order gives each survey its bit for _romanAt
   P._romanLoad = function (g) {
     var self = this; if (g.romanP) return g.romanP;
     var base = misBase(this) + 'roman/';
     g.romanP = fetch(base + 'manifest.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (man) {
-      return loadRGB(base + 'coverage.png?v=' + encodeURIComponent(man.version || man.surveys.map(function (s) { return s.area_deg2; }).join('-'))).then(function (I) { g.roman = { man: man, I: I }; self._globeDraw(); });
+      return fetch(base + 'outlines.json?v=' + encodeURIComponent(man.version || '')).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (O) {
+        man.surveys.forEach(function (s, i) {
+          s.bit = i; s.rings = (O[s.key] || []).map(function (r) {                   // bounding box (RA unwrapped around the first vertex) and centre vectors for culling
+            var r0 = r[0], lo = 1e9, hi = -1e9, dlo = 90, dhi = -90, x = 0, y = 0, z = 0;
+            for (var k = 0; k < r.length; k += 2) { var dx = (r[k] - r0 + 540) % 360 - 180; lo = Math.min(lo, dx); hi = Math.max(hi, dx); dlo = Math.min(dlo, r[k + 1]); dhi = Math.max(dhi, r[k + 1]); var v = vec(r[k], r[k + 1]); x += v[0]; y += v[1]; z += v[2]; }
+            var l = Math.hypot(x, y, z) || 1, c = [x / l, y / l, z / l], rad = 0;
+            for (k = 0; k < r.length; k += 2) { var w = vec(r[k], r[k + 1]); rad = Math.max(rad, Math.acos(Math.max(-1, Math.min(1, w[0] * c[0] + w[1] * c[1] + w[2] * c[2])))); }
+            return { p: r, r0: r0, lo: lo, hi: hi, dlo: dlo, dhi: dhi, c: c, rad: rad };
+          });
+        });
+        g.roman = { man: man }; self._globeDraw();
+      });
     }).catch(function (e) { if (g.misMsg) g.misMsg.textContent = 'Roman coverage not available: ' + e.message; g.romanP = null; });
     return g.romanP;
   };
+  function romanIn(R, ra, dec) {                                                              // point in one envelope ring (RA unwrapped around the point)
+    if (dec < R.dlo || dec > R.dhi) return false; var dx0 = (ra - R.r0 + 540) % 360 - 180; if (dx0 < R.lo || dx0 > R.hi) return false;
+    var p = R.p, n = p.length / 2, ins = false;
+    for (var a = 0, b = n - 1; a < n; b = a++) {
+      var xa = (p[2 * a] - ra + 540) % 360 - 180, ya = p[2 * a + 1] - dec, xb = (p[2 * b] - ra + 540) % 360 - 180, yb = p[2 * b + 1] - dec;
+      if ((ya > 0) !== (yb > 0) && 0 < (xb - xa) * (0 - ya) / (yb - ya) + xa) ins = !ins;
+    }
+    return ins;
+  }
   P._romanAt = function (g, ra, dec) {                                                         // bit mask of the surveys covering (ra, dec)
-    var Rm = g.roman; if (!Rm) return 0; var I = Rm.I, x = Math.floor(((ra % 360) + 360) % 360 / 360 * I.w), y = Math.floor((90 - dec) / 180 * I.h);
-    if (y < 0 || y >= I.h) return 0; return I.a[(y * I.w + Math.min(I.w - 1, x)) * 4];
+    var Rm = g.roman, m = 0; if (!Rm) return 0;
+    Rm.man.surveys.forEach(function (s) { if (s.rings.some(function (R) { return romanIn(R, ra, dec); })) m |= 1 << s.bit; });
+    return m;
   };
   P._romanOn = function (g) { var m = 0; if (g.roman && g.misOn) g.roman.man.surveys.forEach(function (s) { if (g.misOn['roman-' + s.key]) m |= 1 << s.bit; }); return m; };
   P._romanDraw = function (g, ctx, w, h) {
     var on = this._romanOn(g); if (!on) return;
-    var PJ = g.P, I = g.roman.I, st = g.fast ? 4 : 2, sw = Math.ceil(w / st), sh = Math.ceil(h / st), bits = new Uint8Array(sw * sh), A = I.a;
-    for (var j = 0; j < sh; j++) for (var i = 0; i < sw; i++) {
-      var px0 = (i + 0.5) * st; if (px0 < PJ.x0 || px0 >= PJ.x1) continue;
-      var uv = PJ.unvec(px0, (j + 0.5) * st); if (!uv) continue;
-      var dec = Math.asin(Math.max(-1, Math.min(1, uv[2]))) * R2D, ra = Math.atan2(uv[1], uv[0]) * R2D; if (ra < 0) ra += 360;
-      var x = Math.min(I.w - 1, Math.floor(ra / 360 * I.w)), y = Math.min(I.h - 1, Math.floor((90 - dec) / 180 * I.h)), k = (y * I.w + x) * 4;
-      bits[j * sw + i] = (A[k] & on) | 128;                                         // red channel: one bit per survey; 128: on the sky
-    }
-    var cv = g.romanCv || (g.romanCv = document.createElement('canvas')); if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; }
-    var cx2 = cv.getContext('2d'), id = cx2.createImageData(sw, sh), d = id.data, cols = [];
-    g.roman.man.surveys.forEach(function (s) { var c = s.color; cols[s.bit] = [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; });
-    for (j = 0; j < sh; j++) for (i = 0; i < sw; i++) {
-      var b = bits[j * sw + i]; if (!(b & 128)) continue;
-      var l = i > 0 ? bits[j * sw + i - 1] : b, u = j > 0 ? bits[(j - 1) * sw + i] : b, rr = i < sw - 1 ? bits[j * sw + i + 1] : b, dd = j < sh - 1 ? bits[(j + 1) * sw + i] : b;
-      var o = (j * sw + i) * 4, a = 0, R = 0, G = 0, B = 0;
-      for (var ch = 0; ch < 7; ch++) {
-        var mk = 1 << ch; if (!(on & mk)) continue;
-        var inn = b & mk, edge = inn && (!(l & mk) && (l & 128) || !(u & mk) && (u & 128) || !(rr & mk) && (rr & 128) || !(dd & mk) && (dd & 128));
-        if (edge) { R = cols[ch][0]; G = cols[ch][1]; B = cols[ch][2]; a = 235; }
-        else if (inn && a < 235) { R = cols[ch][0]; G = cols[ch][1]; B = cols[ch][2]; a = Math.max(a, 46); }
-      }
-      d[o] = R; d[o + 1] = G; d[o + 2] = B; d[o + 3] = a;
-    }
-    cx2.putImageData(id, 0, 0); ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(cv, 0, 0, sw, sh, 0, 0, sw * st, sh * st); ctx.restore();
+    var PJ = g.P, proj = PJ.proj, v = PJ.cull.v, vmin = PJ.cull.cos, glob = PJ.mode !== 'hammer';
+    ctx.save(); ctx.lineWidth = 1.3; ctx.lineJoin = 'round';
+    g.roman.man.surveys.forEach(function (s) {
+      if (!(on & (1 << s.bit))) return;
+      var fill = new Path2D(), line = new Path2D();
+      s.rings.forEach(function (R) {
+        if (glob && R.c[0] * v[0] + R.c[1] * v[1] + R.c[2] * v[2] < Math.cos(Math.min(Math.PI, Math.acos(Math.max(-1, Math.min(1, vmin))) + R.rad))) return;   // wholly outside the view
+        var p = R.p, n = p.length / 2, pts = [], jump = false, prev = null;
+        for (var k = 0; k < n; k++) {
+          var q = proj(p[2 * k], p[2 * k + 1]);
+          if (glob && !q[2]) { var dx = q[0] - PJ.cx, dy = q[1] - PJ.cy, l = Math.hypot(dx, dy) || 1; q = [PJ.cx + dx / l * PJ.R, PJ.cy + dy / l * PJ.R, false, 0]; }   // behind the globe: onto the limb
+          if (!glob && prev && PJ.jump(prev, q)) jump = true;
+          pts.push(q); prev = q;
+        }
+        if (!glob && PJ.jump(pts[n - 1], pts[0])) jump = true;
+        if (!jump) { fill.moveTo(pts[0][0], pts[0][1]); for (k = 1; k < n; k++) fill.lineTo(pts[k][0], pts[k][1]); fill.closePath(); }
+        for (k = 0; k <= n; k++) {                                                               // the outline: only the visible edges, none across the all-sky seam
+          var a = pts[(k + n - 1) % n], c = pts[k % n];
+          if (k === 0 || !(c[2] && a[2]) || (!glob && PJ.jump(a, c))) line.moveTo(c[0], c[1]); else line.lineTo(c[0], c[1]);
+        }
+      });
+      ctx.fillStyle = rgba(s.color, 0.16); ctx.fill(fill, 'evenodd'); ctx.strokeStyle = rgba(s.color, 0.95); ctx.stroke(line);
+    });
+    ctx.restore();
   };
   P._romanHit = function (g, ra, dec) {
     var b = this._romanAt(g, ra, dec) & this._romanOn(g); if (!b) return null;
@@ -2027,7 +2050,7 @@
       var best = null, bd = 6; (g.roman.man.fields || []).forEach(function (t) { if (t[0] !== s.key) return; var dd = Math.hypot(((t[2] - ra + 540) % 360 - 180) * Math.cos(dec * D2R), t[3] - dec); if (dd < bd) { bd = dd; best = t[1]; } });
       return s.name + (best ? ' (' + best + ')' : '');
     });
-    return names.join(' + ') + ' · planned coverage (STScI simulated pointings)';
+    return names.join(' + ') + ' · planned coverage, outer envelope (STScI simulated pointings)';
   };
   P._rsdUI = function (g) {
     var self = this, row = el('div', 'eus-gpar eus-gtog eus-rsd', g.root); g.root.insertBefore(row, g.leg);

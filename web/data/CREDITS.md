@@ -50,7 +50,7 @@ a service of the LIGO Scientific Collaboration, the Virgo Collaboration and KAGR
 ## missions/roman/
 
 Planned coverage of the Roman High Latitude Wide Area Survey (wide, medium and deep tiers), High Latitude Time Domain
-Survey, Galactic Plane Survey and Galactic Bulge Time Domain Survey, rasterised with an approximate outline of the Wide
+Survey, Galactic Plane Survey and Galactic Bulge Time Domain Survey, outer envelopes of an approximate outline of the Wide
 Field Instrument (`eusurvey roman`) from the simulated survey pointings of the STScI roman_notebooks repository
 (https://github.com/spacetelescope/roman_notebooks, notebooks/footprint_visualization/aux_data/roman_*.sim.ecsv),
 Copyright (c) 2023, Space Telescope Science Institute, BSD 3-Clause License. Field names in the tooltips come from

@@ -2,64 +2,65 @@
  "mission": "roman",
  "name": "Roman",
  "source": "STScI roman_notebooks, footprint_visualization/aux_data/roman_*.sim.ecsv (BSD 3-Clause)",
- "grid": {
-  "w": 3600,
-  "h": 1800,
-  "res": 0.1
- },
  "footprint": {
   "x": 0.8,
   "y": 0.42,
-  "note": "envelope of the 18 WFI detectors, Y axis at PA"
+  "note": "envelope of the 18 WFI detectors, Y axis at PA; gaps under 0.25 deg bridged, holes filled"
  },
  "surveys": [
   {
    "key": "hlwas_wide",
    "name": "Roman HLWAS wide",
-   "bit": 0,
    "color": "#ff8a5c",
    "n": 57312,
-   "area_deg2": 3325.7
+   "area_deg2": 3335.4,
+   "rings": 4,
+   "vertices": 1852
   },
   {
    "key": "hlwas_medium",
    "name": "Roman HLWAS medium",
-   "bit": 1,
    "color": "#c792ea",
    "n": 66048,
-   "area_deg2": 2857.4
+   "area_deg2": 2860.7,
+   "rings": 2,
+   "vertices": 1160
   },
   {
    "key": "hlwas_deep",
    "name": "Roman HLWAS deep",
-   "bit": 2,
    "color": "#ffd166",
    "n": 726,
-   "area_deg2": 27.7
+   "area_deg2": 27.9,
+   "rings": 2,
+   "vertices": 145
   },
   {
    "key": "hltds",
    "name": "Roman HLTDS",
-   "bit": 3,
    "color": "#ff5fa2",
    "n": 532,
-   "area_deg2": 27.2
+   "area_deg2": 28.0,
+   "rings": 3,
+   "vertices": 140
   },
   {
    "key": "gps",
    "name": "Roman Galactic Plane",
-   "bit": 4,
    "color": "#9be564",
    "n": 7331,
-   "area_deg2": 832.8
+   "area_deg2": 853.2,
+   "rings": 1,
+   "vertices": 1085
   },
   {
    "key": "gbtds",
    "name": "Roman Galactic Bulge TDS",
-   "bit": 5,
    "color": "#f25f5c",
    "n": 106,
-   "area_deg2": 3.4
+   "area_deg2": 3.4,
+   "rings": 1,
+   "vertices": 39
   }
  ],
  "fields": [
@@ -364,5 +365,5 @@
    -29.2678
   ]
  ],
- "version": 909942
+ "version": 173005
 }

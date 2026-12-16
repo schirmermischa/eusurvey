@@ -13,9 +13,11 @@ exposure time and target name. There are no dates and no field IDs beyond the ta
 
 `eusurvey roman` downloads them (cached in data/raw/roman/), keeps the distinct pointings (RA, Dec, PA) of each survey
 and tier, writes them to data/roman/roman_pointings.fits (not in git), and builds web/data/missions/roman/:
-  coverage.png   plate carree grid in equatorial coordinates (RA 0 at the left edge, increasing to the right; Dec +90 at
-                 the top), 0.1 degree; the red channel holds one bit per survey (manifest 'bit'), 0 elsewhere
-  manifest.json  {mission, name, source, grid, footprint, surveys: [{key, name, bit, color, n, area_deg2}],
+  outlines.json  {survey key: [[ra, dec, ra, dec, ...], ...]}: the outer envelope of each survey. The WFI rectangles are
+                 painted on a local plate carree grid (0.02 degree for the small surveys, 0.04 for the wide ones), gaps
+                 up to 0.25 degree bridged (closing), holes filled, regions under 0.05 deg2 dropped, and the outlines
+                 simplified to 1.5 grid cells; the surveys run in parallel, one per core
+  manifest.json  {mission, name, source, footprint, surveys: [{key, name, color, n, area_deg2, rings, vertices}],
                   fields: [[survey key, name, ra, dec], ...]}  (mean position of each named field, for the tooltip)
 
 Each pointing is drawn as the envelope of the Wide Field Instrument's 18 detectors, a WFI_X x WFI_Y degree rectangle with
@@ -23,7 +25,7 @@ its Y axis at PA_Y east of north; for the .sim.ecsv tables PA_Y = PA + 90. Check
 (healsparse, same repository, F158 / F129 / F146) at 20,000 positions within ~0.5 degree of the pointings per survey:
 HLWAS wide 99.6 %, medium 98.8 %, deep 96 %, HLTDS 94 %, GBTDS 91 %, GPS 86 % agreement (with PA instead of PA + 90:
 97 / 99 / 96 / 81 / 82 / 86 %). The rest is the gaps between detectors, which the envelope fills, and band differences.
-Older pointing lists (FITS with RA, DEC and PA_Y or FIELD) can be used instead with --fits. Needs astropy and Pillow."""
+Older pointing lists (FITS with RA, DEC and PA_Y or FIELD) can be used instead with --fits. Needs astropy and scipy."""
 import json
 import os
 import urllib.request
@@ -96,31 +98,6 @@ def read_fits(folder):
     return out
 
 
-def rasterise(ra, dec, pa, res, W, H, chunk=4000):
-    """Boolean H x W mask of the rotated WFI envelopes."""
-    m = np.zeros((H, W), bool)
-    hx, hy = WFI_X / 2, WFI_Y / 2
-    n = int(np.ceil(np.hypot(hx, hy) / res)) + 1
-    oy, ox = np.mgrid[-n:n + 1, -n:n + 1]                                       # cell offsets around the centre cell
-    for a in range(0, len(ra), chunk):
-        R, D, A = ra[a:a + chunk], dec[a:a + chunk], np.radians(pa[a:a + chunk])
-        cx = np.floor(R / res).astype(int)
-        cy = np.floor((90 - D) / res).astype(int)
-        kc = np.maximum(0.02, np.cos(np.radians(D)))[:, None, None]
-        X = cx[:, None, None] + ox[None]
-        Y = cy[:, None, None] + oy[None]
-        cra = (X + 0.5) * res
-        cde = 90 - (Y + 0.5) * res
-        dx = ((cra - R[:, None, None] + 180) % 360 - 180) * kc                 # tangent-plane offsets, east positive
-        dy = cde - D[:, None, None]
-        s, c = np.sin(A)[:, None, None], np.cos(A)[:, None, None]
-        u = dx * c - dy * s                                                     # along the detector X axis
-        v = dx * s + dy * c                                                     # along Y (PA east of north)
-        ins = (np.abs(u) <= hx) & (np.abs(v) <= hy) & (Y >= 0) & (Y < H)
-        m[Y[ins], X[ins] % W] = True
-    return m
-
-
 def write_pointings(path, pts):
     from astropy.table import Table, vstack
     parts = []
@@ -131,21 +108,156 @@ def write_pointings(path, pts):
     vstack(parts).write(path, overwrite=True)
 
 
-def build(out_dir, pts, res=0.1, source=''):
-    from PIL import Image
-    W, H = int(round(360 / res)), int(round(180 / res))
-    bits = np.zeros((H, W), np.uint8)
-    dA = (res ** 2) * np.cos(np.radians(90 - (np.arange(H) + 0.5) * res))[:, None]
-    man = {'mission': 'roman', 'name': 'Roman', 'source': source, 'grid': {'w': W, 'h': H, 'res': res},
-           'footprint': {'x': WFI_X, 'y': WFI_Y, 'note': 'envelope of the 18 WFI detectors, Y axis at PA'},
+# ---------------------------------------------------------------------------------------------- outer envelopes
+def _local_grid(ra, dec, res, pad):
+    """A plate carree grid around the pointings, RA shifted so that the survey does not straddle the cut."""
+    r = np.sort(ra % 360)
+    gaps = np.diff(np.concatenate([r, [r[0] + 360]]))
+    ra0 = (r[np.argmax(gaps)] + gaps.max() / 2) % 360                      # middle of the widest empty RA range: the cut
+    x = (ra - ra0) % 360
+    x0, x1 = x.min() - pad, x.max() + pad
+    y0, y1 = max(-90.0, dec.min() - pad), min(90.0, dec.max() + pad)
+    kmin = max(0.05, np.cos(np.radians(min(80.0, max(abs(y0), abs(y1))))))
+    x0, x1 = x.min() - pad / kmin, x.max() + pad / kmin
+    W, H = int(np.ceil((x1 - x0) / res)), int(np.ceil((y1 - y0) / res))
+    return ra0, x0, y0, W, H
+
+
+def _mask(ra, dec, pa, ra0, x0, y0, W, H, res, chunk=4000):
+    """Boolean H x W mask (row 0 at y0) of the rotated WFI envelopes on the local grid."""
+    m = np.zeros((H, W), bool)
+    hx, hy = WFI_X / 2, WFI_Y / 2
+    for a in range(0, len(ra), chunk):
+        R, D, A = ra[a:a + chunk], dec[a:a + chunk], np.radians(pa[a:a + chunk])
+        kc = np.maximum(0.05, np.cos(np.radians(D)))
+        nx = int(np.ceil(np.hypot(hx, hy) / kc.min() / res)) + 1
+        ny = int(np.ceil(np.hypot(hx, hy) / res)) + 1
+        oy, ox = np.mgrid[-ny:ny + 1, -nx:nx + 1]
+        cx = np.floor((((R - ra0) % 360) - x0) / res).astype(int)
+        cy = np.floor((D - y0) / res).astype(int)
+        X = cx[:, None, None] + ox[None]
+        Y = cy[:, None, None] + oy[None]
+        dx = ((x0 + (X + 0.5) * res + ra0 - R[:, None, None] + 180) % 360 - 180) * kc[:, None, None]
+        dy = y0 + (Y + 0.5) * res - D[:, None, None]
+        s, c = np.sin(A)[:, None, None], np.cos(A)[:, None, None]
+        u = dx * c - dy * s
+        v = dx * s + dy * c
+        ins = (np.abs(u) <= hx) & (np.abs(v) <= hy) & (Y >= 0) & (Y < H) & (X >= 0) & (X < W)
+        m[Y[ins], X[ins]] = True
+    return m
+
+
+def _rings(m):
+    """Outer boundaries of a filled mask -> rings of grid corners (x, y), counter-clockwise, one per region."""
+    H, W = m.shape
+    p = np.pad(m, 1)
+    ys, xs = np.nonzero(m)
+    nxt = {}
+    # directed edges with the inside on the left: bottom, right, top, left of each pixel whose neighbour is outside
+    for dy, dx, a, b in ((-1, 0, (0, 0), (1, 0)), (0, 1, (1, 0), (1, 1)), (1, 0, (1, 1), (0, 1)), (0, -1, (0, 1), (0, 0))):
+        out = ~p[ys + 1 + dy, xs + 1 + dx]
+        for x, y in zip(xs[out], ys[out]):
+            nxt.setdefault((x + a[0], y + a[1]), []).append((x + b[0], y + b[1]))
+    rings = []
+    while nxt:
+        start = next(iter(nxt))
+        ring, cur = [start], start
+        while True:
+            outs = nxt.get(cur)
+            if not outs:
+                break
+            nb = outs.pop() if len(outs) == 1 else outs.pop(0)
+            if not outs:
+                del nxt[cur]
+            if nb == start:
+                break
+            ring.append(nb); cur = nb
+        if len(ring) >= 4:
+            rings.append(ring)
+    return rings
+
+
+def _dp(pts, tol):
+    """Douglas-Peucker for a closed ring of (x, y)."""
+    P = np.asarray(pts, float)
+    n = len(P)
+    if n < 6:
+        return P
+    keep = np.zeros(n, bool)
+    far = int(np.argmax(((P - P[0]) ** 2).sum(1)))
+    keep[0] = keep[far] = True
+    stack = [(0, far), (far, n)]
+    while stack:
+        i, j = stack.pop()
+        if j - i < 2:
+            continue
+        a, b = P[i], P[j % n]
+        idx = np.arange(i + 1, j)
+        d = b - a
+        L = np.hypot(*d)
+        dist = np.abs(d[0] * (P[idx % n, 1] - a[1]) - d[1] * (P[idx % n, 0] - a[0])) / L if L > 0 else np.hypot(*(P[idx % n] - a).T)
+        k = int(np.argmax(dist))
+        if dist[k] > tol:
+            keep[idx[k] % n] = True
+            stack += [(i, idx[k]), (idx[k], j)]
+    return P[keep]
+
+
+def envelope(p, res=None, close=0.25, min_area=0.05):
+    """Outer envelope of one survey's pointings: union of the WFI rectangles, gaps up to `close` degrees bridged, holes
+    filled, outlines simplified to a pixel -> (rings [[ra, dec, ...], ...], area_deg2)."""
+    from scipy import ndimage
+    ra, dec, pa = p['ra'], p['dec'], p['pa_y']
+    if res is None:
+        res = 0.02 if len(ra) < 2000 else 0.04
+    pad = close + 1.0
+    ra0, x0, y0, W, H = _local_grid(ra, dec, res, pad)
+    m = _mask(ra, dec, pa, ra0, x0, y0, W, H, res)
+    r = max(1, int(round(close / 2 / res)))
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    disk = xx ** 2 + yy ** 2 <= r * r
+    m = ndimage.binary_closing(m, structure=disk)
+    m = ndimage.binary_fill_holes(m)
+    lab, n = ndimage.label(m)
+    dA = res * res * np.cos(np.radians(y0 + (np.arange(H) + 0.5) * res))[:, None]
+    areas = ndimage.sum(np.broadcast_to(dA, m.shape), lab, np.arange(1, n + 1))
+    m = np.isin(lab, 1 + np.nonzero(areas >= min_area)[0])
+    out = []
+    for ring in _rings(m):
+        q = _dp(ring, 1.5)
+        if len(q) < 3:
+            continue
+        flat = []
+        for x, y in q:
+            flat += [round(float((x0 + x * res + ra0) % 360), 4), round(float(y0 + y * res), 4)]
+        out.append(flat)
+    out.sort(key=len, reverse=True)
+    return out, round(float((m * dA).sum()), 1)
+
+
+def _env_job(args):
+    key, p, close = args
+    return key, envelope(p, close=close)
+
+
+def build_outlines(out_dir, pts, source='', procs=None, close=0.25):
+    """web/data/missions/roman/: outlines.json (outer envelope of each survey) and manifest.json (surveys, fields)."""
+    from multiprocessing import Pool
+    man = {'mission': 'roman', 'name': 'Roman', 'source': source,
+           'footprint': {'x': WFI_X, 'y': WFI_Y, 'note': 'envelope of the 18 WFI detectors, Y axis at PA; gaps under %g deg bridged, holes filled' % close},
            'surveys': [], 'fields': []}
-    for b, (key, label, col, src, tier) in enumerate(SURVEYS):
+    jobs = [(key, pts[key], close) for key, *_ in SURVEYS if key in pts]
+    with Pool(procs or min(len(jobs), 24, os.cpu_count() or 1)) as pool:      # one survey per core
+        env = dict(pool.map(_env_job, jobs))
+    outl = {}
+    for key, label, col, src, tier in SURVEYS:
         if key not in pts:
             continue
         p = pts[key]
-        m = rasterise(p['ra'], p['dec'], p['pa_y'], res, W, H)
-        bits |= (m * (1 << b)).astype(np.uint8)
-        man['surveys'].append({'key': key, 'name': label, 'bit': b, 'color': col, 'n': int(len(p['ra'])), 'area_deg2': round(float((m * dA).sum()), 1)})
+        rings, area = env[key]
+        outl[key] = rings
+        man['surveys'].append({'key': key, 'name': label, 'color': col, 'n': int(len(p['ra'])), 'area_deg2': area, 'rings': len(rings),
+                               'vertices': sum(len(r) // 2 for r in rings)})
         for nm in sorted(set(p['name'])):
             if not nm or nm == 'NONAME':
                 continue
@@ -153,9 +265,8 @@ def build(out_dir, pts, res=0.1, source=''):
             x, y, z = (np.cos(np.radians(p['dec'][s])) * np.cos(np.radians(p['ra'][s]))).mean(), (np.cos(np.radians(p['dec'][s])) * np.sin(np.radians(p['ra'][s]))).mean(), np.sin(np.radians(p['dec'][s])).mean()
             man['fields'].append([key, nm, round(float(np.degrees(np.arctan2(y, x)) % 360), 4), round(float(np.degrees(np.arctan2(z, np.hypot(x, y)))), 4)])
     os.makedirs(out_dir, exist_ok=True)
-    img = np.zeros((H, W, 3), np.uint8)
-    img[:, :, 0] = bits
-    Image.fromarray(img).save(os.path.join(out_dir, 'coverage.png'), optimize=True)
-    man['version'] = int(bits.sum() % 1000003)
+    js = json.dumps(outl, separators=(',', ':'))
+    open(os.path.join(out_dir, 'outlines.json'), 'w').write(js)
+    man['version'] = abs(hash(js)) % 1000003
     json.dump(man, open(os.path.join(out_dir, 'manifest.json'), 'w'), indent=1)
-    return man, os.path.getsize(os.path.join(out_dir, 'coverage.png'))
+    return man, len(js)
