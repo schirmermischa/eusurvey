@@ -121,20 +121,20 @@ comments on it while it is open. By hand:
     eusurvey missions update --only xmm,chandra   # some of them (also: transients; needs healpy)
     eusurvey missions update --full               # everything again (Hubble: about an hour, MAST is slow)
 
-**Transients** (own row; `web/data/transients/`, 2.9 MB, updated with the missions every Friday):
-"GRBs" marks the gamma-ray bursts with a position to 10 arcsec or better (Swift XRT or UVOT, from the HEASARC table
-`swiftgrbba`; about 1,700 since 2004; coarse BAT and Fermi GBM positions are left out). "GW events" draws the
+**GRB and GW** (under Sources; `web/data/transients/`, 2.9 MB, updated with the missions every Friday):
+"GRB" marks the gamma-ray bursts with a position to 10 arcsec or better (Swift XRT or UVOT, from the HEASARC table
+`swiftgrbba`; about 1,700 since 2004; coarse BAT and Fermi GBM positions are left out). "GW" draws the
 significant, not retracted LIGO/Virgo/KAGRA events from the public GraceDB (about 300 since 2019): the 90 % credible
 region outlined, the 50 % region filled, from the catalogue sky map where there is one, else the latest alert's.
 The tooltip gives time, classification, luminosity distance and the redshift for it in flat LambdaCDM (Planck 2018,
-H0 = 67.66, Om0 = 0.30966), with the range from the distance's standard deviation. The "GW" menu shows the last
+H0 = 67.66, Om0 = 0.30966), with the range from the distance's standard deviation. The menu below the sources shows the last
 12 months (to the date of the slider), all events, or one event (and centres on it). Both follow the time slider.
 
 **Euclid x GRB**: `euclid_grb.json` lists every GRB that lies inside a Euclid pointing of the survey plan
 (`web/data/rsd.bin`; Euclid follows the plan to the second, so a pointing before now counts as observed) during the
 burst or up to a year after it (earlier pointings are left out), with field, dither, survey, time offset and the tiles there. The log accumulates: entries stay
 when a later plan drops them. When the page loads it reads the log in the background and notes the GRBs that Euclid
-observed during the burst or within the window after it (default 30 days; the "Euclid x GRB within" box) - a click
+observed during the burst or within the window after it (default 30 days; the "Euclid x GRB within" box, shown when GRB is ticked) - a click
 centres on the burst and flashes it; "Don't show these again" remembers those GRBs (browser storage).
 
 **Roman** (own row; `web/data/missions/roman/outlines.json`, 75 kB): the outer envelopes of the planned HLWAS wide,
@@ -148,7 +148,10 @@ STScI exposure maps the pointings agree to 86-99.6 % (the rest is mostly detecto
 older pointing lists in data/ instead. The tooltip names the nearest field; "Tiles with" lists the Euclid tiles that
 overlap each survey.
 
-**Standard stars** (Layers row): CALSPEC, Narayan et al. faint white dwarfs, and the Suzuki & Fukugita / Cooke
+**Galaxy clusters** (Sources): one checkbox; the menu below picks the catalogue: all, Abell (1-2712), ACO (2713-4076 and
+the supplement S), or one of the SZ and X-ray catalogues. The redshift and M500 filters apply to them.
+
+**Standard stars** (Sources; the menu picks the list, the magnitude filter applies to them): CALSPEC, Narayan et al. faint white dwarfs, and the Suzuki & Fukugita / Cooke
 blackbody-like standards, merged into `skyextra.json` by `eusurvey stdstars` (needs astropy).
 
 The mission structure is generic: a mission folder with a `manifest.json` and data files; CSST can be added the

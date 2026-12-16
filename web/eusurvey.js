@@ -141,20 +141,28 @@
     // layers: constellations, grid, stars, and the deep-sky groups (each can be switched on and off)
     g.layers = { con: true, grid: true, stars: true, mc: true, ecl: true, ebv: false, gaia: false, gal: false, gc: false, pn: false, cl: false, nb: false, hcg: false, arp: false, std: false, sz: false };
     g.togLb = {};
-    g.tog = el('div', 'eus-gpar eus-gtog', g.root); g.root.insertBefore(g.tog, g.leg);
+    g.maps = el('div', 'eus-gpar eus-gov', g.root); g.root.insertBefore(g.maps, g.leg); el('b', 'eus-gmh', g.maps, 'Overlays');
+    g.src = el('div', 'eus-gpar eus-gsrc', g.root); g.root.insertBefore(g.src, g.leg); el('b', 'eus-gmh', g.src, 'Sources');
+    g.tog = el('div', 'eus-gtog', g.src); g.sub = el('div', 'eus-gsub', g.src);              // the sources; below them the menus of those that are ticked
     function mkToggle(parent, L) {
       var lb = el('label', 'eus-gp', parent), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = g.layers[L[0]]; cb.dataset.layer = L[0];
-      cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]); g.togLb[L[0]] = lb; if (L[0] === 'sz') lb.style.display = 'none';       // these appear when the data file has them
-      cb.addEventListener('change', function () { g.layers[L[0]] = cb.checked;
+      cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]); g.togLb[L[0]] = lb;
+      cb.addEventListener('change', function () { g.layers[L[0]] = cb.checked; if (L[0] === 'cl') g.layers.sz = cb.checked; self._srcSub(g);
         if (L[0] === 'gaia') { if (cb.checked) self._gaiaLoad(g); self._globeDraw(); return; }
         if (cb.checked && g.sky && ['con', 'grid', 'stars', 'mc', 'ecl'].indexOf(L[0]) < 0) self._globeExtra(g); self._globeDraw();
         if (L[0] === 'ebv' && cb.checked && g.sky) self._globeExtra(g).then(function () { if (!g.ebvHave) self._globeNoEbv(g); });      // data come with skyextra.json
       });
     }
-    [['con', 'Constellations', '#5b7da3'], ['grid', 'Grid', '#8fa3b8'], ['stars', 'Stars', '#e6e6dc'], ['gal', 'Galaxies', '#d08fd0'],
-     ['gc', 'Globular clusters', '#3d8bff'], ['pn', 'Planetary nebulae', '#5fd0b0'], ['cl', 'Galaxy clusters', '#ff4040'], ['nb', 'Galactic nebulae', '#ffb347'], ['hcg', 'Hickson groups', '#ff8fb8'], ['arp', 'Arp galaxies', '#7bd88f'], ['std', 'Standard stars', '#e6e9ff'], ['sz', 'SZ / X-ray clusters', '#ff7a2e']].forEach(function (L) { mkToggle(g.tog, L); });
-    g.maps = el('div', 'eus-gpar eus-gtog eus-gmaps', g.root); g.root.insertBefore(g.maps, g.leg); el('b', 'eus-gmh', g.maps, 'Maps');       // sky maps: shaded layers with a value at the cursor
-    [['gaia', 'Gaia DR4 sky', '#d9c9a3'], ['ecl', 'Zodi at L2', '#80a5e6'], ['ebv', 'E(B-V) Planck', '#e0783a']].forEach(function (L) { mkToggle(g.maps, L); });
+    [['con', 'Constellations', '#5b7da3'], ['grid', 'Grid', '#8fa3b8'], ['stars', 'Stars', '#e6e6dc'],
+     ['gaia', 'Gaia DR4 sky', '#d9c9a3'], ['ecl', 'Zodi at L2', '#80a5e6'], ['ebv', 'E(B-V) Planck', '#e0783a']].forEach(function (L) { mkToggle(g.maps, L); });       // second row: sky maps, shaded layers with a value at the cursor
+    [['gal', 'Galaxies', '#d08fd0'], ['gc', 'Globular clusters', '#3d8bff'], ['pn', 'Planetary nebulae', '#5fd0b0'], ['nb', 'Galactic nebulae', '#ffb347'], ['hcg', 'Hickson groups', '#ff8fb8'], ['arp', 'Arp galaxies', '#7bd88f'],
+     ['cl', 'Galaxy clusters', '#ff4040'], ['std', 'Standard stars', '#e6e9ff']].forEach(function (L) { mkToggle(g.tog, L); });
+    g.togLb.cl.title = 'Optical (Abell, ACO: diamonds), SZ and X-ray clusters (circles); drawn when the view is narrower than 60\u00b0';
+    // menus of the ticked sources: cluster catalogue, standard-star list (GRB and GW add theirs in _trUI)
+    function srcMenu(name, aria) { var w = el('label', 'eus-gsr1', g.sub); el('span', '', w, name); var m = el('select', 'eus-gsel2', w); m.setAttribute('aria-label', aria); w.style.display = 'none'; m.addEventListener('change', function () { self._srcPick(g); }); return m; }
+    g.clSel = srcMenu('Clusters', 'Cluster catalogue'); g.clSel.dataset.view = 'cluster-catalogue'; this._clMenu(g);
+    g.stdSel = srcMenu('Standard stars', 'Standard-star list'); g.stdSel.dataset.view = 'standard-stars';
+    STD_LISTS.forEach(function (c) { var o = el('option', '', g.stdSel, c[1]); o.value = c[0]; if (c[2]) o.title = c[2]; });
     g.togLb.gaia.title = 'Gaia DR4 all-sky image as the background, in place of the shaded Milky Way and Magellanic Clouds. ' + GAIA_CREDIT;
     g.rd = el('div', 'eus-grd', g.root); g.root.insertBefore(g.rd, g.leg.nextSibling); g.rd1 = el('div', '', g.rd); g.rd2 = el('div', '', g.rd); g.ptr = null;                                            // cursor readout (bottom)
     g.cv.addEventListener('pointermove', function (e) { var r = g.cv.getBoundingClientRect(); g.ptr = [e.clientX - r.left, e.clientY - r.top]; self._globeReadout(g); });
@@ -169,30 +177,36 @@
     g.qx = qx;
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.q.addEventListener(ev, function (e) { e.stopPropagation(); }); });   // typing must not drive the viewer
     g.sr.addEventListener('submit', function (e) { e.preventDefault(); qx.style.visibility = g.q.value ? '' : 'hidden'; self._globeSearch(g, g.q.value); });
-    // filter for clusters and groups: redshift, M500, catalogue (shown when the data file has them); drawn objects and the tile list follow it
-    g.cf = el('div', 'eus-gcf', g.root); g.root.insertBefore(g.cf, g.sr.nextSibling); g.cf.style.display = 'none'; g.flt = null;
-    el('span', '', g.cf, 'Filter (clusters, groups): z'); g.fzmin = el('input', 'eus-gfi', g.cf); g.fzmax = el('input', 'eus-gfi', g.cf);
-    g.fmWrap = el('span', '', g.cf, 'M500 (\u00d710\u00b9\u2074 M\u2609)'); g.fmmin = el('input', 'eus-gfi', g.fmWrap); g.fmmax = el('input', 'eus-gfi', g.fmWrap);
-    g.fcat = el('select', 'eus-gfc', g.cf); g.fcat.setAttribute('aria-label', 'Catalogue');
-    g.fclr = el('button', 'eus-gqb', g.cf, '\u2715'); g.fclr.type = 'button'; g.fclr.title = 'Clear the filter';
-    [[g.fzmin, 'min', 'z \u2265'], [g.fzmax, 'max', 'z \u2264'], [g.fmmin, 'min', 'M500 \u2265'], [g.fmmax, 'max', 'M500 \u2264']].forEach(function (x) {
-      x[0].type = 'text'; x[0].placeholder = x[1]; x[0].setAttribute('aria-label', x[2]); x[0].autocomplete = 'off'; x[0].inputMode = 'decimal';
-      ['keydown', 'keyup', 'keypress'].forEach(function (ev) { x[0].addEventListener(ev, function (e) { e.stopPropagation(); }); });
-    });
+    // filters: redshift and M500 of the galaxy clusters, magnitude of the standard stars; the drawn objects and the tile list follow them
+    g.cf = el('div', 'eus-gpar eus-gcf', g.root); g.root.insertBefore(g.cf, g.leg); g.flt = null; el('b', 'eus-gmh', g.cf, 'Filters');
+    g.fclr = el('button', 'eus-gdesel', g.cf, 'Clear'); g.fclr.type = 'button'; g.fclr.title = 'Clear all filters'; g.fclr.style.visibility = 'hidden';
+    function fltRow(name, title) { var w = el('div', 'eus-gfr', g.cf); el('span', 'eus-gfn', w, name); w.title = title; return w; }
+    function fltPair(row, label, aria, unit) {
+      var w = el('span', 'eus-gfp', row), out = []; el('span', '', w, label);
+      [['min', '\u2265'], ['max', '\u2264']].forEach(function (x, i) {
+        if (i) el('span', '', w, '\u2013'); var b = el('input', 'eus-gfi', w); out.push(b);
+        b.type = 'text'; b.placeholder = x[0]; b.setAttribute('aria-label', aria + ' ' + x[1]); b.autocomplete = 'off'; b.inputMode = 'decimal';
+        ['keydown', 'keyup', 'keypress'].forEach(function (ev) { b.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+      });
+      if (unit) el('span', 'eus-gfu', w, unit); return out;
+    }
+    g.fcl = fltRow('Galaxy clusters', 'Clusters without a known redshift or mass are left out when that filter is set (Abell and ACO have no masses)');
+    var fz = fltPair(g.fcl, 'z', 'z'), fm = fltPair(g.fcl, 'M500', 'M500', '\u00d710\u00b9\u2074 M\u2609');
+    g.fst = fltRow('Standard stars', 'Magnitude as given in the star list'); var fs = fltPair(g.fst, 'mag', 'Magnitude'), fAll = fz.concat(fm, fs);
     var fT = 0;
     function readFlt() {
-      var n = function (i) { var v = parseFloat(i.value.replace(',', '.')); return isFinite(v) ? v : null; }, c = +g.fcat.value || 0;
-      var f = { zmin: n(g.fzmin), zmax: n(g.fzmax), mmin: n(g.fmmin), mmax: n(g.fmmax), cat: c };
-      g.flt = f.zmin === null && f.zmax === null && f.mmin === null && f.mmax === null && !c ? null : f;
-      self._globeDraw(); if (g.twRes && FILT[g.twRes.cls]) self._globeTilesList(g, g.twRes.cls);
+      var n = fAll.map(function (i) { var t = i.value.trim().replace(',', '.').replace('\u2212', '-'), v = t === '' ? NaN : +t; i.classList.toggle('eus-gbad', t !== '' && !isFinite(v)); return isFinite(v) ? v : null; });
+      g.flt = n.every(function (v) { return v === null; }) ? null : { zmin: n[0], zmax: n[1], mmin: n[2], mmax: n[3], smin: n[4], smax: n[5] };
+      g.fclr.style.visibility = fAll.some(function (i) { return i.value; }) ? '' : 'hidden'; self._srcPick(g);
     }
-    g.cf.addEventListener('input', function () { clearTimeout(fT); fT = setTimeout(readFlt, 250); }); g.fcat.addEventListener('change', readFlt);
-    g.fclr.addEventListener('click', function () { [g.fzmin, g.fzmax, g.fmmin, g.fmmax].forEach(function (i) { i.value = ''; }); g.fcat.value = '0'; readFlt(); });
+    g.cf.addEventListener('input', function () { clearTimeout(fT); fT = setTimeout(readFlt, 250); });
+    g.fclr.addEventListener('click', function () { fAll.forEach(function (i) { i.value = ''; }); readFlt(); });
+    this._srcSub(g);
     // tiles that contain a class of objects (planetary nebula, Abell cluster, globular cluster, ...): listed, outlined on the globe, copyable
     g.tw = el('div', 'eus-gtw', g.root); g.root.insertBefore(g.tw, g.body);
     el('span', '', g.tw, 'Tiles with');
     g.twSel = el('select', 'eus-gtws', g.tw); g.twSel.setAttribute('aria-label', 'Class of objects');
-    TW_CLASSES.forEach(function (c) { var o = el('option', '', g.twSel, c[1]); o.value = c[0]; });
+    TW_CLASSES.forEach(function (c) { if (c[0] === 'cl' || c[0] === 'sz') return; var o = el('option', '', g.twSel, c[1]); o.value = c[0]; });
     g.twExp = el('span', 'eus-gtwe', g.tw); g.twExp.style.display = 'none';                // exposure depth: at least N exposures over at least A % of the tile
     el('span', '', g.twExp, '\u2265'); g.twN = el('input', 'eus-gfi', g.twExp); el('span', '', g.twExp, 'exposures on \u2265'); g.twA = el('input', 'eus-gfi', g.twExp); el('span', '', g.twExp, '% of the tile');
     g.twN.type = g.twA.type = 'number'; g.twN.min = 1; g.twN.max = 16; g.twN.value = 4; g.twA.min = 0; g.twA.max = 100; g.twA.value = 50;
@@ -536,22 +550,40 @@
   };
   // tile under the pointer: this tile (footprint polygon) first, then the nearest catalogue tile centre -> {here:true} | {t, k} | null
   var NOMAG = { cl: 1, sz: 1, hcg: 1, arp: 1, std: 1 };                                                    // groups without a useful magnitude: drawn whatever the zoom (clusters: below 60 deg)
-  var DSO_LABEL = { gal: 'galaxy', gc: 'globular cluster', pn: 'planetary nebula', cl: 'galaxy cluster (ACO)', nb: 'galactic nebula', hcg: 'Hickson compact group', arp: 'Arp galaxy', std: 'spectrophotometric standard star', sz: 'SZ / X-ray cluster' };
+  var DSO_LABEL = { clusters: 'galaxy cluster', gal: 'galaxy', gc: 'globular cluster', pn: 'planetary nebula', cl: 'galaxy cluster (ACO)', nb: 'galactic nebula', hcg: 'Hickson compact group', arp: 'Arp galaxy', std: 'spectrophotometric standard star', sz: 'SZ / X-ray cluster' };
   // links to the object's pages: SIMBAD always, NED where NED has the kind of object (galaxies, galaxy clusters; not Galactic objects) or where the resolver found it there
   function nedHref(n) { return 'https://ned.ipac.caltech.edu/byname?objname=' + encodeURIComponent(String(n).replace(/^ACO\s*S\s*(\d)/i, 'Abell S$1').replace(/^ACO\s*/i, 'Abell ')) + '&hconst=67.8&omegam=0.308&omegav=0.692&wmap=4&corr_z=1'; }
   function addLinks(parent, name, ned) {
     var a = el('a', '', parent, 'SIMBAD \u2197'); a.href = 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=' + encodeURIComponent(name); a.target = '_blank'; a.rel = 'noopener noreferrer';
     if (ned) { parent.appendChild(document.createTextNode(' \u00b7 ')); var b = el('a', '', parent, 'NED \u2197'); b.href = nedHref(ned === true ? name : ned); b.target = '_blank'; b.rel = 'noopener noreferrer'; }
   }
-  var FILT = { cl: 1, sz: 1, hcg: 1, arp: 1 };                                                   // groups the redshift / mass / catalogue filter applies to
-  function passF(f, o) {                                                                                   // unknown values fail a bound that is set
-    var z = o[10], M = o[11], c = o[12];
-    if (f.zmin !== null && !(typeof z === 'number' && z >= f.zmin)) return false;
-    if (f.zmax !== null && !(typeof z === 'number' && z <= f.zmax)) return false;
-    if (f.mmin !== null && !(typeof M === 'number' && M >= f.mmin)) return false;
-    if (f.mmax !== null && !(typeof M === 'number' && M <= f.mmax)) return false;
-    return !f.cat || !!((c | 0) & f.cat);
-  }
+  var FILT = { clusters: 1, cl: 1, sz: 1, std: 1 };                                              // groups with a catalogue menu and filters
+  function within(v, lo, hi) { return (lo === null && hi === null) || (typeof v === 'number' && (lo === null || v >= lo) && (hi === null || v <= hi)); }      // unknown values fail a bound that is set
+  var STD_LISTS = [['', 'All lists'], ['CALSPEC', 'CALSPEC', 'HST CALSPEC (STScI)'], ['Narayan WD', 'Narayan', 'Narayan et al. (2019), faint DA white dwarfs'], ['Suzuki/Cooke BB', 'Blackbody', 'Blackbody-like stars: Suzuki & Fukugita (2018), Cooke et al.']];      // value: as in the object's name
+  var CL_KIND = { 'SPT-SZ': 'SZ', 'SPT-ECS': 'SZ', PSZ2: 'SZ', ACT: 'SZ', MCXC: 'X-ray', MACS: 'X-ray', eRASS1: 'X-ray' };
+  // is the object shown? cluster catalogue / star list chosen under Sources, and the filters; noCat: filters only
+  P._srcKeep = function (g, grp, o, noCat) {
+    var f = g.flt;
+    if (grp === 'std') { var v = noCat ? '' : g.stdSel.value; return (!v || o[0].slice(-v.length - 2) === '(' + v + ')') && (!f || within(o[3], f.smin, f.smax)); }
+    if (grp !== 'cl' && grp !== 'sz') return true;
+    if (f && !(within(o[10], f.zmin, f.zmax) && within(o[11], f.mmin, f.mmax))) return false;
+    var c = noCat ? '' : g.clSel.value; if (!c) return true;
+    if (c === 'opt') return grp === 'cl';
+    if (c === 'abell' || c === 'aco') return grp === 'cl' && (parseInt(o[0].slice(4), 10) <= 2712) === (c === 'abell');      // Abell (1958): 1-2712; ACO (1989) adds 2713-4076 and the supplement S
+    var i = (g.cats || []).indexOf(c); return i >= 0 && !!((o[12] >> i) & 1);
+  };
+  P._clMenu = function (g) {                                                               // cluster catalogues, by kind; the SZ and X-ray ones as listed in the data file
+    var S = g.clSel, cur = S.value, G = {}; S.textContent = ''; var o0 = el('option', '', S, 'All catalogues'); o0.value = '';
+    function add(kind, val, name, title) { var p = G[kind]; if (!p) { p = G[kind] = el('optgroup', '', S); p.label = kind; } var o = el('option', '', p, name); o.value = val; if (title) o.title = title; }
+    add('Optical', 'opt', 'Abell + ACO'); add('Optical', 'abell', 'Abell', 'Abell (1958), numbers 1 to 2712'); add('Optical', 'aco', 'ACO', 'Abell, Corwin & Olowin (1989): southern clusters 2713 to 4076 and the supplement S');
+    (g.cats && g.cats.length ? g.cats : Object.keys(CL_KIND)).forEach(function (c) { if (c !== 'ACO') add(CL_KIND[c] || 'Other', c, c); });
+    S.value = cur; if (S.selectedIndex < 0) S.value = '';
+  };
+  P._srcSub = function (g) {                                                               // menus of the ticked sources; filters of sources that are off are dimmed
+    if (g.clSel) g.clSel.parentNode.style.display = g.layers.cl ? '' : 'none'; if (g.stdSel) g.stdSel.parentNode.style.display = g.layers.std ? '' : 'none';
+    if (g.fcl) { g.fcl.classList.toggle('eus-goff', !g.layers.cl); g.fst.classList.toggle('eus-goff', !g.layers.std); }
+  };
+  P._srcPick = function (g) { this._globeDraw(); if (g.twRes && FILT[g.twRes.cls]) this._globeTilesList(g, g.twRes.cls); };
   function propsTxt(g, o) {                                                                                // ' · z 0.52 · M500 6.0e14 Msun · SPT-SZ, PSZ2'
     var p = [];
     if (typeof o.z === 'number') p.push('z ' + o.z);
@@ -624,14 +656,12 @@
   // radius that shows the whole sky in a w x h canvas
   function fitR(mode, w, h) { return mode === 'hammer' ? 0.97 * Math.min(w / (4 * SQ2), h / (2 * SQ2)) : mode === 'twin' ? Math.min(w / 4.12, h / 2.06) : 0.48 * Math.min(w, h); }
   P._viewUI = function (g) {
-    var self = this, row = el('div', 'eus-gpar eus-gview', g.root); g.root.insertBefore(row, g.par);
+    var self = this, row = g.viewRow = el('div', 'eus-gpar eus-gview', g.root); g.root.insertBefore(row, g.par);
+    function fld(name) { var w = el('label', 'eus-gvf', row); el('b', 'eus-gmh', w, name); return el('select', 'eus-gsel2', w); }
     g.mode = MODES[this.opts.view] ? this.opts.view : 'globe'; g.frame = FRAMES[this.opts.frame] ? this.opts.frame : 'eq';
-    el('b', 'eus-gmh', row, 'View');
-    var sm = g.modeSel = el('select', 'eus-gsel2', row); Object.keys(MODES).forEach(function (k) { var o = el('option', '', sm, MODES[k]); o.value = k; }); sm.value = g.mode; sm.dataset.view = 'mode';
-    el('b', 'eus-gmh', row, 'Frame');
-    var sf = g.frameSel = el('select', 'eus-gsel2', row); Object.keys(FRAMES).forEach(function (k) { var o = el('option', '', sf, FRAMES[k].name); o.value = k; }); sf.value = g.frame; sf.dataset.view = 'frame';
-    el('b', 'eus-gmh', row, 'Preset');
-    var sp = g.presetSel = el('select', 'eus-gsel2', row); sp.dataset.view = 'preset';
+    var sm = g.modeSel = fld('View'); Object.keys(MODES).forEach(function (k) { var o = el('option', '', sm, MODES[k]); o.value = k; }); sm.value = g.mode; sm.dataset.view = 'mode';
+    var sf = g.frameSel = fld('Frame'); Object.keys(FRAMES).forEach(function (k) { var o = el('option', '', sf, FRAMES[k].name); o.value = k; }); sf.value = g.frame; sf.dataset.view = 'frame';
+    var sp = g.presetSel = fld('Preset'); sp.dataset.view = 'preset';
     [['', '\u2013'], ['polar', 'Pole'], ['equatorial', 'Equator']].forEach(function (P2) { var o = el('option', '', sp, P2[1]); o.value = P2[0]; });
     sp.title = 'Pole: centred on the nearer pole of the frame (front + back: north left, south right). Equator: centred on the equator at the current meridian (front + back: opposite sides)';
     sp.addEventListener('change', function () { if (sp.value) self.preset(sp.value); });
@@ -888,6 +918,7 @@
       if (c === hd) return;
       if (c === g.body) left.appendChild(c); else if (c === g.rd || c === g.rsdTxt || c === g.misNowTxt) under.appendChild(c); else ctl.appendChild(c);
     });
+    [g.viewRow, g.maps, g.sr, g.src, g.cf, g.tw, g.twList].reverse().forEach(function (c) { if (c) ctl.insertBefore(c, ctl.firstChild); });       // global settings first, then the surveys
     left.appendChild(under); g.root.appendChild(main); g.main = main; g.ctl = ctl;
     var tb = el('button', 'eus-dx eus-dctl', hd.querySelector('.eus-dbtns') || hd, '\u2630'); tb.type = 'button'; tb.title = 'Show or hide the controls'; tb.setAttribute('aria-label', 'Show or hide the controls');
     var bx = hd.querySelector('.eus-dbtns'); if (bx) bx.insertBefore(tb, bx.firstChild);
@@ -976,15 +1007,6 @@
 
   // ---- search: names and coordinates -> position -> covering tile
   // trig of every deep-sky object is stored once (o[4] = ra [rad], o[5] = cos dec, o[6] = sin dec, o[7..9] = unit vector for the quick visibility test): drawing 100,000 objects stays cheap
-  // the filter row appears when the data have redshifts; mass and catalogue boxes when they have masses / several catalogues
-  P._globeFilterUI = function (g, hasAttr, hasM, present) {
-    if (!hasAttr || !g.cf) return;
-    g.cf.style.display = ''; g.fmWrap.style.display = hasM ? '' : 'none';
-    var cats = (g.cats || []).map(function (c, i) { return [c, i]; }).filter(function (x) { return (present >> x[1]) & 1; });
-    g.fcat.textContent = ''; var o0 = el('option', '', g.fcat, 'All catalogues'); o0.value = '0';
-    cats.forEach(function (x) { var o = el('option', '', g.fcat, x[0]); o.value = String(1 << x[1]); });
-    g.fcat.style.display = cats.length > 1 ? '' : 'none';
-  };
   P._globeIndex = function (dso) {
     for (var k in dso) dso[k].forEach(function (o) { var d = o[2] * D2R; o[4] = o[1] * D2R; o[5] = Math.cos(d); o[6] = Math.sin(d); o[7] = o[5] * Math.cos(o[4]); o[8] = o[5] * Math.sin(o[4]); o[9] = o[6]; });
   };
@@ -1008,17 +1030,15 @@
       for (i = 0; i < n; i++) { var q = i * 9, mg = dv.getUint8(q + 8); a.push(['PGC ' + dv.getUint32(q + 4, true), dv.getUint16(q, true) / 65535 * 360, dv.getUint16(q + 2, true) / 65535 * 180 - 90, mg === 255 ? null : mg / 10]); }
     }
     for (k in add) { this._globeIndex({ x: add[k] }); D[k] = (D[k] || []).concat(add[k]); D[k].sort(function (p, q) { return (p[3] === null ? 99 : p[3]) - (q[3] === null ? 99 : q[3]); }); }
-    g.cats = j.cats || g.cats || []; var present = 0, hasM = false, hasAttr = false;
+    g.cats = j.cats || g.cats || []; this._clMenu(g);
     for (var ag in (j.attr || {})) {
-      var am = j.attr[ag]; hasAttr = true;
-      (D[ag] || []).forEach(function (o) { var at = am[o[0]]; if (at) { o[10] = at[0]; o[11] = at[1]; o[12] = at[2]; present |= at[2] | 0; if (at[1] !== null) hasM = true; } });
+      var am = j.attr[ag];
+      (D[ag] || []).forEach(function (o) { var at = am[o[0]]; if (at) { o[10] = at[0]; o[11] = at[1]; o[12] = at[2]; } });
     }
     g.names = (g.names || []).concat(j.names || []); g.nameIdx = null;
     if (j.releases) this._globeReleases(g, j.releases);
     if (j.ebv && j.ebv.png) this._globeEbv(g, j.ebv);;
-    ['sz'].forEach(function (k2) { if (g.togLb && g.togLb[k2] && D[k2] && D[k2].length) g.togLb[k2].style.display = ''; });
-    if (g.twSel) [].forEach.call(g.twSel.options, function (op) { op.hidden = !(D[op.value] && D[op.value].length); });
-    this._globeFilterUI(g, hasAttr, hasM, present);
+    if (g.twSel) [].forEach.call(g.twSel.options, function (op) { if (DSO_LABEL[op.value] && op.value !== 'clusters') op.hidden = !(D[op.value] && D[op.value].length); });        // groups the data file does not have
   };
   var CONST_LATIN = 'And Andromeda;Ant Antlia;Aps Apus;Aqr Aquarius;Aql Aquila;Ara Ara;Ari Aries;Aur Auriga;Boo Bootes;Cae Caelum;Cam Camelopardalis;Cnc Cancer;CVn Canes Venatici;CMa Canis Major;CMi Canis Minor;Cap Capricornus;Car Carina;Cas Cassiopeia;Cen Centaurus;Cep Cepheus;Cet Cetus;Cha Chamaeleon;Cir Circinus;Col Columba;Com Coma Berenices;CrA Corona Australis;CrB Corona Borealis;Crv Corvus;Crt Crater;Cru Crux;Cyg Cygnus;Del Delphinus;Dor Dorado;Dra Draco;Equ Equuleus;Eri Eridanus;For Fornax;Gem Gemini;Gru Grus;Her Hercules;Hor Horologium;Hya Hydra;Hyi Hydrus;Ind Indus;Lac Lacerta;Leo Leo;LMi Leo Minor;Lep Lepus;Lib Libra;Lup Lupus;Lyn Lynx;Lyr Lyra;Men Mensa;Mic Microscopium;Mon Monoceros;Mus Musca;Nor Norma;Oct Octans;Oph Ophiuchus;Ori Orion;Pav Pavo;Peg Pegasus;Per Perseus;Phe Phoenix;Pic Pictor;Psc Pisces;PsA Piscis Austrinus;Pup Puppis;Pyx Pyxis;Ret Reticulum;Sge Sagitta;Sgr Sagittarius;Sco Scorpius;Scl Sculptor;Sct Scutum;Ser Serpens;Sex Sextans;Tau Taurus;Tel Telescopium;Tri Triangulum;TrA Triangulum Australe;Tuc Tucana;UMa Ursa Major;UMi Ursa Minor;Vel Vela;Vir Virgo;Vol Volans;Vul Vulpecula';
   // normalised designation: 'ngc 0224', 'NGC224' -> 'NGC224'; 'Abell 2744' -> 'ACO2744'; 'Messier 51' -> 'M51'
@@ -1099,7 +1119,7 @@
     return { best: cand[0] || null, n: cand.length };
   };
   // ---- tiles that contain objects of one class
-  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'Other-mission footprints (ticked, field below)', 'footprint of another mission'], ['grb', 'Gamma-ray bursts (accurate positions)', 'gamma-ray burst']];
+  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['clusters', 'Galaxy clusters (menu above)', 'galaxy cluster'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Exposures (reference survey)', 'exposure depth'], ['mis', 'Other-mission footprints (ticked, field below)', 'footprint of another mission'], ['grb', 'Gamma-ray bursts (accurate positions)', 'gamma-ray burst']];
   // -> [{ id, parents: [survey, ...], n, names: [first objects], ra, dec, t, k }] sorted by the number of objects (then tile number); the footprint polygons are tested, with a declination-band index
   // releases the list covers: up to the highest ticked one (DR2 contains DR1, ...); DR1 when none is ticked
   P._relRange = function (g) {
@@ -1139,9 +1159,10 @@
         }
       });
     }
-    (grp === 'mis' ? this._misObjs(g) : grp === 'grb' ? this._trObjs(g) : /^r-/.test(grp) ? [] : sky.dso[grp] || []).forEach(function (o) {
+    var self3 = this, isSz = grp === 'clusters' ? new Set(sky.dso.sz || []) : null;
+    (isSz ? (sky.dso.cl || []).concat(sky.dso.sz || []) : grp === 'mis' ? this._misObjs(g) : grp === 'grb' ? this._trObjs(g) : /^r-/.test(grp) ? [] : sky.dso[grp] || []).forEach(function (o) {
       if (grp === 'gal' && (o[3] === null || o[3] > maglim)) return;
-      if (g.flt && FILT[grp] && !passF(g.flt, o)) return;
+      if (FILT[grp] && !self3._srcKeep(g, isSz ? (isSz.has(o) ? 'sz' : 'cl') : grp, o, grp === 'cl' || grp === 'sz')) return;
       var list = bands[Math.floor(o[2] / 2)]; if (!list) return;
       for (var q = 0; q < list.length; q++) {
         var r = list[q], dd = o[2] - r.t[2]; if (dd < r.ylo || dd > r.yhi) continue;
@@ -1345,7 +1366,7 @@
     }
     // deep-sky objects: galaxies, globular clusters, planetary nebulae, galaxy clusters (ACO), galactic nebulae
     if (sky.dso) {
-      var mlim = fov > 100 ? 9 : fov > 50 ? 11 : fov > 25 ? 12.5 : 99, lab = fov < 10;
+      var host = this, mlim = fov > 100 ? 9 : fov > 50 ? 11 : fov > 25 ? 12.5 : 99, lab = fov < 10;
       var v0 = PJ.cull.v[0], v1 = PJ.cull.v[1], v2 = PJ.cull.v[2], vmin = PJ.cull.cos;     // view centre (equatorial); cosine of the angular radius of the canvas
       ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.lineWidth = 1;
       [['gal', '#d08fd0', function (x, y) { ctx.moveTo(x + 4.5, y); ctx.ellipse(x, y, 4.5, 2.4, 0, 0, 6.2832); }],
@@ -1356,15 +1377,15 @@
        ['hcg', '#ff8fb8', function (x, y) { [[-3, -3], [3, -3], [-3, 3], [3, 3]].forEach(function (d) { ctx.moveTo(x + d[0] + 1.7, y + d[1]); ctx.arc(x + d[0], y + d[1], 1.7, 0, 6.2832); }); }],
        ['arp', '#7bd88f', function (x, y) { ctx.moveTo(x - 0.5, y); ctx.ellipse(x - 2.5, y, 3, 2, 0.5, 0, 6.2832); ctx.moveTo(x + 5.5, y); ctx.ellipse(x + 2.5, y, 3, 2, -0.5, 0, 6.2832); }],
        ['std', '#e6e9ff', function (x, y) { ctx.moveTo(x + 4.5, y); ctx.arc(x, y, 4.5, 0, 6.2832); ctx.moveTo(x - 7, y); ctx.lineTo(x - 2, y); ctx.moveTo(x + 2, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y - 2); ctx.moveTo(x, y + 2); ctx.lineTo(x, y + 7); }],
-       ['sz', '#ff7a2e', function (x, y) { ctx.moveTo(x + 5, y); ctx.arc(x, y, 5, 0, 6.2832); ctx.moveTo(x + 2, y); ctx.arc(x, y, 2, 0, 6.2832); }]].forEach(function (G) {
+       ['sz', '#ff4040', function (x, y) { ctx.moveTo(x + 5, y); ctx.arc(x, y, 5, 0, 6.2832); ctx.moveTo(x + 2, y); ctx.arc(x, y, 2, 0, 6.2832); }]].forEach(function (G) {
         if (!g.layers[G[0]] || !sky.dso[G[0]]) return;
-        var nomag = !!NOMAG[G[0]], flt = g.flt && FILT[G[0]] ? g.flt : null;
+        var nomag = !!NOMAG[G[0]], flt = !!FILT[G[0]];
         if ((G[0] === 'cl' || G[0] === 'sz') && fov >= 60) return;                                       // thousands of clusters: only when zoomed in
         ctx.strokeStyle = G[1]; ctx.fillStyle = G[1]; ctx.beginPath(); var names = [], arr = sky.dso[G[0]];
         for (var k = 0, nk = arr.length; k < nk; k++) {                      // sorted by magnitude (unknown last): stop at the limit
           var o = arr[k], m = o[3];
           if (!nomag && ((m !== null && m > mlim) || (m === null && mlim < 13))) break;
-          if (flt && !passF(flt, o)) continue;
+          if (flt && !host._srcKeep(g, G[0], o)) continue;
           if (o[7] * v0 + o[8] * v1 + o[9] * v2 < vmin) continue;                                         // outside the field of view (no trig needed)
           if (PJ.fast) { var dl = o[4] - s.lam, cl = Math.cos(dl), c = sp * o[6] + cp * o[5] * cl; if (c <= 0) continue;
             var x = cx - R * o[5] * Math.sin(dl), y = cy - R * (cp * o[6] - sp * o[5] * cl); }
@@ -1605,7 +1626,7 @@
   var MISSIONS = [['jwst', 'JWST', '#f2b84b'], ['hst', 'Hubble', '#6fa8ff'], ['xmm', 'XMM', '#ff6b6b'], ['chandra', 'Chandra', '#b48cff'], ['nustar', 'NuSTAR', '#7ee081']];
   var MIS_COL = {}; MISSIONS.forEach(function (m) { MIS_COL[m[0]] = m[2]; });
   var HL_FILL = 'rgba(40,220,255,.35)', HL_LINE = '#28dcff';                              // survey or mission under the pointer in the list, as for the Euclid tiles
-  P._hlOn = function (g, lb, key) {                                                       // hovering a checkbox highlights what that layer shows in the current view
+  P._hlOn = function (g, lb, key) {                                                       // hovering the checkbox of a survey or mission (never of sources) highlights its area in the current view
     var self = this; lb.addEventListener('mouseenter', function () { g.hlx = key; self._globeDraw(); }); lb.addEventListener('mouseleave', function () { g.hlx = null; self._globeDraw(); });
   };
   function rgba(hex, a) { return 'rgba(' + parseInt(hex.substr(1, 2), 16) + ',' + parseInt(hex.substr(3, 2), 16) + ',' + parseInt(hex.substr(5, 2), 16) + ',' + a + ')'; }
@@ -1835,20 +1856,19 @@
   function utcMin(ms) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
   P._trUI = function (g) {
     var self = this; if (this.opts.transients === false) return;
-    var row = el('div', 'eus-gpar eus-gtog eus-mis', g.root); g.root.insertBefore(row, g.leg);
-    el('b', 'eus-gmh', row, 'Transients');
+    var row = g.tog;                                                                       // two more sources
     g.trOn = { grb: false, gw: false }; g.tr = null; g.trLab = {};
-    [['grb', 'GRBs', GRB_COL, 'Gamma-ray bursts with a position to 10" (Swift XRT, UVOT), up to the date'],
-     ['gw', 'GW events', GW_COL, 'Gravitational-wave events (LIGO / Virgo / KAGRA, significant): 90 % region outlined, 50 % filled, up to the date']].forEach(function (L) {
+    [['grb', 'GRB', GRB_COL, 'Gamma-ray bursts with a position to 10" (Swift XRT, UVOT), up to the date'],
+     ['gw', 'GW', GW_COL, 'Gravitational-wave events (LIGO / Virgo / KAGRA, significant): 90 % region outlined, 50 % filled, up to the date']].forEach(function (L) {
       var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'tr-' + L[0]; cb.style.setProperty('--c', L[2]);
-      el('span', '', lb, L[1]); lb.title = L[3]; g.trLab[L[0]] = lb; g.trCb = g.trCb || {}; g.trCb[L[0]] = cb; self._hlOn(g, lb, 'tr-' + L[0]);
-      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; self._globeDraw(); });
+      el('span', '', lb, L[1]); lb.title = L[3]; g.trLab[L[0]] = lb; g.trCb = g.trCb || {}; g.trCb[L[0]] = cb;
+      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; self._globeDraw(); });
     });
-    var wl = el('label', 'eus-gp eus-trw', row); el('span', '', wl, 'Euclid × GRB within'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
+    var wl = el('label', 'eus-gsr1 eus-trw', g.sub); wl.style.display = 'none'; el('span', '', wl, 'Euclid × GRB within'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
     g.trWin.value = lsGet('eusurvey.grbwin', 30); el('span', '', wl, 'd'); wl.title = 'Note GRBs that Euclid observed during the burst or within this many days after it';
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.trWin.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     g.trWin.addEventListener('change', function () { var v = Math.max(1, Math.min(365, +g.trWin.value || 30)); g.trWin.value = v; lsSet('eusurvey.grbwin', v); self._trNote(g, true); });
-    var gr = g.gwRow = el('div', 'eus-gpar eus-misf', g.root); g.root.insertBefore(gr, g.leg); gr.style.display = 'none';
+    var gr = g.gwRow = el('label', 'eus-gsr1', g.sub); gr.style.display = 'none';
     el('span', '', gr, 'GW'); g.gwSel = el('select', 'eus-gsel2', gr); g.gwSel.dataset.view = 'gw-event';
     [['year', 'Last 12 months'], ['all', 'All significant events']].forEach(function (o) { var e = el('option', '', g.gwSel, o[1]); e.value = o[0]; });
     g.gwSel.addEventListener('change', function () {
@@ -1906,17 +1926,17 @@
   P._trDraw = function (g, ctx, proj, w, h) {
     if (!g.tr) return; var PJ = g.P, sel = g.gwSel.value, one = sel !== 'year' && sel !== 'all';
     var gws = this._trGws(g), grbs = this._trGrbs(g);
-    ctx.save(); var many = gws.length > 15, hgw = g.hlx === 'tr-gw', gcol = hgw ? HL_LINE : GW_COL;
+    ctx.save(); var many = gws.length > 15;
     gws.forEach(function (e) {
       var f = new Path2D(), o = new Path2D(), vis = true;
       (e.c50 || []).forEach(function (r) { var pts = []; for (var k = 0; k < r.length; k += 2) { var q = proj(r[k], r[k + 1]); if (!q[2]) { vis = false; return; } pts.push(q); }
         if (!vis || !pts.length) return; f.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (q) { f.lineTo(q[0], q[1]); }); f.closePath(); });
       (e.c90 || []).forEach(function (r) { ringPath(o, r, proj, w, true); });
-      ctx.globalAlpha = one ? 1 : 0.8; ctx.fillStyle = rgba(gcol, one ? 0.28 : 0.12); if (vis && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
-      ctx.strokeStyle = rgba(gcol, many ? (hgw ? 0.6 : 0.35) : 0.9); ctx.lineWidth = one ? 1.6 : 1; ctx.stroke(o);
+      ctx.globalAlpha = one ? 1 : 0.8; ctx.fillStyle = rgba(GW_COL, one ? 0.28 : 0.12); if (vis && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
+      ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 1.6 : 1; ctx.stroke(o);
       if (PJ.mode !== 'globe') { ctx.setLineDash([2, 2]); var o5 = new Path2D(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.stroke(o5); ctx.setLineDash([]); }
     });
-    ctx.globalAlpha = 1; ctx.fillStyle = g.hlx === 'tr-grb' ? HL_LINE : GRB_COL; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 0.8; g.trPts = [];
+    ctx.globalAlpha = 1; ctx.fillStyle = GRB_COL; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 0.8; g.trPts = [];
     grbs.forEach(function (x) {
       var q = proj(x.ra, x.dec); if (!q[2] || q[0] < -8 || q[0] > w + 8 || q[1] < -8 || q[1] > h + 8) return;
       var s = 4.5; ctx.beginPath(); ctx.moveTo(q[0], q[1] - s); ctx.lineTo(q[0] + 1.3, q[1] - 1.3); ctx.lineTo(q[0] + s, q[1]); ctx.lineTo(q[0] + 1.3, q[1] + 1.3);
@@ -2385,6 +2405,7 @@
     this._legHere(g); this._globeDraw();
   };
   P.setLayer = function (name, on) {
+    if (name === 'sz') name = 'cl';                                                          // SZ / X-ray clusters: part of the galaxy clusters
     var g = this._gd, cb = g.root.querySelector('input[data-layer="' + name + '"]');
     if (!cb) throw new Error("Unknown layer '" + name + "'");
     if (cb.checked !== !!on) cb.click();
@@ -2412,12 +2433,12 @@
     '.eus-ginfo{position:absolute;left:8px;top:6px;color:#9fb0c3;font-size:11px;pointer-events:none}' +
     '.eus-gsr{display:flex;gap:6px;padding:5px 8px;border-bottom:1px solid #ffffff20}.eus-gqw{position:relative;flex:1;display:flex;min-width:0}.eus-gqw .eus-gq{flex:1;min-width:0;padding-right:24px}' +
     '.eus-gqx{position:absolute;right:3px;top:50%;transform:translateY(-50%);border:0;background:none;color:#9aa4ae;cursor:pointer;font-size:13px;line-height:1;padding:3px 5px}.eus-gqx:hover{color:#fff}.eus-rsdlive{border-color:#5fd0ff!important;color:#5fd0ff!important}' +
-    '.eus-gq,.eus-gtws,.eus-gfc{flex:1;min-width:0;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:12px sans-serif;padding:4px 7px}' +
-    '.eus-gq:focus,.eus-gfc:focus{outline:none;border-color:#28dcff}' +
+    '.eus-gq,.eus-gtws{flex:1;min-width:0;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:12px sans-serif;padding:4px 7px}' +
+    '.eus-gq:focus{outline:none;border-color:#28dcff}' +
     '.eus-gqb{background:#16222e;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:12px sans-serif;padding:3px 10px;cursor:pointer}' +
     '.eus-gqb:hover{border-color:#28dcff}' +
-    '.eus-gtw,.eus-gcf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid #ffffff20;color:#b9c0c9}' +
-    '.eus-gtws,.eus-gfc{flex:0 1 auto;min-width:0}' +
+    '.eus-gtw{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid #ffffff20;color:#b9c0c9}' +
+    '.eus-gtw .eus-gtws{flex:1 1 130px;font-size:11px;padding:2px 4px}.eus-gtw{font-size:11px}.eus-gtw>span:first-child{font-weight:600;color:#8fa3b8}' +
     '.eus-gtwm{flex:1 1 120px;color:#ff7ad9}' +
     '.eus-gtl{max-height:none;min-height:min(150px,30vh);flex:0 1 auto;overflow:auto;border-bottom:1px solid #ffffff20;font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#b9c0c9}' +
     '.eus-gtt{border-collapse:collapse;width:100%}' +
@@ -2427,7 +2448,7 @@
     '.eus-gtr{cursor:pointer}' +
     '.eus-gtr:hover{background:#ffffff14}' +
     '.eus-gtid{color:#ff7ad9}' +
-    '.eus-gcf input.eus-gfi{width:52px;margin:0 2px;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:12px sans-serif;padding:3px 5px}' +
+    '.eus-gcf input.eus-gfi{width:38px;margin:0;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
     '.eus-gcf input.eus-gfi:focus{outline:none;border-color:#28dcff}' +
     '.eus-gtz{color:#8fa3b8}' +
     '.eus-gtp{user-select:text;-webkit-user-select:text;cursor:text}' +
@@ -2446,6 +2467,10 @@
     '.eus-gcred{position:absolute;right:6px;bottom:4px;font-size:10px;color:#ffffffa0;pointer-events:none;text-shadow:0 0 3px #000}.eus-gcred a{color:inherit;pointer-events:auto}.eus-gtwin{display:inline-flex;gap:6px;align-items:center}.eus-gsel2{background:#0d1117;color:#d0d6dd;border:1px solid #ffffff30;border-radius:4px;font-size:11px;padding:1px 3px}.eus-gpsep{flex-basis:100%;height:0}.eus-gpspec span{font-style:italic}.eus-rgrp{display:contents}.eus-gprel span{font-weight:600}' +
     '.eus-gpar{display:flex;flex-wrap:wrap;gap:3px 12px;padding:5px 10px;border-top:1px solid #ffffff20;color:#b9c0c9;font-size:11px}' +
     '.eus-gp{display:flex;align-items:center;gap:4px;cursor:pointer}' +
+    '.eus-gview{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px 10px}.eus-gvf{display:flex;flex-direction:column;gap:2px;min-width:0}.eus-gvf select{width:100%}.eus-gview .eus-gtwin{grid-column:1/-1}' +
+    '.eus-gov{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px}.eus-gov .eus-gmh{grid-column:1/-1}.eus-gsrc{display:block}.eus-gtog{column-gap:12px}.eus-gsrc .eus-gtog{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:3px 10px;margin-top:3px}' +
+    '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsrc input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
+    '.eus-gcf{justify-content:space-between}.eus-gfr{flex:1 1 100%;display:grid;grid-template-columns:84px 1fr;align-items:center;gap:4px 6px;margin-top:2px}.eus-gfn{color:#8fa3b8}.eus-gfp{grid-column:2;display:flex;align-items:center;gap:4px}.eus-gfp>span:first-child{min-width:32px}.eus-gfu{white-space:nowrap}.eus-goff{opacity:.5}.eus-gcf input.eus-gbad{border-color:#ff6b6b}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
     '.eus-gdesel:hover{border-color:#ffffff70;color:#fff}' +
     '.eus-gp .eus-cb{width:11px;height:11px}' +
@@ -2464,7 +2489,7 @@
     '.eus-dlg{position:absolute;display:none;flex-direction:column;background:#0e141bf5;border:1px solid #ffffff40;border-radius:6px;box-shadow:0 6px 24px #000a;overflow:hidden;resize:both;min-width:300px;min-height:160px;max-width:100%;user-select:text;-webkit-user-select:text;font-size:12.5px}' +
     '.eus-dh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px 6px 12px;background:#1b2735;font-weight:600;cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}' +
     '.eus-dt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-    '@media (pointer:coarse){.eus-dx{min-width:38px;min-height:38px;font-size:20px!important}.eus-dbtn,.eus-dlg a.eus-dbtn{padding:9px 16px}.eus-gq,.eus-gtws,.eus-gfc,.eus-gqb,.eus-gcf input.eus-gfi{font-size:16px;min-height:38px}}' +
+    '@media (pointer:coarse){.eus-dx{min-width:38px;min-height:38px;font-size:20px!important}.eus-dbtn,.eus-dlg a.eus-dbtn{padding:9px 16px}.eus-gq,.eus-gtws,.eus-gqb,.eus-gcf input.eus-gfi{font-size:16px;min-height:38px}}' +
     '.eus-dpop{font-size:21px!important;font-weight:700;line-height:1;padding:0 6px!important}' +
     '.eus-dx{border:0;background:none;color:#cfd8e3;font-size:14px;cursor:pointer;padding:0 4px}' +
     '.eus-dx:hover{color:#fff}' +
