@@ -1668,8 +1668,8 @@
   // come from the mission's published schedule (JWST: the DAWN JWST Archive tables), matched to the planned footprints by program and observation.
   var MISSIONS = [['jwst', 'JWST', '#f2b84b'], ['hst', 'Hubble', '#6fa8ff'], ['xmm', 'XMM', '#ff6b6b'], ['chandra', 'Chandra', '#b48cff'], ['nustar', 'NuSTAR', '#7ee081']];
   var MIS_COL = {}; MISSIONS.forEach(function (m) { MIS_COL[m[0]] = m[2]; });
-  var HL_FILL = 'rgba(40,220,255,.35)', HL_LINE = '#28dcff';                              // survey or mission under the pointer in the list, as for the Euclid tiles
-  P._hlOn = function (g, lb, key) {                                                       // hovering the checkbox of a survey or mission (never of sources) highlights its area in the current view
+  var HL_FILL = 'rgba(40,220,255,.35)', HL_LINE = '#28dcff';                              // survey part or field under the pointer in the menu, as for the Euclid tiles
+  P._hlOn = function (g, lb, key) {                                                       // hovering a part of a survey highlights its area in the current view; never whole surveys, missions or sources
     var self = this; lb.addEventListener('mouseenter', function () { g.hlx = key; self._globeDraw(); }); lb.addEventListener('mouseleave', function () { g.hlx = null; self._globeDraw(); });
   };
   function rgba(hex, a) { return 'rgba(' + parseInt(hex.substr(1, 2), 16) + ',' + parseInt(hex.substr(3, 2), 16) + ',' + parseInt(hex.substr(5, 2), 16) + ',' + a + ')'; }
@@ -1698,32 +1698,53 @@
     if (!g.misTick) g.misTick = setInterval(function () { if (g.misNowTxt.style.display !== 'none') { self._misNowText(g); } }, 1000);
   };
   // the missions of one container: checkboxes (a single one: in the header), Planned, and the choice of a field or of program numbers once the data are there
+  function misSelOf(name, ms, progs, cone) { return { name: name, ms: ms, progs: progs.reduce(function (o, p) { o[p] = 1; return o; }, {}), cone: cone ? [vec(cone[0], cone[1]), Math.cos(cone[2] * D2R)] : null }; }
+  // the field menu: an own list in place of the browser's select menu, which reports no hovering; the hidden select keeps the choice
+  P._misFieldMenu = function (g, fr, sel) {
+    var self = this, bt = el('button', 'eus-gsel2 eus-misfb', fr), ls = el('div', 'eus-misfl', fr); bt.type = 'button'; bt.setAttribute('aria-label', 'Field'); ls.style.display = 'none';
+    function hov(f) { var h = f ? misSelOf(f.name, { jwst: 1 }, f.programs, f.cone) : null; if (h || g.hlSel) { g.hlSel = h; self._globeDraw(); } }
+    function open(o) { ls.style.display = o ? '' : 'none'; bt.setAttribute('aria-expanded', String(o)); if (!o) hov(null); }
+    g.misFShow = function () { var o = sel.options[sel.selectedIndex]; bt.textContent = (o ? o.textContent : 'All programs') + ' \u25be'; [].forEach.call(ls.children, function (b, i) { b.classList.toggle('eus-on', i === sel.selectedIndex); }); };
+    g.misFFill = function () {
+      var F = self._misFields(g); ls.textContent = ''; hov(null);
+      [].forEach.call(sel.options, function (o, i) {
+        var b = el('button', '', ls, o.textContent), f = F[i - 1]; b.type = 'button'; if (o.title) b.title = o.title;
+        b.addEventListener('click', function () { open(false); bt.focus(); sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+        ['mouseenter', 'focus'].forEach(function (e) { b.addEventListener(e, function () { hov(f); }); }); ['mouseleave', 'blur'].forEach(function (e) { b.addEventListener(e, function () { hov(null); }); });
+      });
+      g.misFShow();
+    };
+    bt.addEventListener('click', function () { open(ls.style.display === 'none'); });
+    fr.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ls.style.display !== 'none') { e.stopPropagation(); open(false); bt.focus(); } });
+    open(false); g.misFShow();
+  };
   P._misSec = function (g, S) {
     var self = this, ms = S.def.ms, row = el('div', 'eus-gpar eus-gtog eus-mis', S.body), box = {};
     ms.forEach(function (m) {
       var M0 = MISSIONS.filter(function (x) { return x[0] === m; })[0], lb = S.single ? S.head : el('label', 'eus-gp', row), cb = S.single ? S.cb : el('input', 'eus-cb', lb);
       cb.type = 'checkbox'; cb.dataset.layer = 'mis-' + m; cb.style.setProperty('--c', M0[2]); if (!S.single) el('span', '', lb, M0[1]);
       lb.title = 'Observations of ' + M0[1] + ' up to the date (filled); with "Planned", later and planned ones as outlines'; g.misLab[m] = lb;
-      g.misOn[m] = g.misPl[m] = false; self._hlOn(g, lb, 'mis-' + m);
+      g.misOn[m] = g.misPl[m] = false;
       cb.addEventListener('change', function () { g.misOn[m] = cb.checked; if (cb.checked) self._misLoad(g, m); self._misNowText(g); self._globeDraw(); });
     });
     var lp = el('label', 'eus-gp', row), cp = el('input', 'eus-cb', lp); cp.type = 'checkbox'; cp.dataset.layer = 'mis-planned-' + S.def.key; cp.style.setProperty('--c', '#8fa3b8'); el('span', '', lp, 'Planned');
     lp.title = 'Also pointings after the date and approved ones not yet scheduled (outlines)';
     cp.addEventListener('change', function () { ms.forEach(function (m) { g.misPl[m] = cp.checked; }); self._globeDraw(); });
     var fr = el('div', 'eus-gpar eus-misf', S.body), sel = null, prog; fr.style.display = 'none';
-    if (ms.indexOf('jwst') >= 0) { el('span', '', fr, 'Field'); sel = g.misFSel = el('select', 'eus-gsel2', fr); sel.dataset.view = 'mis-field'; }      // named surveys: so far only JWST has them
+    if (ms.indexOf('jwst') >= 0) { el('span', '', fr, 'Field'); sel = g.misFSel = el('select', '', fr); sel.dataset.view = 'mis-field'; sel.style.display = 'none'; this._misFieldMenu(g, fr, sel); }      // named surveys: so far only JWST has them
     prog = el('input', 'eus-gfi eus-misp', fr); prog.placeholder = sel ? 'or programs: 1727, 5105' : 'proposal numbers'; prog.setAttribute('aria-label', sel ? 'Program numbers' : 'Proposal numbers');
     var msg = el('span', 'eus-gtwm', fr), say = ms.map(function (m) { return (g.misSay[m] = el('div', 'eus-gpar eus-missay', S.body)); });
     ms.forEach(function (m) { box[m] = 1; g.misSay[m].row = fr; });
-    g.misPick.push(function () { prog.value = ''; if (sel) sel.value = ''; msg.textContent = ''; });
+    g.misPick.push(function () { prog.value = ''; if (sel) { sel.value = ''; g.misFShow(); } msg.textContent = ''; });
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { prog.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') pick(); }); });
     var reset = g.misPick[g.misPick.length - 1];
     function pick(field) {                                                                   // one choice at a time: a new one clears the other containers' boxes
       var progs = null, name = '', cone = null, t = prog.value.trim();
       if (field && sel.value !== '') { var F = self._misFields(g)[+sel.value]; progs = F.programs; name = F.name; cone = F.cone || null; prog.value = ''; }
       else if (!field && t) { progs = t.split(/[^0-9]+/).filter(Boolean).map(Number); name = 'program' + (progs.length > 1 ? 's ' : ' ') + progs.join(', '); if (sel) sel.value = ''; }
+      if (sel) g.misFShow();
       g.misPick.forEach(function (f) { if (f !== reset) f(); });
-      g.misSel = progs && progs.length ? { name: name, ms: box, progs: progs.reduce(function (o, p) { o[p] = 1; return o; }, {}), cone: cone && [vec(cone[0], cone[1]), Math.cos(cone[2] * D2R)] } : null;
+      g.misSel = progs && progs.length ? misSelOf(name, box, progs, cone) : null;
       var it = self._misItems(g, true); msg.textContent = g.misSel ? it.length + ' footprints' + (it.length ? '' : ' (switch on Planned or move the date for planned ones)') : '';
       if (g.misSel && it.length) { var c = self._misCentre(it); g.searched = true; self._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: Math.max(1.5, Math.min(60, c[2] * 2.6)) }); }
       if (g.twRes && g.twRes.cls === 'mis') self._globeTilesList(g, 'mis');
@@ -1735,7 +1756,7 @@
   P._misFieldsUI = function (g) {
     var s = g.misFSel, cur = s.value; s.textContent = ''; var o = el('option', '', s, 'All programs'); o.value = '';
     this._misFields(g).forEach(function (f, i) { var e = el('option', '', s, f.name); e.value = String(i); if (f.note) e.title = f.note; });
-    s.value = cur;
+    s.value = cur; g.misFFill();
   };
   P._misLoad = function (g, m) {
     var self = this, M = g.mis[m]; if (M) return M.p;
@@ -1832,16 +1853,16 @@
   P._misDraw = function (g, ctx, proj, w, h, fov) {
     if (!g.mis) return; var its = this._misItems(g, false); if (!its.length) return;
     var PJ = g.P, v = PJ.cull.v, vmin = PJ.mode === 'globe' ? PJ.cull.cos : -2, d = this._misDate(g), pxr = PJ.R * 1, sel = g.misSel;
-    var by = {}, selF = new Path2D(), selL = new Path2D(), sdots = [];
+    var by = {}, selF = new Path2D(), selL = new Path2D(), sdots = [], hs = g.hlSel, hF = new Path2D(), hL = new Path2D(), hdots = [];      // sel: the chosen field, hs: the one hovered in the menu
     for (var i = 0; i < its.length; i++) {
       var it = its[i], c = it.c, B = by[it.m] || (by[it.m] = { fillP: new Path2D(), lineP: new Path2D(), dots: [] }), fillP = B.fillP, lineP = B.lineP, dots = B.dots, dd = c[0] * v[0] + c[1] * v[1] + c[2] * v[2];
       if (dd < vmin - it.rad) continue;
-      var hl = sel && this._misInSel(sel, it), done = it.t <= d;
+      var hl = sel && this._misInSel(sel, it), done = it.t <= d, hv = hs && this._misInSel(hs, it);
       if (it.rad * pxr < 1.2) {                                                                // smaller than a pixel or two: a dot
         var q = proj((Math.atan2(c[1], c[0]) * R2D + 360) % 360, Math.asin(c[2]) * R2D); if (!q[2]) continue;
-        (hl ? sdots : dots).push(q[0], q[1], done ? 1 : 0); continue;
+        (hv ? hdots : hl ? sdots : dots).push(q[0], q[1], done ? 1 : 0); continue;
       }
-      var P2 = hl ? (done ? selF : selL) : (done ? fillP : lineP), poly = it.poly, n = poly.length / 2, pts = [], ok = true;
+      var P2 = hv ? (done ? hF : hL) : hl ? (done ? selF : selL) : (done ? fillP : lineP), poly = it.poly, n = poly.length / 2, pts = [], ok = true;
       for (var k = 0; k < n; k++) { var p = proj(poly[2 * k], poly[2 * k + 1]); if (!p[2]) { ok = false; break; } pts.push(p); }
       if (!ok || !PJ.quadOk(pts)) continue;
       P2.moveTo(pts[0][0], pts[0][1]); for (k = 1; k < n; k++) P2.lineTo(pts[k][0], pts[k][1]); P2.lineTo(pts[0][0], pts[0][1]);
@@ -1854,11 +1875,10 @@
       ctx.setLineDash([3, 2]); ctx.strokeStyle = rgba(col, 0.75); ctx.stroke(B.lineP); ctx.setLineDash([]);
       dotsDraw(B.dots, rgba(col, 0.9), rgba(col, 0.45));
     });
-    var H = /^mis-/.test(g.hlx || '') && by[g.hlx.slice(4)];
-    if (H) { ctx.globalAlpha = 1; ctx.fillStyle = HL_FILL; ctx.strokeStyle = HL_LINE; ctx.fill(H.fillP); ctx.stroke(H.fillP); ctx.setLineDash([3, 2]); ctx.stroke(H.lineP); ctx.setLineDash([]); dotsDraw(H.dots, HL_LINE, 'rgba(40,220,255,.6)'); }
     ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(255,224,140,.55)'; ctx.strokeStyle = '#ffe08c'; ctx.lineWidth = 1.4; ctx.fill(selF); ctx.stroke(selF);
     ctx.setLineDash([3, 2]); ctx.stroke(selL); ctx.setLineDash([]);
     dotsDraw(sdots, '#ffe08c', 'rgba(255,224,140,.6)');
+    if (hs) { ctx.fillStyle = HL_FILL; ctx.strokeStyle = HL_LINE; ctx.fill(hF); ctx.stroke(hF); ctx.setLineDash([3, 2]); ctx.stroke(hL); ctx.setLineDash([]); for (i = 0; i < hdots.length; i += 3) { ctx.fillStyle = HL_LINE; ctx.fillRect(hdots[i] - 2, hdots[i + 1] - 2, 4, 4); } }
     ctx.restore();
     var self = this; Object.keys(g.mis).forEach(function (m) {                               // where the telescope points at the date: its icon
       if (!g.misOn[m]) return; var n = self._misNow(g, m); if (!n || n.ra == null) return;
@@ -2519,6 +2539,8 @@
     '.eus-sec{border-top:1px solid #ffffff20}.eus-sech{display:flex;align-items:center;gap:6px;padding:5px 10px;cursor:pointer;font-size:12px;user-select:none;-webkit-user-select:none}.eus-sech:hover{background:#ffffff0c}.eus-seca{width:10px;color:#8fa3b8}' +
     '.eus-sect{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:600;color:#d0d6dd;cursor:pointer}.eus-secn{margin-left:auto;color:#8fa3b8;font-size:11px}.eus-secb{display:none;padding-bottom:4px}.eus-open>.eus-secb{display:block}.eus-open>.eus-sech{background:#ffffff08}' +
     '.eus-secb>.eus-gpar,.eus-secb>.eus-gtw{border-top:0;padding:4px 10px 4px 26px}.eus-secb>.eus-missay{color:#8fa3b8;padding-top:0}.eus-secb>.eus-missay:empty{display:none}.eus-secb>.eus-gtl{max-height:320px;border-top:1px solid #ffffff20}.eus-stale .eus-sect{color:#f0b040}' +
+    '.eus-misf .eus-misfb{flex:1 0 200px;min-width:0;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eus-misfl{flex-basis:100%;max-height:220px;overflow-y:auto;border:1px solid #ffffff30;border-radius:4px;background:#0b1118}' +
+    '.eus-misfl button{display:block;width:100%;text-align:left;background:none;border:0;padding:3px 8px;color:#d0d6dd;font:11px sans-serif;cursor:pointer}.eus-misfl button:hover,.eus-misfl button:focus{background:#28dcff22;outline:none}.eus-misfl .eus-on{color:#ffe08c}' +
     '.eus-cb:indeterminate{background:linear-gradient(var(--c),var(--c)) center/7px 2px no-repeat}' +
     '.eus-gview{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px 10px}.eus-gvf{display:flex;flex-direction:column;gap:2px;min-width:0}.eus-gvf select{width:100%}.eus-gview .eus-gtwin{grid-column:1/-1}' +
     '.eus-gov{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px}.eus-gov .eus-gmh{grid-column:1/-1}.eus-gsrc{display:block}.eus-gtog{column-gap:12px}.eus-gsrc .eus-gtog{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:3px 10px;margin-top:3px}' +

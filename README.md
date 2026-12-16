@@ -104,6 +104,7 @@ executed ones (from MAST), merged per observation and instrument, about 18,000 f
 (3 MB, 1 MB compressed). Pointings up to the date of the time slider are filled, later and planned ones are outlines
 ("Planned", one per container). The "Field" menu picks named surveys (NEXUS, NEP Time-Domain Field, COSMOS-Web, PRIMER, JADES, ...; listed
 in `python/eusurvey/jwst_fields.py`; a survey spread over several areas gets one entry per area) or program numbers (Hubble and X-ray: proposal numbers);
+hovering a field in the open menu highlights it in the current view (whole surveys and missions are never highlighted);
 "Tiles with: Other-mission footprints" lists the Euclid tiles they overlap. The line under the map says where JWST
 observes at the date ("JWST now: ..."), from the STScI weekly observing schedules, and the map marks it; a click centres
 on it. The page fetches only the manifests and the files whose hash changed since the last visit (browser cache).
