@@ -447,7 +447,11 @@
     if (!ps) { ps = g.relSub = {}; Object.keys(g.sky.tiles).forEach(function (k) { if (REL[k] || k === 'F-014') return; g.sky.tiles[k].forEach(function (t) { if (!ps[t[0]]) ps[t[0]] = k; }); }); }
     function inSub(t) { return sel[ps[t[0]] || 'EWS'] !== false; }                     // release tiles outside the DR1 tiling are wide-survey (EWS) tiles
     Object.keys(g.sky.tiles).forEach(function (k) { if (REL[k] || g.off[k]) return; g.sky.tiles[k].forEach(function (t) { seen[t[0]] = 1; }); });
+    var whole = [], had = {}; g.relAll = {};                                              // all tiles of a release, with those of the earlier ones, in the surveys that are ticked: for its highlight
+    function more(t) { if (!had[t[0]]) { had[t[0]] = 1; whole.push(t); } }
+    Object.keys(g.sky.tiles).forEach(function (k) { if (!REL[k] && k !== 'F-014' && sel[k] !== false) g.sky.tiles[k].forEach(more); });
     g.rel.order.forEach(function (name) {
+      g.rel.added[name].forEach(function (t) { if (inSub(t)) more(t); }); g.relAll[name] = whole.slice();
       cum = cum.concat(g.rel.added[name]);
       g.sky.tiles[name] = g.off[name] ? cum : cum.filter(function (t) { return !seen[t[0]] && inSub(t); });
       if (!g.off[name]) cum.forEach(function (t) { if (inSub(t)) seen[t[0]] = 1; });
@@ -1493,7 +1497,7 @@
     });
     if (g.hl && sky.tiles[g.hl] && !g.off[g.hl]) {
       ctx.beginPath();
-      sky.tiles[g.hl].forEach(function (t) {
+      (REL[g.hl] && g.relAll ? g.relAll[g.hl] : sky.tiles[g.hl]).forEach(function (t) {                    // a release: all of it, also what the earlier ones already show
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
         if (!big && edge < 2) { ctx.rect(q[0] - 1, q[1] - 1, 2, 2); return; }
         var f = self._tileCorners(g, t); if (!f) return;
