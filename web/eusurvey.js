@@ -706,7 +706,7 @@
       var S = g.sec[k], txt = '';
       if (!S.single) {
         var all = this._secBoxes(S).filter(function (b) { return !/^DR\d/.test(b.dataset.parent || ''); }), n = all.filter(function (b) { return b.checked; }).length;      // the releases are not counted: they choose among the surveys' tiles
-        S.cb.checked = n > 0 && n === all.length; S.cb.indeterminate = n > 0 && n < all.length; if (n && !S.open) txt = n + ' on';
+        S.cb.checked = n > 0; if (n && !S.open) txt = n + ' on';
       }
       if ((S.def.ms || []).some(function (m) { return g.misOn && g.misOn[m] && g.mis[m] && !g.mis[m].ok; })) txt = 'loading \u2026'; else if (S.err) txt = 'not available';
       if (S.note.textContent !== txt) S.note.textContent = txt;
@@ -2585,7 +2585,6 @@
     '.eus-secb>.eus-gpar,.eus-secb>.eus-gtw{border-top:0;padding:4px 10px 4px 26px}.eus-secb>.eus-missay{color:#8fa3b8;padding-top:0}.eus-secb>.eus-missay:empty{display:none}.eus-secb>.eus-gtl{max-height:320px;border-top:1px solid #ffffff20}.eus-stale .eus-sect{color:#f0b040}' +
     '.eus-misf .eus-misfb{flex:1 0 200px;min-width:0;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eus-misfl{flex-basis:100%;max-height:220px;overflow-y:auto;border:1px solid #ffffff30;border-radius:4px;background:#0b1118}' +
     '.eus-misfl button{display:block;width:100%;text-align:left;background:none;border:0;padding:3px 8px;color:#d0d6dd;font:11px sans-serif;cursor:pointer}.eus-misfl button:hover,.eus-misfl button:focus{background:#28dcff22;outline:none}.eus-misfl .eus-on{color:#ffe08c}' +
-    '.eus-cb:indeterminate{background:linear-gradient(var(--c),var(--c)) center/7px 2px no-repeat}' +
     '.eus-gview{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px 10px}.eus-gvf{display:flex;flex-direction:column;gap:2px;min-width:0}.eus-gvf select{width:100%}.eus-gview .eus-gtwin{grid-column:1/-1}' +
     '.eus-gov{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px}.eus-gov .eus-gmh{grid-column:1/-1}.eus-gsrc{display:block}.eus-gtog{column-gap:12px}.eus-gsrc .eus-gtog{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:3px 10px;margin-top:3px}' +
     '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsrc input.eus-gfi,.eus-misf input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
