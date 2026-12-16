@@ -20,7 +20,7 @@
   {
    "key": "hlwas_medium",
    "name": "Roman HLWAS medium",
-   "color": "#c792ea",
+   "color": "#ff8a5c",
    "n": 66048,
    "area_deg2": 2860.7,
    "rings": 2,
@@ -29,7 +29,7 @@
   {
    "key": "hlwas_deep",
    "name": "Roman HLWAS deep",
-   "color": "#ffd166",
+   "color": "#ff8a5c",
    "n": 726,
    "area_deg2": 27.9,
    "rings": 2,
@@ -38,7 +38,7 @@
   {
    "key": "hltds",
    "name": "Roman HLTDS",
-   "color": "#ff5fa2",
+   "color": "#ff8a5c",
    "n": 532,
    "area_deg2": 28.0,
    "rings": 3,
@@ -47,7 +47,7 @@
   {
    "key": "gps",
    "name": "Roman Galactic Plane",
-   "color": "#9be564",
+   "color": "#ff8a5c",
    "n": 7331,
    "area_deg2": 853.2,
    "rings": 1,
@@ -56,7 +56,7 @@
   {
    "key": "gbtds",
    "name": "Roman Galactic Bulge TDS",
-   "color": "#f25f5c",
+   "color": "#ff8a5c",
    "n": 106,
    "area_deg2": 3.4,
    "rings": 1,

@@ -36,12 +36,13 @@ WFI_X, WFI_Y = 0.80, 0.42                     # degrees: approximate outer exten
 PA_OFFSET = 90.0                              # PA_Y = PA + 90 for the .sim.ecsv tables (their PA is not the Y-axis angle; see build check)
 BASE = 'https://raw.githubusercontent.com/spacetelescope/roman_notebooks/main/notebooks/footprint_visualization/aux_data/'
 # key, label, colour, source table, tier test on TARGET_NAME
+# one orange for all; the viewer tells overlapping surveys apart by fill opacity (ROMAN_SV in eusurvey.js)
 SURVEYS = [('hlwas_wide', 'Roman HLWAS wide', '#ff8a5c', 'hlwas', lambda n: n.startswith('HLWAS-wide')),
-           ('hlwas_medium', 'Roman HLWAS medium', '#c792ea', 'hlwas', lambda n: n.startswith('HLWAS-medium')),
-           ('hlwas_deep', 'Roman HLWAS deep', '#ffd166', 'hlwas', lambda n: not n.startswith('HLWAS-')),
-           ('hltds', 'Roman HLTDS', '#ff5fa2', 'hltds', None),
-           ('gps', 'Roman Galactic Plane', '#9be564', 'gps', None),
-           ('gbtds', 'Roman Galactic Bulge TDS', '#f25f5c', 'gbtds', None)]
+           ('hlwas_medium', 'Roman HLWAS medium', '#ff8a5c', 'hlwas', lambda n: n.startswith('HLWAS-medium')),
+           ('hlwas_deep', 'Roman HLWAS deep', '#ff8a5c', 'hlwas', lambda n: not n.startswith('HLWAS-')),
+           ('hltds', 'Roman HLTDS', '#ff8a5c', 'hltds', None),
+           ('gps', 'Roman Galactic Plane', '#ff8a5c', 'gps', None),
+           ('gbtds', 'Roman Galactic Bulge TDS', '#ff8a5c', 'gbtds', None)]
 
 
 def fetch(raw_dir, log=print):
