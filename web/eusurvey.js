@@ -227,7 +227,7 @@
     this._srcSub(g);
     // tiles that contain a class of objects (planetary nebula, Abell cluster, globular cluster, ...): listed, outlined on the globe, copyable
     g.tw = el('div', 'eus-gtw', g.root); g.root.insertBefore(g.tw, g.body);
-    el('span', '', g.tw, 'Tiles with');
+    el('span', '', g.tw, 'Tiles with').title = 'Tiles of EWS and EDS, as ticked under "Reference survey", in the ticked data releases';
     g.twSel = el('select', 'eus-gtws', g.tw); g.twSel.setAttribute('aria-label', 'Class of objects');
     TW_CLASSES.forEach(function (c) { if (c[0] === 'cl' || c[0] === 'sz') return; var o = el('option', '', g.twSel, c[1]); o.value = c[0]; });
     g.twExp = el('span', 'eus-gtwe', g.tw); g.twExp.style.display = 'none';                // exposure depth: at least N exposures over at least A % of the tile
@@ -254,6 +254,7 @@
     g.selTxt = el('span', 'eus-gsel', g.leg);
     var coarse = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
     g.hint = el('span', 'eus-ghint', g.leg, coarse ? 'pinch: zoom · double-tap: reset viewpoint' : 'dbl-click: reset viewpoint · right-drag: ruler · right-click: copy coords · middle-drag: lasso'); g._hint0 = g.hint.textContent;
+    g.cont = el('span', 'eus-gcont', g.leg); contact(g.cont, g.root);
     this._secUI(g);
     this._viewUI(g);
     this._rsdUI(g);
@@ -550,8 +551,6 @@
   // the boxes of SXDS and VVDS follow the releases: there and ticked when a ticked release starts to hold the field, gone when none does any more; in between, a choice by hand stays
   P._globeSpecSync = function (g) {
     var self = this, ord = ['DR1'].concat(Object.keys(REL)), top = -1, on = false; ord.forEach(function (k, i) { if (g.ssel[k]) top = i; }); g.specIn = g.specIn || {};
-    var col = top > 0 ? REL[ord[top]][0] : '#00ccaa';                                        // the sub-survey boxes take the colour of the latest ticked release
-    [].forEach.call(g.par.querySelectorAll('.eus-gind input'), function (c) { c.style.setProperty('--c', col); });
     Object.keys(SPECIAL).forEach(function (k) {
       var now = top >= ord.indexOf(SPECIAL[k].rel), cb = g.par.querySelector('input[data-parent="' + k + '"]'); if (cb) cb.parentNode.style.display = now ? '' : 'none';
       if (now === !!g.specIn[k]) return;
@@ -568,7 +567,7 @@
       var rel = n === 'DR1' || !!REL[n];
       if (idx === 1 + rels.length) box2 = el('div', 'eus-gind', g.par);
       var lab = el('label', 'eus-gp' + (rel ? ' eus-gprel' : ''), box2 || g.par), cb = el('input', 'eus-cb', lab); cb.type = 'checkbox'; cb.checked = !!g.ssel[n]; cb.dataset.parent = n;
-      cb.style.setProperty('--c', REL[n] ? REL[n][0] : SPECIAL[n] ? SPECIAL[n].col : n === 'DR1' ? '#00ccaa' : '#33b89f'); el('span', '', lab, n); boxes.push([n, cb]);
+      cb.style.setProperty('--c', REL[n] ? REL[n][0] : n === 'DR1' ? '#00ccaa' : '#8fa3b8'); el('span', '', lab, n); boxes.push([n, cb]);
       lab.title = n === 'DR1' ? 'Tiles of data release 1, of the surveys ticked below'
         : REL[n] ? 'Tiles ' + n + ' adds to the earlier releases, of the surveys ticked below; each release contains the earlier ones'
         : SPECIAL[n] ? n + ': reference survey field' + (SPECIAL[n].ids.length > 1 ? 's ' : ' ') + SPECIAL[n].ids.join(', ') + ' (no tiles yet); ticked with ' + SPECIAL[n].rel + ' and later; double-click to go there'
@@ -890,8 +889,8 @@
     });
     g.presetSel = { get value() { return rb.polar.checked ? 'polar' : rb.equatorial.checked ? 'equatorial' : ''; }, set value(v) { rb.polar.checked = v === 'polar'; rb.equatorial.checked = v === 'equatorial'; } };      // neither once the sky is turned by hand
     var tw = g.twinCtl = el('span', 'eus-gtwin', row);
-    var ll = el('label', 'eus-gp', tw), lc = el('input', 'eus-cb', ll); lc.type = 'checkbox'; lc.checked = true; lc.dataset.view = 'link'; lc.style.setProperty('--c', '#8fa3b8'); el('span', '', ll, 'Linked');
-    ll.title = 'Linked: the right globe always shows the far side of the left one, and both turn together';
+    var ll = el('label', 'eus-gp', tw), lc = el('input', 'eus-cb', ll); lc.type = 'checkbox'; lc.checked = true; lc.dataset.view = 'link'; lc.style.setProperty('--c', '#8fa3b8'); el('span', '', ll, 'Linked globes');
+    ll.title = 'Linked globes: the right globe always shows the far side of the left one, and both turn together';
     lc.addEventListener('change', function () { g.link = lc.checked; if (!lc.checked) g.st2 = { lam: (g.st.lam + Math.PI) % (2 * Math.PI), phi: -g.st.phi, R: g.st.R }; self._globeDraw(); });
     tw.style.display = g.mode === 'twin' ? '' : 'none';
     sm.addEventListener('change', function () { self.view({ mode: sm.value }); });
@@ -954,7 +953,8 @@
     var fov = mode === 'hammer' ? Math.min(360, 180 * fit / R) : (2 * Math.asin(Math.min(1, (Math.min(vw, h) / 2) / R))) * R2D;
     var cull = mode === 'hammer' ? { v: [0, 0, 1], cos: -2 } : { v: fr === 'eq' ? C : mulT(M, C), cos: Math.cos(Math.asin(Math.min(1, Math.hypot(vw, h) / 2 / R))) - 0.002 };
     var cen = fromFrame(fr, s.lam * R2D, s.phi * R2D);
-    return { proj: proj, projF: projF, pve: pve, unvec: unvec, quadOk: quadOk, jump: jump, ham: ham, pole: lonlat(fr === 'eq' ? N : mulT(M, N)), limb: limb, fov: fov, fit: fit, cull: cull, mode: mode, frame: fr, fast: mode === 'globe' && fr === 'eq' && !T, basis: [C, E, N].map(function (v) { return fr === 'eq' ? v : mulT(M, v); }),
+    var wide = mode === 'hammer' ? (w / 2 >= 2 * SQ2 * R ? 360 : 8 * Math.asin(w / 8 / R) * R2D) : fov;      // degrees across, as written above the map (all-sky map: across its whole width)
+    return { wide: wide, proj: proj, projF: projF, pve: pve, unvec: unvec, quadOk: quadOk, jump: jump, ham: ham, pole: lonlat(fr === 'eq' ? N : mulT(M, N)), limb: limb, fov: fov, fit: fit, cull: cull, mode: mode, frame: fr, fast: mode === 'globe' && fr === 'eq' && !T, basis: [C, E, N].map(function (v) { return fr === 'eq' ? v : mulT(M, v); }),
       cx: cx, cy: cy, R: R, w: w, h: h, cen: cen, st: s, x0: pass.x0 || 0, x1: pass.x1 != null ? pass.x1 : w, back: !!pass.back, ortho: mode !== 'hammer' };
   };
   P._globeUnproj = function (g, x, y) {                  // screen -> [ra, dec] (degrees), else null
@@ -1217,7 +1217,7 @@
       maps.push('Zodi=' + Math.round(100 / (1 + (be / ECL_B0) * (be / ECL_B0))) + '% of ecliptic (\u03b2=' + (be >= 0 ? '+' : '\u2212') + Math.abs(be).toFixed(1) + '\u00b0)');
     }
     var ge = this._gwOne(g), gh = ge && this._gwHeatAt(g, ge, p[0], p[1]); if (gh) maps.push(ge.id + ' here: ' + (gh.r ? gh.r + ', ' : '') + gwProb(gh.p));
-    var nd = this._rsdDepthAt(g, p[0], p[1]); if (nd !== null) maps.unshift('Exposures: ' + nd);
+    var nd = this._rsdDepthAt(g, p[0], p[1]); if (nd !== null) maps.unshift('Euclid pointings=' + nd);
     g.rd1.textContent = parts.join('   |   '); g.rd2.textContent = maps.join('   |   ');
   };
   P._globeSize = function (g) { return Math.min(g.cv.clientWidth, g.cv.clientHeight) || 400; };
@@ -1283,6 +1283,8 @@
       var n = wide || r.width < 620 ? 1 : r.width < 900 ? 2 : 3;        // controls above or below: 2 = settings and sources in one column, 3 = in two; then the surveys, which unfold sideways
       g.root.classList.toggle('eus-wide', wide); g.root.classList.toggle('eus-mc', n > 1); [2, 3].forEach(function (k) { g.root.classList.toggle('eus-mc' + k, n === k); });
       if (g.side !== n > 1) { g.side = n > 1; SECTIONS.forEach(function (D) { var S = g.sec[D.key]; if (S) { (g.side ? gOpen : S.root).appendChild(S.body); S.fold(); } }); }
+      // the contact at the right end of a row that is there anyway: the mouse hints, or with the controls at the side (too narrow for it) the cursor read-out
+      var row = wide && left.getBoundingClientRect().width >= 900 ? g.rd : g.leg; if (g.cont.parentNode !== row) row.insertBefore(g.cont, row === g.rd ? g.rd1 : null);
       g.secSide(null);
     }
     var RO = (g.win || root).ResizeObserver; if (RO) new RO(fit).observe(g.root);
@@ -1323,16 +1325,30 @@
   };
 
   // ... then zoom in to a 15 x 15 degree field centred on the tile
+  // the largest scale, between R0 and R1, at which every point of the rings is in view with some margin, for a view centred on c (degrees, in the frame); R0 if there is none
+  P._ringsR = function (g, rings, c, R0, R1) {
+    var self = this, w = g.cv.clientWidth, h = g.cv.clientHeight, tw = g.mode === 'twin', W = tw ? w / 2 : w, m = 0.04 * Math.min(W, h) + 10;
+    function ok(R) {
+      var st = { lam: c[0] * D2R, phi: c[1] * D2R, R: R }, P = self._globeProj(g, w, h, tw ? { st: st, cx: w / 4, x0: 0, x1: w / 2 } : { st: st });
+      return rings.every(function (r) { for (var k = 0; k < r.length; k += 2) { var q = P.proj(r[k], r[k + 1]); if (!q[2] || q[0] < m || q[0] > W - m || q[1] < m || q[1] > h - m) return false; } return true; });
+    }
+    if (R1 <= R0 || ok(R1)) return R1;
+    for (var k = 0, a = Math.log(R0), b = Math.log(R1); k < 14; k++) { var x = (a + b) / 2; if (ok(Math.exp(x))) a = x; else b = x; }
+    return Math.exp(a);
+  };
   P._globeGoTo = function (g, animate, to) {                // to = { ra, dec, fov } (degrees); default: this tile, 15 degrees wide
     var self = this, s = g.st, sz = this._globeSize(g), t0 = performance.now(), dur = animate ? 1500 : 0;
     to = to || g.start;
     var mode = g.mode || 'globe', fit = this._globeFitR(g), c1 = toFrame(g.frame || 'eq', to.ra, to.dec), Rmax = sz / (2 * Math.sin(0.25 * D2R));
     var R1 = mode === 'globe' ? Math.min(Rmax, sz / (2 * Math.sin(to.fov / 2 * D2R))) : Math.max(fit, Math.min(Rmax, fit * 180 / Math.max(0.5, to.fov)));
-    var l0 = s.lam, p0 = s.phi, R0 = s.R, l1 = c1[0] * D2R, p1 = c1[1] * D2R, h0 = s.hy || 0, h1 = 0;
+    if (to.level) c1[1] = 0;                                                                // the all-sky map stays upright
+    if (to.R) R1 = to.R;
+    if (!isFinite(s.lam)) s.lam = 0; if (!(Math.abs(s.phi) <= 1.5708)) s.phi = 0; if (!(s.R > 1)) s.R = fit;      // never from a view that cannot be
+    var l0 = s.lam % (2 * Math.PI), p0 = s.phi, R0 = s.R, l1 = c1[0] * D2R, p1 = c1[1] * D2R, h0 = s.hy || 0, h1 = 0;
     var dl = ((l1 - l0 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
     (g.win || root).cancelAnimationFrame(g._raf);
-    (function step(now) {
-      var u = dur ? Math.min(1, (now - t0) / dur) : 1, e = 1 - Math.pow(1 - u, 3);
+    (function step() {                                                                       // performance.now(), not the time the browser hands over: a pop-out window counts that from its own opening
+      var u = dur ? Math.min(1, Math.max(0, (performance.now() - t0) / dur)) : 1, e = 1 - Math.pow(1 - u, 3);
       s.lam = l0 + dl * e; s.phi = p0 + (p1 - p0) * e; s.R = R0 * Math.pow(R1 / R0, e); s.hy = h0 + (h1 - h0) * e; self._globeDraw();
       if (u < 1) g._raf = (g.win || root).requestAnimationFrame(step);
     })(t0);
@@ -1460,10 +1476,17 @@
     order.forEach(function (r, i) { if (sel[r]) top = i; });
     return order.slice(0, top + 1);
   };
-  // tile lists: one row per tile number, in the releases of _relRange and the sub-surveys that are ticked; DR1 tiles first, then each later release
+  // the surveys the tile lists cover: EWS and EDS (EDF-N, EDF-S, EDF-F), as ticked under "Reference survey"; null without a reference survey
+  P._twSurveys = function (g) {
+    var R = g.rsd; if (!R) return null;
+    function on(key) { return R.surveys.some(function (s, k) { return svKey(s) === key && R.son[k]; }); }
+    return [['EWS', 'WIDE_SURVEY'], ['EDS', 'EDS']].filter(function (x) { return on(x[1]); }).map(function (x) { return x[0]; });
+  };
+  // tile lists: one row per tile number, in the releases of _relRange and the surveys of _twSurveys (without a reference survey: the sub-surveys that are ticked); DR1 tiles first, then each later release
   P._relFilter = function (g, rows) {
-    var rels = this._relRange(g), sel = g.ssel || {};
-    rows = rows.filter(function (r) { return rels.indexOf(r.rel) >= 0 && r.parents.some(function (k) { return sel[k] !== false; }); });
+    var rels = this._relRange(g), sel = g.ssel || {}, sv = this._twSurveys(g);
+    function has(k) { return sv ? sv.indexOf(/^EDF-/.test(k) ? 'EDS' : k) >= 0 : sel[k] !== false; }
+    rows = rows.filter(function (r) { return rels.indexOf(r.rel) >= 0 && r.parents.some(has); });
     return rows.sort(function (a, b) { return (rels.indexOf(a.rel) - rels.indexOf(b.rel)) || (b.n - a.n) || (a.id < b.id ? -1 : 1); });
   };
   P._tilesWith = function (g, grp, maglim) {
@@ -1538,13 +1561,14 @@
     return ['tile', 'surveys', 'object', 'ra_deg', 'dec_deg', 'z', 'm500_1e14msun'].join(sep) + '\n' + rows.join('\n') + '\n';        // one line per object
   };
   P._globeTilesClear = function (g) {
-    g.twRes = null; g.twSet = null; g.twMark = null; g.twList.style.display = 'none'; g.twList.textContent = ''; g.twMsg.textContent = '';
+    g.twWait = null; g.twRes = null; g.twSet = null; g.twMark = null; g.twList.style.display = 'none'; g.twList.textContent = ''; g.twMsg.textContent = '';
     [g.twCopy, g.twCsv, g.twClr].forEach(function (b) { b.style.display = 'none'; }); this._globeDraw();
   };
   P._globeTilesList = function (g, grp) {
     var self = this, label = (TW_CLASSES.filter(function (c) { return c[0] === grp; })[0] || [0, grp, grp])[2];
     if (!g.sky) { g.twMsg.textContent = 'The sky map data are still loading.'; return; }
-    g.twMsg.textContent = 'Counting \u2026';
+    var sv = this._twSurveys(g); if (sv && !sv.length) { this._globeTilesClear(g); g.twMsg.textContent = 'Tick EWS or EDS under "Reference survey".'; g.twWait = grp; return; }
+    g.twWait = null; g.twMsg.textContent = 'Counting \u2026';
     return (grp === 'exp' ? this._depthLoad(g) : /^r-/.test(grp) ? this._romanLoad(g) : this._globeExtra(g)).then(function () {
       var res = self._tilesWith(g, grp, 14); res.cls = grp; g.twRes = res;
       g.twSet = res.map(function (r) { return { t: r.t, k: r.k }; });
@@ -1572,8 +1596,8 @@
         });
       });
       g.twList.style.display = res.length ? 'block' : 'none';
-      if (grp === 'exp') g.twMsg.textContent = res.length + ' tile' + (res.length === 1 ? '' : 's') + ' with \u2265 ' + res.exp.n + ' exposures on \u2265 ' + res.exp.a + ' % of the area (whole survey plan' + (g.depth ? ', ' + g.depth.hd.rsd : '') + ')'; else
-      g.twMsg.textContent = res.length + ' tile' + (res.length === 1 ? '' : 's') + ' (' + self._relRange(g).join(' + ') + ')' + ' with a ' + label + (grp === 'gal' ? ' (mag \u2264 14)' : '') + (res.length ? '' : ': none') + (g.extraOk === false ? ' (skyextra.json not loaded: partial list)' : '');
+      if (grp === 'exp') g.twMsg.textContent = res.length + ' tile' + (res.length === 1 ? '' : 's') + ' with \u2265 ' + res.exp.n + ' exposures on \u2265 ' + res.exp.a + ' % of the area (' + (sv ? sv.join(' + ') + ', ' : '') + 'whole survey plan' + (g.depth ? ', ' + g.depth.hd.rsd : '') + ')'; else
+      g.twMsg.textContent = res.length + ' tile' + (res.length === 1 ? '' : 's') + ' (' + (sv ? sv.join(' + ') + '; ' : '') + self._relRange(g).join(' + ') + ')' + ' with a ' + label + (grp === 'gal' ? ' (mag \u2264 14)' : '') + (res.length ? '' : ': none') + (g.extraOk === false ? ' (skyextra.json not loaded: partial list)' : '');
       [g.twCopy, g.twCsv, g.twClr].forEach(function (b) { b.style.display = res.length ? '' : 'none'; }); g.twClr.style.display = '';
       self._globeDraw();
     });
@@ -1639,6 +1663,17 @@
     if (!closed) try { w.close(); } catch (e) {}
     this._globeDraw();
   };
+  // the contact line. Its address is in no file in plain text: it is put together in the page once somebody moves the pointer, touches or types there, and the mail link
+  // when the pointer is on it. That keeps it from programs that only read the files or load the page.
+  function contact(box, area) {
+    var C = [303, 301, 140, 294, 319, 341, 333, 199, 350, 312, 337, 353, 327, 325, 311, 360], a = el('a', '', box), done = false;
+    box.insertBefore(document.createTextNode('Contact: Mischa Schirmer (MPIA), '), a); a.textContent = 'e-mail'; a.tabIndex = 0;
+    function adr() { return C.map(function (c, i) { return String.fromCharCode((c - i) / 3); }).reverse().join(''); }
+    function show() { if (done) return; done = true; a.textContent = adr(); }
+    function link() { show(); a.href = 'mail' + 'to:' + adr(); }
+    ['pointermove', 'pointerdown', 'keydown'].forEach(function (t) { area.addEventListener(t, function (e) { if (e.isTrusted) show(); }, { passive: true }); });
+    ['pointerenter', 'pointerdown', 'focus'].forEach(function (t) { a.addEventListener(t, function (e) { if (e.isTrusted) link(); }); });
+  }
   P._globeDraw = function () { var g = this._gd; this._globePaint(); if (g) g.lastDraw = performance.now(); };
   P._globePaint = function () {
     var g = this._gd; if (!g || g.hold || !g.visible()) return; this._secSync(g); if (g.selObj && g.selObj.live && !g.selObj.live() || g.sel && g.sel.click && g.off[g.sel.k]) this._selDrop(g);
@@ -1852,7 +1887,7 @@
     this._globeReadout(g);
     var bk = bgOn(g), BI = bk ? g.bg && g.bg[bk] && g.bg[bk].img && bk : g.layers.ebv && g.ebvImg && 'ebv'; g.cred.style.display = BI ? '' : 'none';      // the credit of the map shown
     if (BI && g.cred.dataset.of !== BI) { var cr = BG[BI] || EBV_CREDIT, lic; g.cred.dataset.of = BI; g.cred.textContent = cr.credit + ', '; lic = el('a', '', g.cred, cr.lic[0]); lic.href = cr.lic[1]; lic.target = '_blank'; lic.rel = 'noopener'; }
-    g.info.textContent = (PJ.mode === 'globe' ? fov.toFixed(fov < 10 ? 1 : 0) + '° wide · ' : MODES[PJ.mode] + ' · ') + 'centre ' + (PJ.frame === 'eq' ? '' : FR.lon + ', ' + FR.lat + ' ') + ra0.toFixed(2) + ', ' + (de0 >= 0 ? '+' : '−') + Math.abs(de0).toFixed(2);
+    g.info.textContent = PJ.wide.toFixed(PJ.wide < 10 ? 1 : 0) + '° wide · ' + 'centre ' + (PJ.frame === 'eq' ? '' : FR.lon + ', ' + FR.lat + ' ') + ra0.toFixed(2) + ', ' + (de0 >= 0 ? '+' : '−') + Math.abs(de0).toFixed(2);
   };
 
   // exposure depth per DR1 tile (depth.bin, `eusurvey depth`): fraction of the tile area with >= N exposures, N = 1..16, whole plan
@@ -2704,15 +2739,16 @@
   function lsGet(k, d) { try { var v = root.localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
   function lsSet(k, v) { try { root.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
   function utcMin(ms) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
+  var GW_FOV = 70;                                                                         // degrees: the view of a GW event is at least this wide
   P._trUI = function (g) {
     var self = this; if (this.opts.transients === false) return;
     var row = g.tog;                                                                       // two more sources
     g.trOn = { grb: false, gw: false }; g.tr = null; g.trLab = {};
     [['grb', 'GRB', GRB_COL, 'Gamma-ray bursts with a position to 10" (Swift XRT, UVOT), up to the date'],
-     ['gw', 'GW', GW_COL, 'Gravitational-wave events (LIGO / Virgo / KAGRA, significant): 90 % region outlined, 50 % filled, up to the date']].forEach(function (L) {
+     ['gw', 'GW', GW_COL, 'Gravitational-wave events (LIGO / Virgo / KAGRA, significant). Thin line: the source is inside with 90 % probability; thick line: with 50 %, the most likely part']].forEach(function (L) {
       var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'tr-' + L[0]; cb.style.setProperty('--c', L[2]);
       el('span', '', lb, L[1]); lb.title = L[3]; g.trLab[L[0]] = lb; g.trCb = g.trCb || {}; g.trCb[L[0]] = cb;
-      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; self._globeDraw(); });
+      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { if (L[0] === 'gw' && g.trOn.gw) self._gwLatest(g); self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; self._globeDraw(); });
     });
     var wl = el('label', 'eus-gsr1 eus-trw', g.sub); wl.style.display = 'none'; el('span', '', wl, 'Euclid × GRB within'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
     g.trWin.value = lsGet('eusurvey.grbwin', 30); el('span', '', wl, 'd'); wl.title = 'Note GRBs that Euclid observed during the burst or within this many days after it';
@@ -2725,7 +2761,7 @@
     g.gwYear.addEventListener('change', function () { g.gwSel.value = ''; self._gwFill(g); self._globeDraw(); });
     g.gwSel.addEventListener('change', function () {
       var v = g.gwSel.value, E = g.tr && g.tr.gw.filter(function (e) { return e.id === v; })[0];
-      if (E && E.c90 && E.c90.length) { var c = self._trCentre(E.c50 && E.c50.length ? E.c50 : E.c90); g.searched = true; self._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: Math.max(8, Math.min(180, c[2] * 2.4)) }); }
+      if (E && E.c90 && E.c90.length) self._gwGoTo(g, E);
       self._globeDraw();
     });
     g.trNote = el('div', 'eus-trnote', g.body); g.trNote.style.display = 'none';
@@ -2743,7 +2779,6 @@
       grb.forEach(function (x) { g.tr.byName[x.name] = x; });
       var yr = {}; gw.forEach(function (e) { e.yr = new Date(e.tm).toISOString().slice(0, 4); yr[e.yr] = (yr[e.yr] || 0) + 1; });
       Object.keys(yr).sort().reverse().forEach(function (y) { el('option', '', g.gwYear, y + ' (' + yr[y] + ')').value = y; });
-      if (gw.length && gw[gw.length - 1].tm < Date.now() - 365.25 * 86400000) g.gwYear.value = gw[gw.length - 1].yr;      // none in the last 12 months (no observing run): the newest year
       self._gwFill(g);
       [['grb', G.updated], ['gw', W.updated]].forEach(function (L) {
         var lb = g.trLab[L[0]], age = (Date.now() - Date.parse(L[1].replace('Z', ':00Z'))) / 86400000;
@@ -2751,6 +2786,18 @@
       });
     }).catch(function (e) { g.trP = null; g.hint.textContent = 'Transients not available: ' + e.message; });
     return g.trP;
+  };
+  P._gwLatest = function (g) {                                                              // GW switched on: the latest event with a sky map (at the date shown)
+    var d = this._misDate(g), E = g.tr ? g.tr.gw.filter(function (e) { return e.c90 && e.c90.length; }) : [], L = E.filter(function (e) { return e.tm <= d; }), e = (L.length ? L : E).slice(-1)[0]; if (!e) return;
+    g.gwYear.value = e.yr; g.gwSel.value = ''; this._gwFill(g); g.gwSel.value = e.id; this._gwGoTo(g, e);
+  };
+  // the whole 90 % region in view, at least 70 degrees wide. One that reaches around the sky (75 degrees or more from its middle) does not fit on one side of the globe:
+  // the whole globe then, with its most likely part in the middle (the rings are sorted: the largest piece first)
+  P._gwGoTo = function (g, e) {
+    var c = this._trCentre(e.c90), wide = c[2] > 75, w = g.cv.clientWidth, h = g.cv.clientHeight, fit = this._globeFitR(g), lev = wide && g.mode === 'hammer'; g.searched = true;
+    if (wide) c = this._trCentre(e.c50 && e.c50.length ? [e.c50[0]] : e.c90);
+    var Rx = g.mode === 'hammer' ? w / (8 * Math.sin(GW_FOV / 8 * D2R)) : Math.min(g.mode === 'twin' ? w / 2 : w, h) / 2 / Math.sin(GW_FOV / 2 * D2R), cf = toFrame(g.frame || 'eq', c[0], c[1]);
+    this._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: 180, level: lev, R: wide ? fit : this._ringsR(g, e.c90, cf, fit, Math.max(fit, Rx)) });
   };
   // the events of the chosen year (or of the last 12 months, or all) in the second menu, newest first; the chosen event stays in it
   P._gwFill = function (g) {
@@ -2768,10 +2815,15 @@
     return best ? best + ' ' + Math.round(e.cls[best] * 100) + ' %' : '';
   };
   P._trCentre = function (rings) {
-    var x = 0, y = 0, z = 0, pts = [];
+    var x = 0, y = 0, z = 0, pts = [];                                                     // centre of the smallest circle around the rings, and its radius (degrees)
     rings.forEach(function (r) { for (var k = 0; k < r.length; k += 2) { var v = vec(r[k], r[k + 1]); x += v[0]; y += v[1]; z += v[2]; pts.push(v); } });
-    var l = Math.hypot(x, y, z) || 1, c = [x / l, y / l, z / l], rad = 0;
-    pts.forEach(function (v) { rad = Math.max(rad, Math.acos(Math.max(-1, Math.min(1, v[0] * c[0] + v[1] * c[1] + v[2] * c[2])))); });
+    var c = unit([x, y, z]), rad = 0, best = null;
+    for (var i = 1; i < 300; i++) {                                                          // steps towards the farthest point, ever smaller
+      var far = null, lo = 2; pts.forEach(function (v) { var d = v[0] * c[0] + v[1] * c[1] + v[2] * c[2]; if (d < lo) { lo = d; far = v; } });
+      rad = Math.acos(Math.max(-1, Math.min(1, lo))); if (!best || rad < best[1]) best = [c, rad];
+      c = unit([c[0] + (far[0] - c[0]) / (i + 1), c[1] + (far[1] - c[1]) / (i + 1), c[2] + (far[2] - c[2]) / (i + 1)]);
+    }
+    c = best[0]; rad = best[1];
     return [(Math.atan2(c[1], c[0]) * R2D + 360) % 360, Math.asin(c[2]) * R2D, rad * R2D];
   };
   P._trGrbs = function (g) { var d = this._misDate(g); return g.tr && g.trOn.grb ? g.tr.grb.filter(function (x) { return x.t <= d; }) : []; };
@@ -2847,8 +2899,8 @@
         if (!vis || !pts.length) return; f.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (q) { f.lineTo(q[0], q[1]); }); f.closePath(); });
       (e.c90 || []).forEach(function (r) { ringPath(o, r, proj, w, true); });
       ctx.globalAlpha = one ? 1 : 0.8; ctx.fillStyle = rgba(GW_COL, one ? 0.28 : 0.12); if (vis && !heat && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
-      ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 1.6 : 1; ctx.stroke(o);
-      if (heat || PJ.mode !== 'globe') { ctx.setLineDash([2, 2]); var o5 = new Path2D(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.stroke(o5); ctx.setLineDash([]); }
+      ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 0.8 : 0.6; ctx.stroke(o);                                // 90 %: thin; 50 %, where it most likely was: thick
+      { var o5 = new Path2D(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.lineWidth = one ? 1.8 : 1.2; ctx.stroke(o5); }
     });
     ctx.globalAlpha = 1; ctx.fillStyle = GRB_COL; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 0.8; g.trPts = [];
     grbs.forEach(function (x) {
@@ -3080,11 +3132,11 @@
     g.rsdHd = el('b', 'eus-gmh', row0, 'Reference survey now'); row = el('div', 'eus-gind', row0);
     g.rsdOn = { fields: true, depth: false, planned: false };
     g.rsdSv = el('span', 'eus-rsv', row);                         // one checkbox per survey, filled when the data are loaded
-    [['depth', 'Depth', '#f0c040'], ['planned', 'Planned', '#8fa3b8']].forEach(function (L) {
+    [['depth', '# pointings', '#f0c040'], ['planned', 'Planned', '#8fa3b8']].forEach(function (L) {
       var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = g.rsdOn[L[0]]; cb.dataset.layer = 'rsd-' + L[0];
       cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]);
       if (L[0] === 'planned') lb.title = 'Fields observed after the date are drawn as outlines';
-      if (L[0] === 'depth') lb.title = 'Number of overlapping exposures (pointings) up to the date';
+      if (L[0] === 'depth') lb.title = 'Number of Euclid pointings at each position, up to the date';
       cb.addEventListener('change', function () { g.rsdOn[L[0]] = cb.checked; if (cb.checked) self._rsdLoad(g); self._globeDraw(); });
     });
     var tr = g.rsdTime = el('div', 'eus-gpar eus-rsdt', g.root); g.root.insertBefore(tr, g.leg); tr.style.display = 'none';
@@ -3140,7 +3192,7 @@
       var lb = el('label', 'eus-gp', g.rsdSv), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = ks.some(function (k) { return R.son[k]; }); cb.dataset.layer = 'rsd-sv-' + key;
       cb.style.setProperty('--c', RSD_COLORS[s] || '#9aa4ae'); el('span', '', lb, key === 'EDS' ? 'EDS' : RSD_LABELS[s] || s); lb.title = (key === 'EDS' ? 'Euclid Deep Survey: EDF-N, EDF-S, EDF-F' : s) + ': ' + nf + ' fields';
       self._hlHover(g, lb, cb, 'hlx', 'rsd-sv-' + key);
-      cb.addEventListener('change', function () { ks.forEach(function (k) { R.son[k] = cb.checked; }); self._globeDraw(); });
+      cb.addEventListener('change', function () { ks.forEach(function (k) { R.son[k] = cb.checked; }); self._globeDraw(); var grp = g.twRes ? g.twRes.cls : g.twWait; if (grp && (key === 'WIDE_SURVEY' || key === 'EDS')) self._globeTilesList(g, grp); });      // the tile list follows
     });
   };
   // the current pointing at time t (seconds since T0): last pointing that started at or before t; null in a slew gap after it
@@ -3198,7 +3250,8 @@
     if (g.rsdAnim) { w.cancelAnimationFrame(g.rsdAnim); g.rsdAnim = 0; g.rsdPlay.textContent = '▶'; return; }
     var t = g.rsdLive || g.rsdT >= R.end - DAY ? R.from : g.rsdT, last = performance.now(); this._rsdLive(g, false);      // from 'now': from the start
     g.rsdPlay.textContent = '❚❚';
-    (function step(now) {
+    (function step() {
+      var now = performance.now();
       t += (now - last) / 1000 * g.rsdSpd.value * DAY; last = now;                            // speed and range may be changed meanwhile
       t = Math.max(t, R.from); self._rsdSetT(g, t);
       if (t < R.end) g.rsdAnim = w.requestAnimationFrame(step); else { g.rsdAnim = 0; g.rsdPlay.textContent = '▶'; }
@@ -3317,8 +3370,7 @@
       (cnt ? ' · ' + cnt : '');
   };
   P._rsdDepthAt = function (g, ra, dec) {
-    var R = g.rsd; if (!R || !g.rsdOn.depth) return null;
-    var t = g.rsdT; return rsdAt(R.pg, R.pidx, ra, dec, function (i) { return R.son[R.psv[i]] && R.p.t[i] <= t; }).length;
+    var c = g.rsdOn && g.rsdOn.depth && this._euclidOn(g) && this._rsdCountAt(g, ra, dec); return c ? c.n : null;         // the same count as in the tooltip
   };
 
   /* ---------------------------------------------------------------- public */
@@ -3349,8 +3401,8 @@
     if (g.frame !== f0 && g.mode === m0 && cw && ch) this._globePasses(g, cw, ch).forEach(function (p, i) { var t = B0[i] && turnOf(p.basis, B0[i]); if (!t) return; if (g.frame !== 'eq') t.k = mul(FRAMES[g.frame].M, t.k); T.push([p.st, t, t.a]); });
     if (T.length) {
       T = T.filter(function (t) { return t[0] === s || t[0] === g.st2; });                     // a linked far side follows the left globe
-      var t0 = performance.now(); (function step(now) {
-        var u = Math.min(1, Math.max(0, (now - t0) / 500)), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      var t0 = performance.now(); (function step() {
+        var u = Math.min(1, Math.max(0, (performance.now() - t0) / 500)), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
         T.forEach(function (t) { t[1].a = t[2] * (1 - e); t[0].turn = u < 1 ? t[1] : null; });
         if (u < 1) g._turnRaf = W.requestAnimationFrame(step);
         self._globeDraw();
@@ -3371,8 +3423,8 @@
     var dql = q ? ((ql1 - q0.lam + 3 * Math.PI) % (2 * Math.PI)) - Math.PI : 0;
     g.preset = name; if (g.presetSel) g.presetSel.value = name;
     var t0 = performance.now(), dur = 500;
-    (function step(now) {
-      var u = Math.min(1, Math.max(0, (now - t0) / dur)), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    (function step() {
+      var u = Math.min(1, Math.max(0, (performance.now() - t0) / dur)), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
       s.phi = p0 + (p1 - p0) * e; s.R = R0 * Math.pow(R1 / R0, e); s.hy = h0 * (1 - e);
       if (q) { q.lam = q0.lam + dql * e; q.phi = q0.phi + (qp1 - q0.phi) * e; q.R = s.R; } else if (g.st2) g.st2.R = s.R;
       self._globeDraw();
@@ -3481,6 +3533,7 @@
     '.eus-gy{background:#00ccaa}' +
     '.eus-go{background:#ff8c14}' +
     '.eus-ghint{margin-left:auto;opacity:.6}' +
+    '.eus-gcont{margin-left:auto;white-space:nowrap;opacity:.6}.eus-grd .eus-gcont{float:right;margin-left:14px}.eus-gcont:hover{opacity:1}.eus-gcont a{user-select:text;-webkit-user-select:text}' +
     '.eus-gleg span,.eus-gleg label{white-space:nowrap}' +
     '.eus-cp{position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0}' +
     '.eus-cb{appearance:none;-webkit-appearance:none;width:13px;height:13px;margin:0;border:1.5px solid var(--c);border-radius:3px;background:transparent;cursor:pointer}' +

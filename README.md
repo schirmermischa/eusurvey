@@ -65,8 +65,9 @@ the files the widget reads; run them from the repository after each new RSD:
 Footprints are 0.709 x 0.787 deg rectangles centred on the commanded attitude, the 0.709 deg side along the position
 angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" part of the "Euclid" container (its title gives the date shown, or "now";
 "EDS" is EDF-N, EDF-S and EDF-F together) shows the fields
-(observed at the chosen date; with "Planned", off by default, also the later ones), the exposure depth up to the date, a date slider with playback, and "Now":
-the pointing Euclid is executing at this moment. "Tiles with" > "Exposures" lists DR1 tiles with at least N exposures
+(observed at the chosen date; with "Planned", off by default, also the later ones), the number of pointings at each position up to the date ("# pointings"), a date slider with playback, and "Now":
+the pointing Euclid is executing at this moment. "Tiles with" lists the tiles of EWS and EDS, or of the one that is
+ticked under "Reference survey", in the ticked data releases; tiles of the calibration and other fields only are not listed. "Tiles with" > "Exposures" lists DR1 tiles with at least N exposures
 over a chosen fraction of their area. `rsd.bin` and `depth.bin` are not in git.
 The widget loads `rsd.bin` (next to `skymap.json`, or `opts.rsd`) when it opens and follows the clock: the current pointing is updated every 10 s.
 Pass `rsd: false` to leave the reference survey out.
@@ -97,7 +98,7 @@ boxes: one of these maps at a time, a click on the chosen one switches it off. C
 
 ## Views and frames
 
-The "View" row switches between the globe, two globes side by side (front and back; "Linked" keeps the right one on
+The "View" row switches between the globe, two globes side by side (front and back; "Linked globes" keeps the right one on
 the far side of the left one, otherwise each turns on its own), and a Hammer
 equal-area all-sky map (drag turns it in longitude and latitude, the wheel zooms). "Slew to" sets a polar or an
 equatorial view in every mode (front + back: north left and south right, or opposite sides of the equator). "Frame" puts the
@@ -220,10 +221,11 @@ region outlined, the 50 % region filled, from the catalogue sky map where there 
 The tooltip gives time, most likely class, and the ranges of distance and redshift (mean plus and minus one standard
 deviation); the popup adds the other classes, the detectors and the areas of the 90 % and 50 % regions. Where a footprint or a tile lies in a GW region, the tooltip shows that
 and adds the event's name (what is small goes first). For one event chosen in the menu, the probability is drawn as shading (the
-opacity follows the square root of the probability per area; 99 % of it is shown) with the 50 % region dotted, and the tooltip, the line
+opacity follows the square root of the probability per area; 99 % of it is shown) with the 90 % region as a thin and the 50 % region as a thick line, and the tooltip, the line
 under the map and the popup give the distance at the cursor. The maps are `gw/<event>.bin`, 3.4 MB for all, loaded one by one (format:
 `heat_bytes` in `python/eusurvey/transients.py`). The menus below the sources: the last
-12 months or all years (both to the date of the slider) or one year (all of it; the newest year is preset when the last 12 months have none), and all events of that time or one of them (and centres on it).
+12 months or all years (both to the date of the slider) or one year (all of it), and all events of that time or one of them. For one event the view shows its whole 90 % region and is at least 70 degrees wide; a region that reaches around the sky is centred on
+its most likely part. "GW" starts with the latest event (to the date of the slider).
 A click opens a popup with links to the official pages: for a GRB its GCN Circulars (NASA) and, if Swift has a target ID
 for it, its page in the Swift XRT catalogue (UKSSDC, Leicester); for a GW region GraceDB and, if the event is in a
 published catalogue (GWTC), its GWOSC page. Where regions overlap, the popup lists the five newest events.
