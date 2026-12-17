@@ -19,6 +19,20 @@ The widget shows the credit line on the map while the image is the background. T
 must stay with the image when it is redistributed; under CC BY-SA, a modified version of the image is shared under
 the same licence.
 
+## spherex_ir.jpg, spherex_ir_8k.jpg
+
+- Credit: NASA/JPL-Caltech
+- Original: "SPHEREx Infrared All Sky" (https://noirlab.edu/public/images/IR-SPHEREx-2025-10K/, 10000 x 5000 pixels, Galactic
+  coordinates, plate carrée), published by NSF's NOIRLab; observations of May to December 2025
+- Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), as stated in the original file
+- Changes: scaled to 4096 × 2048 and 8192 × 4096 pixels and saved as JPEG
+
+## E(B-V) map (skyextra.json, "ebv")
+
+- Credit: ESA/Planck, Planck Collaboration; Planck 2013 results XI, A&A 571, A11 (2014), https://doi.org/10.1051/0004-6361/201323195
+- Original: E(B-V) of the Planck 2013 thermal dust model (`HFI_CompMap_ThermalDustModel_2048_R1.20.fits`), Planck Legacy Archive (ESA) / IRSA
+- Changes: averaged to a 3600 × 1800 raster in Galactic coordinates, stored with a logarithmic 8-bit scale
+
 ## missions/jwst/
 
 JWST pointings: footprints of the executed observations (calibration level 3) and of the planned observations
@@ -44,12 +58,23 @@ Division at NASA/GSFC. XMM-Newton is an ESA science mission with instruments and
 Member States and NASA. Chandra observation data come from the Chandra X-ray Center (CXC). NuSTAR is a NASA mission led
 by Caltech and managed by JPL.
 
+## missions/herschel/
+
+Observations of the Herschel Space Observatory from the tables of ESASky (https://sky.esa.int, ESA). Herschel was an ESA space observatory with
+science instruments provided by European-led Principal Investigator consortia and with important participation from NASA. Built by `eusurvey herschel`.
+
+## missions/spherex/
+
+Times, positions and planning periods of the SPHEREx exposures from the NASA/IPAC Infrared Science Archive (IRSA,
+https://irsa.ipac.caltech.edu). SPHEREx is a NASA mission led by Caltech and managed by JPL. Built by `eusurvey missions update`.
+
 ## transients/
 
 Gamma-ray bursts with accurate positions from the Swift GRB table of the burst advocates at HEASARC (swiftgrbba;
 Swift is a NASA mission with participation of the UK Space Agency and the Italian Space Agency). Gravitational-wave
 events and sky maps from the public Gravitational-Wave Candidate Event Database (GraceDB, https://gracedb.ligo.org)
-of the LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration; `gw/` holds coarser
+of the LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration; for the events of 2015 to 2017 the parameters
+from GWOSC and the sky maps of GWTC-1 (https://dcc.ligo.org/LIGO-P1800381/public); `gw/` holds coarser
 versions of these sky maps (probability and distance) for the heat maps. Redshifts computed with
 astropy (Planck 2018 cosmology). Names in the published catalogues (GWTC) from the Gravitational Wave Open Science Center
 (GWOSC, https://gwosc.org). Acknowledgement: this uses data obtained from HEASARC (NASA/GSFC) and from GraceDB,
@@ -81,6 +106,6 @@ Suzuki & Fukugita (2018, AJ 156, 219) and Cooke et al. (`eusurvey stdstars`).
 
 ## Spacecraft icons
 
-JWST and Roman: simple drawings made for this widget (no artwork), embedded in `eusurvey.js`.
+JWST, Roman, Herschel, SPHEREx and the others except Euclid: simple drawings made for this widget (no artwork), embedded in `eusurvey.js`.
 The Euclid current-pointing marker is a 96-pixel version of the Euclid spacecraft artwork (`data/Euclid_spacecraft_20170329.png`,
 not in the repository), embedded in `eusurvey.js`. Credit: ESA/C. Carreau.

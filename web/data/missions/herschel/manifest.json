@@ -1,0 +1,52 @@
+{
+ "mission": "herschel",
+ "name": "Herschel",
+ "color": "#ff9ecb",
+ "updated": "2026-12-17T14:32Z",
+ "end": 56411.33581,
+ "sources": [
+  "Herschel Science Archive (ESA), by way of ESASky, https://sky.esa.int"
+ ],
+ "labels": {
+  "prog": "proposal",
+  "obs": "obs"
+ },
+ "chunks": [
+  {
+   "file": "2009.json",
+   "n": 1419,
+   "t0": 55004.22925,
+   "t1": 55196.99157,
+   "hash": "947710ee08ee"
+  },
+  {
+   "file": "2010.json",
+   "n": 10339,
+   "t0": 55197.00383,
+   "t1": 55561.92844,
+   "hash": "2fb1a16ea932"
+  },
+  {
+   "file": "2011.json",
+   "n": 12968,
+   "t0": 55562.00932,
+   "t1": 55926.89547,
+   "hash": "47b61f38a2c1"
+  },
+  {
+   "file": "2012.json",
+   "n": 13216,
+   "t0": 55927.16793,
+   "t1": 56292.97133,
+   "hash": "eadc792df58e"
+  },
+  {
+   "file": "2013.json",
+   "n": 6308,
+   "t0": 56293.11426,
+   "t1": 56411.31807,
+   "hash": "dcae50df8aca"
+  }
+ ],
+ "fields": []
+}

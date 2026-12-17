@@ -147,14 +147,14 @@
   };
   P._globeDlg = function () {
     if (this._gd) return this._gd;
-    var self = this, g = this._dialog('eus-globe', 'The Universe from space', 460, 660, 70, 40);
+    var self = this, g = this._dialog('eus-globe', 'Space survey viewer', 460, 660, 70, 40);
     g.cv = el('canvas', 'eus-gcv', g.body); g.info = el('div', 'eus-ginfo', g.body); g.ctx = g.cv.getContext('2d');
     g.st = { lam: 0, phi: 0, R: 100 }; g.rq = 0;
     g.par = el('div', 'eus-gpar', g.root); g.off = {};            // one checkbox per parent, filled when the data are loaded
     g.leg = el('div', 'eus-gleg', g.root);
     el('i', 'eus-gsw eus-go', el('span', '', g.leg), ''); g.leg.lastChild.appendChild(document.createTextNode(' this tile'));
     // layers: constellations, grid, stars, and the deep-sky groups (each can be switched on and off)
-    g.layers = { con: true, grid: true, stars: true, mc: true, ecl: true, ebv: false, gaia: false, gal: false, gc: false, pn: false, cl: false, nb: false, hcg: false, arp: false, std: false, sz: false };
+    g.layers = { con: true, grid: true, stars: true, mc: true, ecl: true, ebv: false, gaia: false, sphir: false, gal: false, gc: false, pn: false, cl: false, nb: false, hcg: false, arp: false, std: false, sz: false };
     g.togLb = {};
     g.maps = el('div', 'eus-gpar eus-gov', g.root); g.root.insertBefore(g.maps, g.leg); el('b', 'eus-gmh', g.maps, 'Overlays');
     g.src = el('div', 'eus-gpar eus-gsrc', g.root); g.root.insertBefore(g.src, g.leg); el('b', 'eus-gmh', g.src, 'Sources');
@@ -164,13 +164,14 @@
       cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]); g.togLb[L[0]] = lb;
       cb.addEventListener('change', function () { g.layers[L[0]] = cb.checked; if (L[0] === 'cl') g.layers.sz = cb.checked; if (L[0] === 'stars') g.layers.con = cb.checked;      // the constellations go with the stars
         self._srcSub(g);
-        if (L[0] === 'gaia') { if (cb.checked) self._gaiaLoad(g); self._globeDraw(); return; }
+        if (cb.checked && MAPS.indexOf(L[0]) >= 0) MAPS.forEach(function (k) { if (k !== L[0] && g.layers[k]) { g.layers[k] = false; g.togLb[k].querySelector('input').checked = false; } });      // one map at a time
+        if (BG[L[0]]) { if (cb.checked) self._bgLoad(g, L[0]); self._globeDraw(); return; }
         if (cb.checked && g.sky && ['grid', 'stars', 'mc', 'ecl'].indexOf(L[0]) < 0) self._globeExtra(g); self._globeDraw();
         if (L[0] === 'ebv' && cb.checked && g.sky) self._globeExtra(g).then(function () { if (!g.ebvHave) self._globeNoEbv(g); });      // data come with skyextra.json
       });
     }
-    [['grid', 'Grid', '#8fa3b8'], ['stars', 'Stars', '#e6e6dc'],
-     ['gaia', 'Gaia', '#d9c9a3'], ['ecl', 'L2 Zodi', '#80a5e6'], ['ebv', 'E(B-V)', '#e0783a']].forEach(function (L) { mkToggle(g.maps, L); });       // then the sky maps, shaded layers with a value at the cursor
+    [['grid', 'Grid', '#8fa3b8'], ['stars', 'Stars', '#e6e6dc'], ['ecl', 'L2 Zodi', '#80a5e6'],
+     ['gaia', 'Gaia', '#d9c9a3'], ['sphir', 'SPHEREx IR', '#e8703a'], ['ebv', 'E(B-V)', '#e0783a']].forEach(function (L) { mkToggle(g.maps, L); if (MAPS.indexOf(L[0]) >= 0) g.togLb[L[0]].querySelector('input').classList.add('eus-rb'); });       // then the maps: one or none of them (round boxes)
     g.togLb.stars.title = 'Bright stars and the constellations';
     [['gal', 'Galaxies', '#d08fd0'], ['gc', 'Globular clusters', '#3d8bff'], ['pn', 'Planetary nebulae', '#5fd0b0'], ['nb', 'Galactic nebulae', '#ffb347'], ['hcg', 'Hickson groups', '#ff8fb8'], ['arp', 'Arp galaxies', '#7bd88f'],
      ['cl', 'Galaxy clusters', '#ff4040'], ['std', 'Standard stars', '#e6e9ff']].forEach(function (L) { mkToggle(g.tog, L); });
@@ -180,8 +181,10 @@
     g.clSel = srcMenu('Clusters', 'Cluster catalogue'); g.clSel.dataset.view = 'cluster-catalogue'; this._clMenu(g);
     g.stdSel = srcMenu('Standard stars', 'Standard-star list'); g.stdSel.dataset.view = 'standard-stars';
     STD_LISTS.forEach(function (c) { var o = el('option', '', g.stdSel, c[1]); o.value = c[0]; if (c[2]) o.title = c[2]; });
-    g.togLb.ecl.title = 'Zodiacal background at Sun-Earth Lagrange Point 2'; g.togLb.ebv.title = 'Reddening map based on Planck';
-    g.togLb.gaia.title = 'Gaia DR4 all-sky image as the background, in place of the shaded Milky Way and Magellanic Clouds. ' + GAIA_CREDIT;
+    g.togLb.ecl.title = 'Zodiacal background at Sun-Earth Lagrange Point 2'; g.togLb.ebv.title = 'Reddening by dust in the Milky Way, from the Planck thermal dust model of 2013. ' + EBV_CREDIT.credit + ', ' + EBV_CREDIT.lic[0];
+    g.togLb.gaia.title = 'Gaia DR4 all-sky image as the background, in place of the shaded Milky Way and Magellanic Clouds. ' + BG.gaia.credit + ', ' + BG.gaia.lic[0];
+    g.togLb.sphir.title = 'SPHEREx infrared all-sky image as the background: stars blue, green and white, hot hydrogen gas blue, dust (PAH emission near 3.4 \u00b5m) red; May to December 2025. ' + BG.sphir.credit + ', ' + BG.sphir.lic[0];
+    MAPS.forEach(function (k) { g.togLb[k].title += (/\.$/.test(g.togLb[k].title) ? '' : '.') + ' One map at a time; click again to switch it off'; });
     g.rd = el('div', 'eus-grd', g.root); g.root.insertBefore(g.rd, g.leg.nextSibling); g.rd1 = el('div', '', g.rd); g.rd2 = el('div', '', g.rd); g.ptr = null;                                            // cursor readout (bottom)
     g.cv.addEventListener('pointermove', function (e) { var r = g.cv.getBoundingClientRect(); g.ptr = [e.clientX - r.left, e.clientY - r.top]; self._globeReadout(g); });
     g.cv.addEventListener('pointerleave', function () { g.ptr = null; self._globeReadout(g); });
@@ -283,8 +286,7 @@
       if (ptrs.size === 1) { drag = [e.clientX, e.clientY]; moved = 0; g.cv.classList.add('eus-gdrag'); var rr = g.cv.getBoundingClientRect(); g.dragBack = g.focusBack = g.mode === 'twin' && e.clientX - rr.left >= rr.width / 2; }
       else if (ptrs.size === 2) { drag = null; moved += 10; g.tip.style.display = 'none'; pinch = { d: Math.max(1, twoDist()), R: zs().R }; }   // second finger: pinch instead of rotate
     });
-    g.cred = el('div', 'eus-gcred', g.body, GAIA_CREDIT.replace(/CC BY-SA 4\.0 IGO$/, '')); g.cred.style.display = 'none';
-    var lic = el('a', '', g.cred, 'CC BY-SA 4.0 IGO'); lic.href = GAIA_LICENCE; lic.target = '_blank'; lic.rel = 'noopener';
+    g.cred = el('div', 'eus-gcred', g.body); g.cred.style.display = 'none';
     g.tip = el('div', 'eus-gtip', g.body); g.tip.style.display = 'none'; g.pp = el('div', 'eus-gpop', g.body);
     g.cv.addEventListener('pointerleave', function () { g.tip.style.display = 'none'; });
     g.cv.addEventListener('pointermove', function (e) {
@@ -323,19 +325,19 @@
           nb = cp && self._nbAt(g, cp[0], cp[1]); if (nb && !nb.length) nb = null;
         }
         if (tr && tr.grb) {
-          g.selTxt.textContent = ''; g.sel = null; g.selObj = { name: tr.grb.name, kind: 'gamma-ray burst', grp: 'grb', ra: tr.grb.ra, dec: tr.grb.dec };
+          g.selTxt.textContent = ''; g.sel = null; g.selObj = { name: tr.grb.name, kind: 'gamma-ray burst', grp: 'grb', ra: tr.grb.ra, dec: tr.grb.dec }; g.selObj.live = function () { return g.trOn.grb && tr.grb.t <= self._misDate(g); };
           g.selTxt.appendChild(document.createTextNode('Selected: ' + self._trGrbText(g, tr.grb) + ' \u00b7 ' + posTxt(tr.grb.ra, tr.grb.dec) + ' \u00b7 '));
           objLinks(g, g.selTxt, g.selObj); self._globeObjPopup(g);
         } else if (h && h.obj) {
-          g.selTxt.textContent = ''; g.sel = null; g.selObj = h.obj; h.obj.ned = hasNed(h.obj.grp);
+          g.selTxt.textContent = ''; g.sel = null; g.selObj = h.obj; h.obj.ned = hasNed(h.obj.grp); if (!h.obj.live) self._objLive(g, h.obj);
           g.selTxt.appendChild(document.createTextNode('Selected: ' + self._globeObjText(h.obj) + ' \u00b7 ' + posTxt(h.obj.ra, h.obj.dec) + ' \u00b7 '));
           objLinks(g, g.selTxt, h.obj); self._globeObjPopup(g);
         } else if (symAt(e) === g.selObj && g.selObj) {      // the symbol of the target that was searched for: it stays, and offers its links
           self._globeObjPopup(g);
         } else {
-          g.selTxt.textContent = ''; g.selObj = null; g.sel = h && h.t ? { t: h.t, k: h.k } : null;
+          g.selTxt.textContent = ''; g.selObj = null; g.sel = h && h.t ? { t: h.t, k: h.k, click: true } : null;
           g.selTxt.textContent = g.sel ? 'Selected: tile ' + g.sel.t[0] + ' \u00b7 ' + g.sel.k : '';
-          if (tr || mis || nb) { g.selObj = { kind: 'area', nb: nb || [], mis: mis || [], gws: tr ? tr.gws : [], ra: cp[0], dec: cp[1] }; self._globeObjPopup(g); }      // the tile is selected, the popup lists the observations and GW events here
+          if (tr || mis || nb) { g.selObj = { kind: 'area', nb: nb || [], mis: mis || [], gws: tr ? tr.gws : [], ra: cp[0], dec: cp[1] }; self._areaLive(g, g.selObj); self._globeObjPopup(g); }      // the tile is selected, the popup lists the observations and GW events here
           self._emit('tileclick', g.sel ? { tile: g.sel.t[0], survey: g.sel.k, ra: g.sel.t[1], dec: g.sel.t[2] } : { tile: null });
         }
         self._globeDraw();
@@ -379,31 +381,35 @@
     { ra: 13.187, dec: -72.829, c: [[1.2, 0.7, 45, 0.42]] }                                    // SMC (extent ~ 5.3 x 3.2 deg)
   ];
   CLOUDS.forEach(function (m) { var a = m.ra * D2R, d = m.dec * D2R; m.sa = Math.sin(a); m.ca = Math.cos(a); m.sd = Math.sin(d); m.cd = Math.cos(d); m.v = [m.cd * m.ca, m.cd * m.sa, m.sd]; });
-  var GAIA_CREDIT = 'Image: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO';
-  var GAIA_LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';      // resampled from the 16000 x 8000 Hammer image: see data/CREDITS.md
-  function gaiaUrl(self) { return self.opts.gaia || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'gaia_dr4.jpg'; }
-  // the 4096 x 2048 image first; the 8192 x 4096 one (gaia_dr4_8k.jpg, opts.gaiaHi; false: never) once the view is zoomed in beyond the first one's pixels
-  function gaiaHiUrl(self) { return self.opts.gaiaHi != null ? self.opts.gaiaHi : gaiaUrl(self).replace(/(\.[a-z]+)$/i, '_8k$1'); }
+  // all-sky images as the background (python/eusurvey/gaia.py; sources and licences: data/CREDITS.md), one at a time. The 4096 x 2048 image first; the 8192 x 4096 one
+  // (.._8k.jpg, opts.<name>Hi; false: never) once the view is zoomed in beyond the first one's pixels
+  var BG = { gaia: { file: 'gaia_dr4.jpg', credit: 'Image: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho', lic: ['CC BY-SA 4.0 IGO', 'https://creativecommons.org/licenses/by-sa/4.0/'] },
+    sphir: { file: 'spherex_ir.jpg', credit: 'Image: NASA/JPL-Caltech', lic: ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'] } };
+  var EBV_CREDIT = { credit: 'Map: ESA/Planck, Planck Collaboration', lic: ['A&A 571, A11 (2014)', 'https://doi.org/10.1051/0004-6361/201323195'] };
+  var MAPS = ['gaia', 'sphir', 'ebv'];                                                     // the maps in the menu that exclude each other
+  function bgUrl(self, k) { return self.opts[k] || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + BG[k].file; }
+  function bgHiUrl(self, k) { return self.opts[k + 'Hi'] != null ? self.opts[k + 'Hi'] : bgUrl(self, k).replace(/(\.[a-z]+)$/i, '_8k$1'); }
+  function bgOn(g) { return g.layers.gaia ? 'gaia' : g.layers.sphir ? 'sphir' : null; }
   function loadRGB(self, url0) {
     return dataUrl(self, url0).then(function (u) { var url = u[0]; return new Promise(function (ok, bad) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { bad(new Error('cannot load ' + url)); }; im.src = url; }); })
       .then(function (im) { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0); return { a: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; });
   }
-  P._gaiaHiLoad = function (g) {
-    var self = this, url = gaiaHiUrl(this); if (g.gaiaHiP || !url) return;
-    g.gaiaHiP = loadRGB(this, url).then(function (I) { g.gaiaHiImg = I; self._globeDraw(); }).catch(function () { /* the 4k image stays */ });
+  P._bgHiLoad = function (g, k) {
+    var self = this, B = g.bg[k], url = bgHiUrl(this, k); if (B.hiP || !url) return;
+    B.hiP = loadRGB(this, url).then(function (I) { B.hi = I; self._globeDraw(); }).catch(function () { /* the 4k image stays */ });
   };
-  P._gaiaLoad = function (g) {
-    var self = this; if (g.gaiaP) return g.gaiaP;
-    g.gaiaP = loadRGB(self, gaiaUrl(self))
-      .then(function (I) { g.gaiaImg = I; self._globeDraw(); }).catch(function (e) {
-        g.gaiaP = null; g.layers.gaia = false; var cb = g.togLb.gaia.querySelector('input'); cb.checked = false;
+  P._bgLoad = function (g, k) {
+    var self = this, B = (g.bg || (g.bg = {}))[k] || (g.bg[k] = {}); if (B.p) return B.p;
+    B.p = loadRGB(self, bgUrl(self, k))
+      .then(function (I) { B.img = I; self._globeDraw(); }).catch(function (e) {
+        B.p = null; g.layers[k] = false; var cb = g.togLb[k].querySelector('input'); cb.checked = false;
         g.hint.textContent = e.message; clearTimeout(g._hT); g._hT = setTimeout(function () { g.hint.textContent = g._hint0; }, 5000); self._globeDraw();
       });
-    return g.gaiaP;
+    return B.p;
   };
   P._globeMW = function (g, ctx, w, h, cx, cy, R) {
-    var GI = g.layers.gaia && (g.gaiaHiImg || g.gaiaImg);
-    if (GI && !g.gaiaHiImg && 360 / GI.w * D2R * R > 1.6) this._gaiaHiLoad(g);
+    var bk = bgOn(g), B = bk && g.bg && g.bg[bk], GI = B && (B.hi || B.img);
+    if (GI && !B.hi && 360 / GI.w * D2R * R > 1.6) this._bgHiLoad(g, bk);
     var m = GI ? null : g.mwImg, E = g.ebvImg, useEcl = g.layers.ecl, useMc = g.layers.mc && !GI, useEbv = g.layers.ebv && E; if (!m && !useEcl && !useMc && !useEbv && !GI) return;
     var PJ = g.P, st = GI ? Math.max(g.fast ? 4 : 2, Math.min(4, Math.round(360 / GI.w * D2R * R))) : (g.fast ? 6 : 3), sw = Math.ceil(w / st), sh = Math.ceil(h / st);
     var cv = g.mwCv || (g.mwCv = document.createElement('canvas'));
@@ -419,7 +425,7 @@
         var x = uv[0], y = uv[1], z = uv[2], dec = Math.asin(Math.max(-1, Math.min(1, z))), ra = Math.atan2(y, x), cd = Math.cos(dec);
         if (useEbv || m || GI) { var gz = -0.8676661490 * x - 0.1980763734 * y + 0.4559837762 * z, b = Math.asin(Math.max(-1, Math.min(1, gz)));
           var l = Math.atan2(0.4941094279 * x - 0.4448296300 * y + 0.7469822445 * z, -0.0548755604 * x - 0.8734370902 * y - 0.4838350155 * z); if (l < 0) l += 6.283185307; }
-        if (GI) {                                                                                      // Gaia DR4 image: plate carree, l = 0 in the middle, l increasing to the left; bilinear
+        if (GI) {                                                                                      // Gaia or SPHEREx image: plate carree, l = 0 in the middle, l increasing to the left; bilinear
           var gu = (0.5 - l / 6.283185307) * GI.w - 0.5, gv = (1.5707963 - b) / 3.1415927 * GI.h - 0.5; gu = ((gu % GI.w) + GI.w) % GI.w;
           var gu0 = Math.floor(gu), gv0 = Math.floor(gv), gfu = gu - gu0, gfv = gv - gv0, gu1 = (gu0 + 1) % GI.w, gv1 = Math.min(GI.h - 1, gv0 + 1); gv0 = Math.max(0, gv0);
           var A = GI.a, i00 = (gv0 * GI.w + gu0) * 4, i01 = (gv0 * GI.w + gu1) * 4, i10 = (gv1 * GI.w + gu0) * 4, i11 = (gv1 * GI.w + gu1) * 4;
@@ -629,7 +635,7 @@
     linkRow(parent, L);
   }
   function gwLinks(parent, e) {
-    var L = [['GraceDB', e.url || 'https://gracedb.ligo.org/superevents/' + encodeURIComponent(e.id) + '/view/', 'Alerts, sky maps and classification (LIGO / Virgo / KAGRA)']];
+    var L = /^GW/.test(e.id) ? [] : [['GraceDB', e.url || 'https://gracedb.ligo.org/superevents/' + encodeURIComponent(e.id) + '/view/', 'Alerts, sky maps and classification (LIGO / Virgo / KAGRA)']];
     if (e.gwtc) L.push(['GWOSC', 'https://gwosc.org/eventapi/html/event/' + encodeURIComponent(e.gwtc) + '/', e.gwtc + ' in the published catalogues: source parameters, strain data (Gravitational Wave Open Science Center)']);
     linkRow(parent, L);
   }
@@ -709,8 +715,8 @@
     var best = 49, hit = null, S = g.stars;
     (g.objs || []).forEach(function (o) { var d = (o[0] - x) * (o[0] - x) + (o[1] - y) * (o[1] - y); if (d < best) { best = d; hit = o; } });
     if (!hit) return null;
-    if (hit[2] === 0) return { name: 'HIP ' + S.hip[hit[3]], kind: 'star', ra: S.ra[hit[3]] * R2D, dec: Math.asin(S.sd[hit[3]]) * R2D, mag: S.mag[hit[3]] };
-    return { name: hit[3][0], kind: DSO_LABEL[hit[4]], grp: hit[4], ra: hit[3][1], dec: hit[3][2], mag: hit[3][3], z: hit[3][10], M: hit[3][11], cats: hit[3][12], dw: hit[3].dw };
+    if (hit[2] === 0) return { name: 'HIP ' + S.hip[hit[3]], kind: 'star', ra: S.ra[hit[3]] * R2D, dec: Math.asin(S.sd[hit[3]]) * R2D, mag: S.mag[hit[3]], src: 0 };
+    return { name: hit[3][0], kind: DSO_LABEL[hit[4]], grp: hit[4], ra: hit[3][1], dec: hit[3][2], mag: hit[3][3], z: hit[3][10], M: hit[3][11], cats: hit[3][12], dw: hit[3].dw, src: hit[3] };
   };
   // popup at the selected object's symbol: name, coordinates (selectable), links to SIMBAD / NED. Closes when the selection goes (a click elsewhere).
   P._globeObjPopup = function (g) {
@@ -737,6 +743,24 @@
     el('span', 'eus-gpc', pp, posTxt(o.ra, o.dec));
     if (!o.noLinks && !o.coords) objLinks(g, el('div', '', pp), o);
   };
+  // What was clicked is marked (ring, popup) only while it is shown: live() says whether it still is, checked before every drawing. It ends when the layer is switched off,
+  // another event, catalogue or proposal is chosen, or the date goes back before it. Targets of a search have no live(): they stay until the next click.
+  P._objLive = function (g, o) {
+    var self = this, mark = g.twMark, t = o.src; delete o.src;
+    o.live = function () {
+      if (t === 0) return g.layers.stars; if (o.dw) return !!g.nbOn.dwarfs; if (mark && g.twMark === mark && mark.objs.some(function (m) { return m[0] === o.name; })) return true;
+      return !!g.layers[o.grp] && self._srcKeep(g, o.grp, t);
+    };
+  };
+  P._areaLive = function (g, o) {                                                            // every observation, region and stream in the popup
+    var self = this;
+    o.live = function () {
+      var d = self._misDate(g), S = g.misSel, G = o.gws.length ? self._trGws(g) : [];
+      return o.gws.every(function (e) { return G.indexOf(e) >= 0; }) && o.nb.every(function (h) { return g.nbOn[h.s ? 'streams' : 'dwarfs']; }) &&
+        o.mis.every(function (it) { var sel = S && self._misInSel(S, it); return g.misOn[it.m] && (S && S.only && S.only[it.m] ? sel : it.t <= d || !!sel); });
+    };
+  };
+  P._selDrop = function (g) { g.selObj = null; g.sel = null; g.selTxt.textContent = ''; };
   P._globePopPlace = function (g) {
     var pp = g.pp; if (!pp) return;
     if (!g.selObj || g.ppObj !== g.selObj || !g.selPos || !g.selPos[2]) { pp.style.display = 'none'; return; }
@@ -756,7 +780,7 @@
     ecl: { name: 'Ecliptic', lon: '\u03bb', lat: '\u03b2', M: [[1, 0, 0], [0, CE, SE], [0, -SE, CE]] },
     gal: { name: 'Galactic', lon: 'l', lat: 'b', M: [[-0.0548755604, -0.8734370902, -0.4838350155], [0.4941094279, -0.4448296300, 0.7469822445], [-0.8676661490, -0.1980763734, 0.4559837762]] }
   };
-  var MODES = { globe: 'Globe', twin: 'Front + back', hammer: 'Hammer (all sky)' }, SQ2 = Math.SQRT2;
+  var MODES = { globe: 'Globe', twin: 'Front + back', hammer: 'All sky' }, SQ2 = Math.SQRT2;
   function mulT(M, v) { return [M[0][0] * v[0] + M[1][0] * v[1] + M[2][0] * v[2], M[0][1] * v[0] + M[1][1] * v[1] + M[2][1] * v[2], M[0][2] * v[0] + M[1][2] * v[1] + M[2][2] * v[2]]; }
   function mul(M, v) { return [M[0][0] * v[0] + M[0][1] * v[1] + M[0][2] * v[2], M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2], M[2][0] * v[0] + M[2][1] * v[1] + M[2][2] * v[2]]; }
   function lonlat(v) { return [((Math.atan2(v[1], v[0]) * R2D) % 360 + 360) % 360, Math.asin(Math.max(-1, Math.min(1, v[2]))) * R2D]; }
@@ -783,7 +807,8 @@
   // ---- survey containers, in this order, folded except those with open: true (remembered per browser). ms: missions of MISSIONS shown in it; a container with
   // one mission has that mission's checkbox in its header, the others a checkbox for all they contain. A new survey needs an entry here and its checkboxes in g.sec[key].body.
   var SECTIONS = [{ key: 'euclid', name: 'Euclid', col: '#33b89f', open: true }, { key: 'roman', name: 'Roman', col: '#ff8a5c' }, { key: 'jwst', name: 'JWST', col: '#f2b84b', ms: ['jwst'] },
-    { key: 'xmm', name: 'XMM-Newton', col: '#ff6b6b', ms: ['xmm'] }, { key: 'chandra', name: 'Chandra', col: '#b48cff', ms: ['chandra'] }, { key: 'nustar', name: 'NuSTAR', col: '#7ee081', ms: ['nustar'] }, { key: 'hst', name: 'HST', col: '#6fa8ff', ms: ['hst'] }];
+    { key: 'xmm', name: 'XMM-Newton', col: '#ff6b6b', ms: ['xmm'] }, { key: 'chandra', name: 'Chandra', col: '#b48cff', ms: ['chandra'] }, { key: 'nustar', name: 'NuSTAR', col: '#7ee081', ms: ['nustar'] }, { key: 'hst', name: 'HST', col: '#6fa8ff', ms: ['hst'] },
+    { key: 'herschel', name: 'Herschel', col: '#ff9ecb', ms: ['herschel'] }, { key: 'spherex', name: 'SPHEREx', col: '#ffd84d' }];
   P._secUI = function (g) {
     var self = this, st = lsGet('eusurvey.sections', {}); g.sec = {};
     SECTIONS.forEach(function (D) {
@@ -792,10 +817,11 @@
       S.head = el('div', 'eus-sech', S.root); S.arrow = el('span', 'eus-seca', S.head); S.arrow.setAttribute('aria-hidden', 'true');
       S.cb = el('input', 'eus-cb', S.head); S.cb.type = 'checkbox'; S.cb.style.setProperty('--c', D.col); S.cb.setAttribute('aria-label', D.name);
       S.btn = el('button', 'eus-sect', S.head, D.name); S.btn.type = 'button'; S.note = el('span', 'eus-secn', S.head); S.body = el('div', 'eus-secb', S.root); el('div', 'eus-sech2', S.body, D.name).style.color = D.col;      // the title is only shown when the body stands apart from its header (see _globeLayout)
+      S.area = el('div', 'eus-gpar eus-secar', S.body); S.area.style.display = 'none';
       S.body.dataset.section = D.key; S.single = !!(D.ms && D.ms.length === 1);
       function fold() { S.root.classList.toggle('eus-open', S.open); S.body.classList.toggle('eus-open', S.open); S.arrow.textContent = S.open ? g.side ? '\u25c2' : '\u25be' : '\u25b8'; S.btn.setAttribute('aria-expanded', String(S.open)); }
       S.setOpen = function (o) { S.open = o; fold(); var m = lsGet('eusurvey.sections', {}); m[D.key] = o; lsSet('eusurvey.sections', m); if (o) self._secLoad(g, S); self._secSync(g); if (g.secSide) g.secSide(o ? S : null); }; S.fold = fold;
-      S.head.addEventListener('click', function (e) { if (e.target !== S.cb) S.setOpen(!S.open); }); fold();
+      S.head.addEventListener('click', function (e) { if (e.target !== S.cb) S.setOpen(!S.open); }); fold(); self._areaLoad(g);
       if (S.single) return;
       S.cb.title = 'Switch everything in ' + D.name + ' off, and back on as it was';
       S.cb.addEventListener('change', function () {                                          // anything on: all off, remembered; else what was on before (or all)
@@ -805,15 +831,38 @@
       });
     });
   };
+  // the sky area that each spacecraft has observed by the date (data/area.json, python/eusurvey/skyarea.py), as a line in its container
+  P._areaLoad = function (g) {
+    var self = this; if (g.areaP) return;
+    g.areaP = dfetch(this, dataDir(this) + 'area.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { g.area = j; self._areaText(g); }).catch(function () { /* no line then */ });
+  };
+  P._areaText = function (g) {
+    var A = g.area; if (!A || !g.sec) return; var d = this._misDate(g), real = Date.now();
+    function num(a) { return a >= 1000 ? Math.round(a).toLocaleString('en-US') : a >= 100 ? a.toFixed(0) : a >= 10 ? a.toFixed(1) : a.toFixed(2); }
+    function pct(a) { var p = 100 * a / A.sky; return (p >= 10 ? p.toFixed(1) : p >= 1 ? p.toFixed(2) : p >= 0.1 ? p.toFixed(3) : p.toFixed(4)) + '% of the sky'; }
+    for (var k in g.sec) {
+      var S = g.sec[k], M = A.missions[k], txt = '', tip = ''; if (!S.open || !M) continue;
+      if (M.planned) { txt = 'Planned area: ' + num(M.planned) + ' deg\u00b2, ' + pct(M.planned); tip = 'Area inside the outer envelopes of the planned surveys'; }
+      else {
+        var T = M.t, n = T.length, t = d / 86400000 + 40587, a, i = 0, j = n - 1;
+        if (t <= T[0]) a = 0; else if (t >= T[j]) a = M.deg2[j]; else { while (j - i > 1) { var h = i + j >> 1; if (T[h] <= t) i = h; else j = h; } a = M.deg2[i] + (M.deg2[j] - M.deg2[i]) * (t - T[i]) / (T[j] - T[i]); }
+        var iso = new Date(mjdMs(Math.min(t, T[n - 1]))).toISOString().slice(0, 10), fut = M.plan && d > real + 86400000;
+        txt = (fut ? 'Planned by ' : 'Observed by ') + iso + ': ' + (a < 0.005 ? 'nothing yet' : num(a) + ' deg\u00b2, ' + pct(a));
+        tip = 'Sky area with at least one ' + (M.plan ? 'pointing of the reference survey' : 'observation, with any instrument') + '; overlaps are counted once';
+      }
+      if (S.area.textContent !== txt) { S.area.textContent = txt; S.area.title = tip; } S.area.style.display = '';
+    }
+  };
   P._euclidOn = function (g) {                                                              // the header checkbox of Euclid: any of its parts on
     var S = g.sec && g.sec.euclid; return !S || this._secBoxes(S).some(function (b) { return b.checked && !/^DR\d/.test(b.dataset.parent || ''); });
   };
   P._secBoxes = function (S) { return [].filter.call(S.body.querySelectorAll('input.eus-cb'), function (b) { return !/^rsd-planned/.test(b.dataset.layer || ''); }); };      // without the boxes that only change how the others are drawn
   P._secLoad = function (g, S) {                                                           // an unfolded container loads its data (a second call does nothing); nothing is switched on
     var self = this; if (!g.mis) return;
-    if (S.def.key === 'roman') this._romanLoad(g); (S.def.ms || []).forEach(function (m) { self._misLoad(g, m); });
+    if (S.def.key === 'roman') this._romanLoad(g); if (S.def.key === 'spherex') this._sphLoad(g); (S.def.ms || []).forEach(function (m) { self._misLoad(g, m); });
   };
   P._secSync = function (g) {                                                              // header checkboxes and counts; called with every redraw
+    this._areaText(g);
     for (var k in g.sec || {}) {
       var S = g.sec[k], txt = '';
       if (!S.single) {
@@ -832,10 +881,14 @@
     g.mode = MODES[this.opts.view] ? this.opts.view : 'globe'; g.frame = FRAMES[this.opts.frame] ? this.opts.frame : 'eq';
     var sm = g.modeSel = fld('View'); Object.keys(MODES).forEach(function (k) { var o = el('option', '', sm, MODES[k]); o.value = k; }); sm.value = g.mode; sm.dataset.view = 'mode';
     var sf = g.frameSel = fld('Frame'); Object.keys(FRAMES).forEach(function (k) { var o = el('option', '', sf, FRAMES[k].name); o.value = k; }); sf.value = g.frame; sf.dataset.view = 'frame';
-    var sp = g.presetSel = fld('Preset'); sp.dataset.view = 'preset';
-    [['', '\u2013'], ['polar', 'Pole'], ['equatorial', 'Equator']].forEach(function (P2) { var o = el('option', '', sp, P2[1]); o.value = P2[0]; });
+    var sp = el('div', 'eus-gvf', row), sr = el('span', 'eus-gslew', sp), rb = {}; sp.insertBefore(el('b', 'eus-gmh', null, 'Slew to'), sr);
     sp.title = 'Pole: centred on the nearer pole of the frame (front + back: north left, south right). Equator: centred on the equator at the current meridian (front + back: opposite sides)';
-    sp.addEventListener('change', function () { if (sp.value) self.preset(sp.value); });
+    sr.setAttribute('role', 'radiogroup'); sr.setAttribute('aria-label', 'Slew to'); var nm = 'eus-slew-' + Math.random().toString(36).slice(2);
+    [['polar', 'Pole'], ['equatorial', 'Equator']].forEach(function (P2) {
+      var lb = el('label', 'eus-gp', sr), b = rb[P2[0]] = el('input', 'eus-cb eus-rb', lb); b.type = 'radio'; b.name = nm; b.value = P2[0]; b.dataset.view = 'slew-' + P2[0]; b.style.setProperty('--c', '#8fa3b8'); el('span', '', lb, P2[1]);
+      b.addEventListener('change', function () { if (b.checked) self.preset(b.value); });
+    });
+    g.presetSel = { get value() { return rb.polar.checked ? 'polar' : rb.equatorial.checked ? 'equatorial' : ''; }, set value(v) { rb.polar.checked = v === 'polar'; rb.equatorial.checked = v === 'equatorial'; } };      // neither once the sky is turned by hand
     var tw = g.twinCtl = el('span', 'eus-gtwin', row);
     var ll = el('label', 'eus-gp', tw), lc = el('input', 'eus-cb', ll); lc.type = 'checkbox'; lc.checked = true; lc.dataset.view = 'link'; lc.style.setProperty('--c', '#8fa3b8'); el('span', '', ll, 'Linked');
     ll.title = 'Linked: the right globe always shows the far side of the left one, and both turn together';
@@ -1121,7 +1174,7 @@
       if (mt) h = { txt: mt, x: x0, y: y0, r: r0 };
     }
     if (!h && (g.rsd || g.mis)) {                                               // no tile or object: the reference-survey field under the pointer
-      var r = g.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, p = this._globeUnproj(g, x, y), ft = p && (this._misHit(g, p[0], p[1]) || this._romanHit(g, p[0], p[1]) || this._rsdHit(g, p[0], p[1]) || this._specHit(g, p[0], p[1]));
+      var r = g.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, p = this._globeUnproj(g, x, y), ft = p && (this._misHit(g, p[0], p[1]) || this._romanHit(g, p[0], p[1]) || this._sphHit(g, p[0], p[1]) || this._rsdHit(g, p[0], p[1]) || this._specHit(g, p[0], p[1]));
       if (ft) h = { txt: ft, x: x, y: y, r: r };
     }
     var rn = g.cv.getBoundingClientRect(), xn = e.clientX - rn.left, yn = e.clientY - rn.top, pn = this._globeUnproj(g, xn, yn), nt = pn && this._nbHit(g, pn[0], pn[1], !!h);
@@ -1568,9 +1621,9 @@
     var self = this; if (g.win && !g.win.closed) { g.win.focus(); return; }
     var w = root.open('', 'eusurvey-skymap', 'popup=yes,location=no,toolbar=no,menubar=no,status=no,scrollbars=no,resizable=yes,width=' + Math.max(440, g.root.offsetWidth) + ',height=' + (g.root.offsetHeight + 30));
     if (!w) { g.info.textContent = 'Pop-up blocked: allow pop-ups for this site to use a separate window'; return; }
-    var d = w.document; d.title = 'The Universe from space'; d.body.style.cssText = 'margin:0;background:#05070a';
+    var d = w.document; d.title = 'Space survey viewer'; d.body.style.cssText = 'margin:0;background:#05070a';
     var st = d.createElement('style'); st.textContent = CSS + '.eus-pop{position:fixed;left:0;top:0;right:0;bottom:0;border-radius:0}.eus-pop .eus-dlg{resize:none;border:1px solid #ffffff20;box-sizing:border-box;border-radius:0;max-width:none;max-height:none}.eus-pop .eus-dh{cursor:default}'; d.head.appendChild(st);
-    var wrap = d.createElement('div'); wrap.className = 'euz eus-pop'; d.body.appendChild(wrap);
+    var wrap = d.createElement('div'); wrap.className = 'euz eus-pop'; d.body.appendChild(wrap); var cs = root.getComputedStyle(g.root.parentNode); wrap.style.fontFamily = cs.fontFamily; wrap.style.lineHeight = cs.lineHeight;      // the page's text style does not reach the new window
     g.saved = g.root.style.cssText; g.home = g.root.parentNode; wrap.appendChild(g.root);
     g.root.style.cssText = 'position:static;display:flex;width:100%;height:100%';
     g.win = w; g.popBtn.textContent = '\u2199'; g.popBtn.title = 'Dock back into the page';
@@ -1588,7 +1641,7 @@
   };
   P._globeDraw = function () { var g = this._gd; this._globePaint(); if (g) g.lastDraw = performance.now(); };
   P._globePaint = function () {
-    var g = this._gd; if (!g || g.hold || !g.visible()) return; this._secSync(g);
+    var g = this._gd; if (!g || g.hold || !g.visible()) return; this._secSync(g); if (g.selObj && g.selObj.live && !g.selObj.live() || g.sel && g.sel.click && g.off[g.sel.k]) this._selDrop(g);
     // while the view changes quickly (drag, zoom, slew, playback) the raster layers are drawn coarser and small footprints of the other missions simpler; one full-quality frame follows when it stops
     var self0 = this, tnow = performance.now(); g.fast = tnow - (g.lastDraw || 0) < 90;
     clearTimeout(g.refT); if (g.fast) g.refT = setTimeout(function () { g.lastDraw = 0; self0._globeDraw(); }, 140);
@@ -1764,6 +1817,7 @@
     drawHl();
     this._romanDraw(g, ctx, w, h);
     this._nbDraw(g, ctx, w, h, fov);
+    this._sphDraw(g, ctx, w, h);
     this._misDraw(g, ctx, proj, w, h, fov);
     this._trDraw(g, ctx, proj, w, h);
     this._lassoDraw(g, ctx, edge, w, h); this._rulerDraw(g, ctx, w, h);
@@ -1796,7 +1850,8 @@
     g.P = passes[0]; g.proj = g.P.proj; PJ = g.P; s = g.st;
     var FR = FRAMES[PJ.frame], ra0 = (s.lam * R2D + 360) % 360, de0 = s.phi * R2D;
     this._globeReadout(g);
-    g.cred.style.display = g.layers.gaia && g.gaiaImg ? '' : 'none';
+    var bk = bgOn(g), BI = bk ? g.bg && g.bg[bk] && g.bg[bk].img && bk : g.layers.ebv && g.ebvImg && 'ebv'; g.cred.style.display = BI ? '' : 'none';      // the credit of the map shown
+    if (BI && g.cred.dataset.of !== BI) { var cr = BG[BI] || EBV_CREDIT, lic; g.cred.dataset.of = BI; g.cred.textContent = cr.credit + ', '; lic = el('a', '', g.cred, cr.lic[0]); lic.href = cr.lic[1]; lic.target = '_blank'; lic.rel = 'noopener'; }
     g.info.textContent = (PJ.mode === 'globe' ? fov.toFixed(fov < 10 ? 1 : 0) + '° wide · ' : MODES[PJ.mode] + ' · ') + 'centre ' + (PJ.frame === 'eq' ? '' : FR.lon + ', ' + FR.lat + ' ') + ra0.toFixed(2) + ', ' + (de0 >= 0 ? '+' : '−') + Math.abs(de0).toFixed(2);
   };
 
@@ -1842,6 +1897,8 @@
     hst: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii0yIC0yIDEwNCAxMDQiPjxnIHRyYW5zZm9ybT0icm90YXRlKDM1IDUwIDUwKSI+PGcgZmlsbD0iIzJmNWZiOCIgc3Ryb2tlPSIjY2ZlMGZmIiBzdHJva2Utd2lkdGg9IjEuNSI+PHJlY3QgeD0iMiIgeT0iMzQiIHdpZHRoPSIyNyIgaGVpZ2h0PSIzNiIvPjxyZWN0IHg9IjcxIiB5PSIzNCIgd2lkdGg9IjI3IiBoZWlnaHQ9IjM2Ii8+PC9nPgo8ZyBzdHJva2U9IiM4ZmIyZjIiIHN0cm9rZS13aWR0aD0iMSI+PHBhdGggZD0iTTIgNDNoMjdNMiA1MmgyN00yIDYxaDI3TTE1LjUwMCAzNHYzNk03MSA0M2gyN003MSA1MmgyN003MSA2MWgyN004NC41MDAgMzR2MzYiLz48L2c+PHBhdGggZD0iTTI5IDUyaDhNNjMgNTJoOCIgc3Ryb2tlPSIjZDhkY2U0IiBzdHJva2Utd2lkdGg9IjMiLz4KPHBhdGggZD0iTTM5IDE0IEw1OCAzIEw2MSA4IEw2MSAxNFoiIGZpbGw9IiNhZWI2YzQiIHN0cm9rZT0iIzZiNzM4NSIgc3Ryb2tlLXdpZHRoPSIxLjIiLz48cmVjdCB4PSIzOC41IiB5PSIxNCIgd2lkdGg9IjIzIiBoZWlnaHQ9IjQyIiBmaWxsPSIjZTNlN2VlIiBzdHJva2U9IiM3ODgwOGYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHJlY3QgeD0iMzUiIHk9IjU2IiB3aWR0aD0iMzAiIGhlaWdodD0iMzYiIHJ4PSIyIiBmaWxsPSIjYzRjYWQ2IiBzdHJva2U9IiM3ODgwOGYiIHN0cm9rZS13aWR0aD0iMS41Ii8+CjxwYXRoIGQ9Ik0zOC41MDAgMjRoMjNNMzguNTAwIDM0aDIzTTM4LjUwMCA0NGgyM00zNSA2NmgzME0zNSA3OGgzMCIgc3Ryb2tlPSIjOTQ5Y2FiIiBzdHJva2Utd2lkdGg9IjEuMyIvPjxyZWN0IHg9IjQxIiB5PSIxNCIgd2lkdGg9IjUiIGhlaWdodD0iNzgiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii41NSIvPjwvZz48L3N2Zz4=',
     chandra: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii02IC02IDExMiAxMTIiPjxnIHRyYW5zZm9ybT0icm90YXRlKC0zNSA1MCA1MCkiPjxnIGZpbGw9IiMzYzNmOWMiIHN0cm9rZT0iI2Q2Y2NmZiIgc3Ryb2tlLXdpZHRoPSIxLjQiPjxyZWN0IHg9IjAiIHk9IjU4IiB3aWR0aD0iMTEiIGhlaWdodD0iMTciLz48cmVjdCB4PSIxMS41IiB5PSI1OCIgd2lkdGg9IjExIiBoZWlnaHQ9IjE3Ii8+PHJlY3QgeD0iMjMiIHk9IjU4IiB3aWR0aD0iMTEiIGhlaWdodD0iMTciLz48cmVjdCB4PSI2NiIgeT0iNTgiIHdpZHRoPSIxMSIgaGVpZ2h0PSIxNyIvPjxyZWN0IHg9Ijc3LjUiIHk9IjU4IiB3aWR0aD0iMTEiIGhlaWdodD0iMTciLz48cmVjdCB4PSI4OSIgeT0iNTgiIHdpZHRoPSIxMSIgaGVpZ2h0PSIxNyIvPjwvZz4KPHBhdGggZD0iTTQ0IDEyIEw1NiAxMiBMNjAgNTggTDQwIDU4WiIgZmlsbD0iI2Q5YjI1YSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik00Ni41MDAgMTIgTDQ5IDEyIEw0Ny41MDAgNTggTDQzLjUwMCA1OFoiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii40NSIvPjxyZWN0IHg9IjQwIiB5PSIzIiB3aWR0aD0iMjAiIGhlaWdodD0iMTAiIHJ4PSIxLjUiIGZpbGw9IiNjOWNjZDYiIHN0cm9rZT0iIzZkNzI4MCIgc3Ryb2tlLXdpZHRoPSIxLjQiLz4KPHBhdGggZD0iTTM2IDU2IEw2NCA1NiBMNjYgODAgTDM0IDgwWiIgZmlsbD0iI2U0ZTZlYyIgc3Ryb2tlPSIjNmQ3MjgwIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik0zNS41MDAgNjRoMjlNMzQuNzAwIDcyaDMwLjUiIHN0cm9rZT0iIzlhYTBhZSIgc3Ryb2tlLXdpZHRoPSIxLjIiLz48cGF0aCBkPSJNMzQgODAgTDY2IDgwIEw3MiA5NCBMNjYgOTdaIiBmaWxsPSIjYTk4YmU2IiBzdHJva2U9IiM1YzQ1OTEiIHN0cm9rZS13aWR0aD0iMS4zIi8+PC9nPjwvc3ZnPg==',
     xmm: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii01IC01IDExMCAxMTAiPjxnIHRyYW5zZm9ybT0icm90YXRlKDM1IDUwIDUwKSI+PGcgZmlsbD0iIzhjMmYzYSIgc3Ryb2tlPSIjZmZjMmMyIiBzdHJva2Utd2lkdGg9IjEuNSI+PHJlY3QgeD0iMSIgeT0iNjAiIHdpZHRoPSIzMCIgaGVpZ2h0PSIxNSIvPjxyZWN0IHg9IjY5IiB5PSI2MCIgd2lkdGg9IjMwIiBoZWlnaHQ9IjE1Ii8+PC9nPjxwYXRoIGQ9Ik0xMSA2MHYxNU0yMSA2MHYxNU03OSA2MHYxNU04OSA2MHYxNSIgc3Ryb2tlPSIjZmY5YTlhIiBzdHJva2Utd2lkdGg9IjEuMSIvPgo8cmVjdCB4PSIzOCIgeT0iNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjE3IiByeD0iMiIgZmlsbD0iI2Q4YWQ0NSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik00MSAyMSBMNTkgMjEgTDYyIDU4IEwzOCA1OFoiIGZpbGw9IiMzYTNmNGIiIHN0cm9rZT0iI2E5YjBiZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCBkPSJNNDQgMjEgTDQ3IDIxIEw0NS41MDAgNTggTDQxLjUwMCA1OFoiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii4zIi8+CjxyZWN0IHg9IjMyIiB5PSI1NyIgd2lkdGg9IjM2IiBoZWlnaHQ9IjIyIiByeD0iMiIgZmlsbD0iI2Q4YWQ0NSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik0zMSA3OSBoMzggbC0zIDE1IGgtMzJaIiBmaWxsPSIjYzljY2Q2IiBzdHJva2U9IiM2ZDcyODAiIHN0cm9rZS13aWR0aD0iMS40Ii8+PGcgZmlsbD0iIzExMTUxZCIgc3Ryb2tlPSIjZjNmNWZhIiBzdHJva2Utd2lkdGg9IjEuMyI+PGNpcmNsZSBjeD0iNDEiIGN5PSI4NiIgcj0iNC4zIi8+PGNpcmNsZSBjeD0iNTAiIGN5PSI4NiIgcj0iNC4zIi8+PGNpcmNsZSBjeD0iNTkiIGN5PSI4NiIgcj0iNC4zIi8+PC9nPjwvZz48L3N2Zz4=',
+    herschel: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii00IC00IDEwOCAxMDgiPjxnIHRyYW5zZm9ybT0icm90YXRlKDMwIDUwIDUwKSI+PGcgc3Ryb2tlPSIjZjRkM2UyIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBvbHlnb24gcG9pbnRzPSI3Niw4IDg4LDE0IDg4LDgyIDc2LDg4IiBmaWxsPSIjMmY0ZmE4Ii8+PHBhdGggZD0iTTc2IDI1SDg4TTc2IDQySDg4TTc2IDU5SDg4TTc2IDc0SDg4IiBzdHJva2Utd2lkdGg9Ii44Ii8+PHBhdGggZD0iTTY4IDQ0SDc3TTY4IDY2SDc3IiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSIyNiIgeT0iNDAiIHdpZHRoPSI0MiIgaGVpZ2h0PSIzNCIgcng9IjciIGZpbGw9IiNjOWEyM2MiLz48cGF0aCBkPSJNMjcgNTFINjdNMjcgNjNINjciIHN0cm9rZT0iIzhhNmExYyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBvbHlnb24gcG9pbnRzPSIyNCw3NCA3MCw3NCA2NCw5MiAzMCw5MiIgZmlsbD0iIzhkOTRhMyIvPjxwYXRoIGQ9Ik0xMiAyMlE0NyA1MCA4MiAyMlE0NyAzNCAxMiAyMloiIGZpbGw9IiNlOWVkZjQiLz48cGF0aCBkPSJNMTQgMjJMNDcgM0w4MCAyMk00NyAzVjI5IiBmaWxsPSJub25lIiBzdHJva2Utd2lkdGg9IjEuOCIvPjxjaXJjbGUgY3g9IjQ3IiBjeT0iNCIgcj0iMy42IiBmaWxsPSIjZTllZGY0Ii8+PC9nPjwvZz48L3N2Zz4=',
+    spherex: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii02IC00IDExMiAxMTIiPjxnIHRyYW5zZm9ybT0icm90YXRlKDI4IDUwIDUyKSIgc3Ryb2tlPSIjZmZmMGI4IiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBvbHlnb24gcG9pbnRzPSI0LDE0IDk2LDE0IDY2LDY2IDM0LDY2IiBmaWxsPSIjYjU4YTFjIi8+PHBvbHlnb24gcG9pbnRzPSIxNiwyMCA4NCwyMCA2Miw2MiAzOCw2MiIgZmlsbD0iIzhhNjcxMCIvPjxwb2x5Z29uIHBvaW50cz0iMjgsMjYgNzIsMjYgNTgsNTggNDIsNTgiIGZpbGw9IiM1ZjQ3MGEiLz48cmVjdCB4PSI0MyIgeT0iMjIiIHdpZHRoPSIxNCIgaGVpZ2h0PSIzNiIgZmlsbD0iI2U5ZWVmNSIvPjxyZWN0IHg9IjM0IiB5PSI2NiIgd2lkdGg9IjMyIiBoZWlnaHQ9IjE4IiBmaWxsPSIjYzdhNTQ0Ii8+PHJlY3QgeD0iMjYiIHk9Ijg2IiB3aWR0aD0iNDgiIGhlaWdodD0iNiIgZmlsbD0iIzJmNGZhOCIvPjwvZz48L3N2Zz4=',
     nustar: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgLTYgMTE0IDExNCI+PGcgdHJhbnNmb3JtPSJyb3RhdGUoLTQwIDUwIDUwKSI+PGcgc3Ryb2tlPSIjZThlYmYyIiBzdHJva2Utd2lkdGg9IjEuNyIgZmlsbD0ibm9uZSI+PHBhdGggZD0iTTQ1IDI2Vjc0TTU1IDI2Vjc0Ii8+PHBhdGggZD0iTTQ1IDI2TDU1IDM2TDQ1IDQ2TDU1IDU2TDQ1IDY2TDU1IDc0TTU1IDI2TDQ1IDM2TDU1IDQ2TDQ1IDU2TDU1IDY2TDQ1IDc0IiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlPSIjYjljMGNkIi8+PC9nPgo8cmVjdCB4PSIyOCIgeT0iMTMiIHdpZHRoPSI0NCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiNkZmUzZWEiIHN0cm9rZT0iIzZkNzI4MCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48ZyBmaWxsPSIjZDhhZDQ1IiBzdHJva2U9IiM3YTVkMWMiIHN0cm9rZS13aWR0aD0iMS40Ij48cmVjdCB4PSIzMSIgeT0iMyIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE4IiByeD0iMyIvPjxyZWN0IHg9IjU1IiB5PSIzIiB3aWR0aD0iMTQiIGhlaWdodD0iMTgiIHJ4PSIzIi8+PC9nPjxnIGZpbGw9IiMyYTJmM2EiPjxlbGxpcHNlIGN4PSIzOCIgY3k9IjUuNSIgcng9IjUiIHJ5PSIyIi8+PGVsbGlwc2UgY3g9IjYyIiBjeT0iNS41IiByeD0iNSIgcnk9IjIiLz48L2c+CjxyZWN0IHg9IjM4IiB5PSI3MyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjIwIiByeD0iMiIgZmlsbD0iI2Q4YWQ0NSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxnIGZpbGw9IiMxZjdhNGEiIHN0cm9rZT0iI2JmZjVjZiIgc3Ryb2tlLXdpZHRoPSIxLjQiPjxyZWN0IHg9IjY0IiB5PSI3MiIgd2lkdGg9IjM0IiBoZWlnaHQ9IjIxIi8+PC9nPjxwYXRoIGQ9Ik03NS4zMDAgNzJ2MjFNODYuNjAwIDcydjIxTTY0IDgyLjUwMGgzNCIgc3Ryb2tlPSIjN2VlMGEwIiBzdHJva2Utd2lkdGg9IjEuMSIvPjxyZWN0IHg9IjI2IiB5PSI3OCIgd2lkdGg9IjEwIiBoZWlnaHQ9IjkiIGZpbGw9IiNjOWNjZDYiIHN0cm9rZT0iIzZkNzI4MCIgc3Ryb2tlLXdpZHRoPSIxLjIiLz48L2c+PC9zdmc+' }, iconImg = {};
   function icon(name, onload) { var im = iconImg[name]; if (!im && ICONS[name] && typeof Image !== 'undefined') { im = iconImg[name] = new Image(); im.onload = onload; im.src = ICONS[name]; } return im && im.complete && im.naturalWidth ? im : null; }
   function euclidIcon(onload) { return icon('euclid', onload); }
@@ -1921,7 +1978,7 @@
   // data/missions/<mission>/manifest.json lists monthly chunks of executed pointings and planned.json (built by 'eusurvey missions update').
   // Chunks are fetched with their hash in the URL, so the browser cache keeps them and only changed ones travel. The weeks after the last update
   // come from the mission's published schedule (JWST: the DAWN JWST Archive tables), matched to the planned footprints by program and observation.
-  var MISSIONS = [['jwst', 'JWST', '#f2b84b'], ['hst', 'HST', '#6fa8ff'], ['xmm', 'XMM', '#ff6b6b'], ['chandra', 'Chandra', '#b48cff'], ['nustar', 'NuSTAR', '#7ee081']];
+  var MISSIONS = [['jwst', 'JWST', '#f2b84b'], ['hst', 'HST', '#6fa8ff'], ['xmm', 'XMM', '#ff6b6b'], ['chandra', 'Chandra', '#b48cff'], ['nustar', 'NuSTAR', '#7ee081'], ['herschel', 'Herschel', '#ff9ecb']];
   var MIS_COL = {}; MISSIONS.forEach(function (m) { MIS_COL[m[0]] = m[2]; });
   var HL_FILL = 'rgba(40,220,255,.35)', HL_LINE = '#28dcff';                              // survey part or field under the pointer in the menu, as for the Euclid tiles
   // hovering a part of a survey highlights its area in the current view (never whole surveys, missions or sources): only when the pointer comes in from outside and
@@ -1934,11 +1991,11 @@
   var MIS_STATUS = ['observed', 'scheduled', 'planned'];
   function misBase(self) { return self.opts.missions || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'missions/'; }
   function mjdMs(t) { return (t - 40587) * 86400000; }
-  // one orange for all Roman surveys (same colour in roman.py); last entry: fill opacity, rising with depth: wide < medium < deep; where they overlap,
+  // one orange for the Roman surveys, the time domain more yellow and the bulge more red (same colours in roman.py); last entry: fill opacity, rising with depth: wide < medium < deep; where they overlap,
   // the higher one masks the lower (_romanDraw), also the time-domain surveys on the medium tier and the Galactic plane
   var ROMAN_SV = [['hlwas_wide', 'Wide', '#ff8a5c', 'High Latitude Wide Area Survey, wide tier', 0.16], ['hlwas_medium', 'Medium', '#ff8a5c', 'High Latitude Wide Area Survey, medium tier', 0.30],
-    ['hlwas_deep', 'Deep', '#ff8a5c', 'High Latitude Wide Area Survey, deep tier (COSMOS, XMM-LSS)', 0.50], ['hltds', 'Time domain', '#ff8a5c', 'High Latitude Time Domain Survey', 0.50],
-    ['gps', 'Galactic plane', '#ff8a5c', 'Galactic Plane Survey', 0.16], ['gbtds', 'Bulge', '#ff8a5c', 'Galactic Bulge Time Domain Survey', 0.50]];
+    ['hlwas_deep', 'Deep', '#ff8a5c', 'High Latitude Wide Area Survey, deep tier (COSMOS, XMM-LSS)', 0.50], ['hltds', 'Time domain', '#ffa84a', 'High Latitude Time Domain Survey', 0.50],
+    ['gps', 'Galactic plane', '#ff8a5c', 'Galactic Plane Survey', 0.16], ['gbtds', 'Bulge', '#ff5f3c', 'Galactic Bulge Time Domain Survey', 0.50]];
   var ROMAN_FILL = {}; ROMAN_SV.forEach(function (L) { ROMAN_FILL[L[0]] = L[4]; });
   P._misUI = function (g) {
     var self = this; if (this.opts.missions === false) return;
@@ -1951,8 +2008,9 @@
       g.misOn['roman-' + L[0]] = false; self._hlHover(g, lb, cb, 'hlx', 'roman-' + L[0]);
       cb.addEventListener('change', function () { g.misOn['roman-' + L[0]] = cb.checked; if (cb.checked) self._romanLoad(g); self._globeDraw(); });
     });
+    this._sphUI(g, g.sec.spherex);
     g.misNowTxt = el('div', 'eus-rsdn eus-misnow', g.root); g.root.insertBefore(g.misNowTxt, g.leg); g.misNowTxt.style.display = 'none';
-    g.misNowTxt.addEventListener('click', function (e) { var b = e.target.closest('[data-mis]'), n = b && self._misNow(g, b.dataset.mis); if (n && n.ra != null) { g.searched = true; self._globeGoTo(g, true, { ra: n.ra, dec: n.dec, fov: 6 }); } });
+    g.misNowTxt.addEventListener('click', function (e) { var b = e.target.closest('[data-mis]'), n = b && (b.dataset.mis === 'spherex' ? self._sphNow(g) : self._misNow(g, b.dataset.mis)); if (n && n.ra != null) { g.searched = true; self._globeGoTo(g, true, { ra: n.ra, dec: n.dec, fov: 6 }); } });
     SECTIONS.forEach(function (D) { var S = g.sec[D.key]; if (S && S.open) self._secLoad(g, S); });       // left unfolded on the last visit
     if (!g.misTick) g.misTick = setInterval(function () { if (g.misNowTxt.style.display !== 'none') { self._misNowText(g); } }, 1000);
   };
@@ -1982,14 +2040,14 @@
     ms.forEach(function (m) {
       var M0 = MISSIONS.filter(function (x) { return x[0] === m; })[0], lb = S.single ? S.head : el('label', 'eus-gp', row), cb = S.single ? S.cb : el('input', 'eus-cb', lb);
       cb.type = 'checkbox'; cb.dataset.layer = 'mis-' + m; cb.style.setProperty('--c', M0[2]); if (!S.single) el('span', '', lb, M0[1]);
-      lb.title = 'Observations of ' + M0[1] + ' up to the date; a survey or proposal chosen below also shows what is still to be observed, as outlines'; g.misLab[m] = lb;
+      lb.title = 'Observations of ' + M0[1] + ' up to the date' + (m === 'herschel' ? '' : '; a survey or proposal chosen below also shows what is still to be observed, as outlines'); g.misLab[m] = lb;
       g.misOn[m] = false; g.misCb[m] = cb;
       cb.addEventListener('change', function () { g.misOn[m] = cb.checked; if (cb.checked) self._misLoad(g, m); self._misNowText(g); self._globeDraw(); });
     });
     if (S.single) row.remove();                                                              // its checkbox is in the header
     var fr = el('div', 'eus-gpar eus-misf', S.body), sel = null, prog; fr.style.display = 'none';
     if (ms.indexOf('jwst') >= 0) { el('span', '', fr, 'Survey'); sel = g.misFSel = el('select', '', fr); sel.dataset.view = 'mis-field'; sel.style.display = 'none'; this._misFieldMenu(g, fr, sel); }      // named surveys: so far only JWST has them
-    prog = el('input', 'eus-gfi eus-misp', fr); prog.placeholder = sel ? 'or proposals or PI: 1727, Casey' : 'proposal numbers or PI'; prog.setAttribute('aria-label', 'Proposal numbers or PI names');
+    prog = el('input', 'eus-gfi eus-misp', fr); prog.placeholder = 'PI(s), proposal ID(s)'; prog.setAttribute('aria-label', 'PI names, proposal IDs');
     prog.title = 'Proposal numbers or names of principal investigators (last name, or "Last, First"), several with commas; Enter shows only their observations, with what is still to be observed as outlines; empty the field to see all again' + (ms.indexOf('chandra') >= 0 ? '. For Chandra only last names are known.' : '');
     var msg = el('span', 'eus-gtwm', fr), say = ms.map(function (m) { return (g.misSay[m] = el('div', 'eus-gpar eus-missay', S.body)); });
     ms.forEach(function (m) { box[m] = 1; g.misSay[m].row = fr; });
@@ -2068,15 +2126,19 @@
     say.textContent = 'Loading ' + name + ' …'; if (sec) sec.err = false; this._secSync(g);
     M.p = get(base + 'manifest.json').then(function (man) {
       M.man = man; M.key = m;
-      var age = (Date.now() - Date.parse(man.updated.replace('Z', ':00Z'))) / 86400000, lb = g.misLab && g.misLab[m];
+      var age = man.end ? 0 : (Date.now() - Date.parse(man.updated.replace('Z', ':00Z'))) / 86400000, lb = g.misLab && g.misLab[m];
       if (lb) { lb.title = lb.title.replace(/ · data as of.*$/, '') + ' · data as of ' + man.updated.replace('T', ' ') + (age > 14 ? ' (not updated for ' + Math.floor(age) + ' days)' : ''); lb.classList.toggle('eus-stale', age > 14); }
       var names = man.pis ? get(base + man.pis.file + '?v=' + man.pis.hash).then(function (p) { M.pis = p.rows; }, function () { /* the field then takes numbers only */ }) : null;
       return Promise.all([names].concat(man.chunks.map(function (c) { return get(base + c.file + '?v=' + c.hash); }))).then(function (chunks) {
         chunks.shift();
         chunks.forEach(function (ch) { self._misAdd(M, ch); });
         M.ok = true; M.last = 0; M.items.forEach(function (it) { if (it.st === 0 && it.t > M.last) M.last = it.t; });
-        self._misFieldsUI(g); say.row.style.display = ''; say.textContent = M.items.length + ' ' + man.name + ' footprints (archive to ' + new Date(M.last).toISOString().slice(0, 10) + (man.schedule ? ', schedule to ' + man.schedule.end_iso.slice(0, 10) : '') + ')';
+        self._misFieldsUI(g); say.row.style.display = man.pis || man.fields.length ? '' : 'none'; say.textContent = M.items.length + ' ' + man.name + ' footprints (' + (man.end ? 'mission ended ' : 'archive to ') + new Date(M.last).toISOString().slice(0, 10) + (man.schedule ? ', schedule to ' + man.schedule.end_iso.slice(0, 10) : '') + ')';
         self._globeDraw(); self._emit('missions', { mission: m, footprints: M.items.length, until: new Date(M.last).toISOString() });
+        if (man.end) {                                                                       // a finished mission: its observations are the schedule
+          var by = {}; M.sched = []; M.items.forEach(function (it) { var s = by[it.obs]; if (s) { s.its.push(it); s.inst += ' + ' + it.inst; return; } M.sched.push(by[it.obs] = { t: it.t, dur: it.dur, prog: it.prog, obs: it.obs, visit: '', inst: it.inst, tgt: it.tgt, its: [it] }); });
+          M.sched.sort(function (a, b) { return a.t - b.t; }); M.schedEnd = mjdMs(man.end); self._misNowText(g); self._globeDraw();
+        }
         if (man.schedule) return get(base + man.schedule.file + '?v=' + man.schedule.hash).then(function (S) { self._misSchedule(g, m, S.rows); self._misNowText(g); self._globeDraw(); });
       });
     }).catch(function (e) { say.textContent = name + ' not available: ' + e.message; g.mis[m] = null; if (sec) sec.err = true; self._secSync(g); });
@@ -2103,7 +2165,7 @@
       var l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
       var ar = 0, kd = Math.cos(poly[1] * D2R); for (i = 1; i < n - 1; i++) ar += (((poly[2 * i] - poly[0] + 540) % 360 - 180) * (poly[2 * i + 3] - poly[1]) - ((poly[2 * i + 2] - poly[0] + 540) % 360 - 180) * (poly[2 * i + 1] - poly[1])) * kd / 2;
       var cmin = 1; vs.forEach(function (v) { cmin = Math.min(cmin, v[0] * x + v[1] * y + v[2] * z); });
-      M.items.push({ m: M.key, t: r[0] ? mjdMs(r[0]) : NaN, dur: r[1], prog: r[2], obs: r[3], inst: inst[r[4]], tgt: r[5], st: r[6], poly: poly, V: V, key: key, ring: r[7].length === 3 ? r[7][2] : 0, req: Math.sqrt(Math.abs(ar) / Math.PI) * D2R, c: [x, y, z], cos: cmin, rad: Math.acos(Math.max(-1, Math.min(1, cmin))) });
+      M.items.push({ m: M.key, t: r[0] ? mjdMs(r[0]) : NaN, dur: r[1], prog: r[2], obs: r[3], inst: inst[r[4]], tgt: r[5], st: r[6], pos: r[7].length === 3 ? r[7] : null, poly: poly, V: V, key: key, ring: r[7].length === 3 ? r[7][2] : 0, req: Math.sqrt(Math.abs(ar) / Math.PI) * D2R, c: [x, y, z], cos: cmin, rad: Math.acos(Math.max(-1, Math.min(1, cmin))) });
     });
   };
   // the observing schedule (schedule.json, from the published schedules: missions.py for JWST, schedules.py for the others): times for planned footprints, and where the
@@ -2118,10 +2180,124 @@
     M.sched.forEach(function (s) { if (s.its) s.its.forEach(function (it) { if (it.st === 2 && (isNaN(it.t) || s.t < it.t)) { it.t = s.t; it.st = 1; it.sched = true; } }); });
     M.schedEnd = M.sched.reduce(function (a, s) { return Math.max(a, s.t + s.dur * 1000); }, 0);
   };
+  // SPHEREx (data/missions/spherex, python/eusurvey/spherex.py): 600 fields of 11 x 3.5 degrees a day, the whole sky twice a year. So only the planning period at the date is
+  // shown (the plan sent to the spacecraft, about 3.5 days): what it has observed by the date filled, the rest as outlines. No plan of the future is published; the scan circle,
+  // 90 degrees from the Sun, tells where it observes, roughly (the fields are 82 to 128 degrees from the Sun).
+  var SPH = '#ffd84d';
+  P._sphUI = function (g, S) {
+    var self = this, row = el('div', 'eus-gpar eus-gtog eus-mis', S.body);
+    [['period', 'Planning period', 'The fields observed in the planning period at the date (about 3.5 days): filled up to the date, the later ones as outlines'],
+      ['circle', 'Scan circle', 'The great circle 90\u00b0 from the Sun at the date, near which SPHEREx observes; also for dates without data']].forEach(function (L) {
+      var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb), k = 'spherex-' + L[0]; cb.type = 'checkbox'; cb.dataset.layer = k; cb.style.setProperty('--c', SPH); el('span', '', lb, L[1]); lb.title = L[2]; g.misOn[k] = false;
+      cb.addEventListener('change', function () { g.misOn[k] = cb.checked; if (cb.checked) self._sphLoad(g); self._misNowText(g); self._globeDraw(); });
+    });
+    var pr = el('label', 'eus-gpar eus-misf', S.body); el('span', '', pr, 'Go to'); g.sphSel = el('select', 'eus-gsel2', pr); g.sphSel.dataset.view = 'spherex-period'; g.sphSel.setAttribute('aria-label', 'SPHEREx planning period'); pr.title = 'Planning period: the date goes to its end'; pr.style.display = 'none';
+    g.sphSel.addEventListener('change', function () {
+      var X = g.sph, q = X && X.man.periods[+g.sphSel.value]; if (!q || g.sphSel.value === '') return; var cb = row.querySelector('[data-layer=spherex-period]');
+      if (g.rsd) { self._rsdLive(g, false); self._rsdSetT(g, (mjdMs(q[2]) + 120000 - g.rsd.t0) / 1000); } else g.sphPick = mjdMs(q[2]) + 120000;
+      if (!cb.checked) cb.click(); else { self._misNowText(g); self._globeDraw(); }
+    });
+    g.sphSay = el('div', 'eus-gpar eus-missay', S.body);
+  };
+  P._sphDate = function (g) { return g.rsd || !g.sphPick ? this._misDate(g) : g.sphPick; };
+  P._sphLoad = function (g) {
+    var self = this; if (g.sphP) return; var base = misBase(this) + 'spherex/'; g.sphSay.textContent = 'Loading SPHEREx \u2026';
+    function get(f, bin) { return dfetch(self, base + f).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return bin ? r.arrayBuffer() : r.json(); }); }
+    g.sphP = get('manifest.json').then(function (man) {
+      return Promise.all(man.months.map(function (m) { return get(m.file, true); })).then(function (B) {
+        var n = B.reduce(function (a, b) { return a + b.byteLength / 14; }, 0), X = { man: man, n: n, t: new Float64Array(n), ra: new Float32Array(n), dec: new Float32Array(n), pa: new Float32Array(n), big: new Uint16Array(n), small: new Uint8Array(n), per: new Uint16Array(n), at: [], V: new Map() }, i = 0, ix = {}, t0 = mjdMs(man.t0);
+        man.periods.forEach(function (p, k) { ix[p[0]] = k; X.at.push([Infinity, -1]); });
+        B.forEach(function (b, k) { var v = new DataView(b), P = man.months[k].periods; for (var o = 0; o < b.byteLength; o += 14, i++) { X.t[i] = t0 + v.getUint32(o, true) * 1000; X.ra[i] = v.getUint16(o + 4, true) * 360 / 65536; X.dec[i] = v.getInt16(o + 6, true) * 90 / 32767; X.pa[i] = v.getUint16(o + 8, true) * 360 / 65536; X.big[i] = v.getUint16(o + 10, true); X.small[i] = v.getUint8(o + 12); var q = X.per[i] = ix[P[v.getUint8(o + 13)]], a = X.at[q]; if (i < a[0]) a[0] = i; if (i > a[1]) a[1] = i; } });
+        g.sph = X; var s = g.sphSel; el('option', '', s, '\u2013').value = '';
+        man.periods.slice().reverse().forEach(function (p, k) { el('option', '', s, p[0] + ' (' + new Date(mjdMs(p[1])).toISOString().slice(0, 10) + ')').value = String(man.periods.length - 1 - k); }); s.parentNode.style.display = '';
+        g.sphSay.textContent = n.toLocaleString('en-US') + ' SPHEREx exposures in ' + man.periods.length + ' planning periods (archive to ' + new Date(mjdMs(man.last)).toISOString().slice(0, 10) + ')';
+        self._misNowText(g); self._globeDraw();
+      });
+    }).catch(function (e) { g.sphSay.textContent = 'SPHEREx not available: ' + e.message; g.sphP = null; });
+  };
+  // the newest exposure at the date, and its planning period; null: before the first or long after the last one
+  P._sphNow = function (g) {
+    var X = g.sph; if (!X) return null; var d = this._sphDate(g), T = X.t, a = 0, b = X.n - 1; if (d < T[0] || d > T[b] + 43200000) return null;
+    while (a < b) { var m = a + b + 1 >> 1; if (T[m] <= d) a = m; else b = m - 1; }
+    return { i: a, p: X.per[a], ra: X.ra[a], dec: X.dec[a], during: d < T[a] + 114000 };
+  };
+  P._sphNowText = function (g) {
+    var X = g.sph; if (!X || !(g.misOn['spherex-period'] || g.misOn['spherex-circle'])) return null; var d = this._sphDate(g), n = this._sphNow(g), real = Math.abs(d - Date.now()) < 120000;
+    var v = g.sphSel, w = n ? String(n.p) : ''; if (v.value !== w && document.activeElement !== v) v.value = w;
+    var head = 'SPHEREx' + (real ? ' now: ' : ' at ' + new Date(d).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: ');
+    if (!n) return head + (d < X.t[0] ? 'before the start of the survey' : 'no exposures published yet (archive to ' + new Date(X.t[X.n - 1]).toISOString().slice(0, 10) + '); it scans near the great circle 90\u00b0 from the Sun');
+    return head + (n.during ? '' : 'slewing after ') + 'planning period ' + X.man.periods[n.p][0] + ' \u00b7 pointing ' + X.big[n.i] + '-' + X.small[n.i] + ' \u00b7 ' + n.ra.toFixed(2) + ', ' + (n.dec >= 0 ? '+' : '') + n.dec.toFixed(2) + ' \u00b7 started ' + new Date(X.t[n.i]).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, 114 s';
+  };
+  function sphField(X, i) {                                                                 // -> unit vectors around the field, with points along the long sides
+    var q = X.V.get(i); if (q) return q; var a = X.ra[i] * D2R, d = X.dec[i] * D2R, p = X.pa[i] * D2R, F = X.man.field, cp = Math.cos(p), sp = Math.sin(p);
+    var c = [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)], n = [-Math.sin(d) * Math.cos(a), -Math.sin(d) * Math.sin(a), Math.cos(d)], e = [-Math.sin(a), Math.cos(a), 0]; q = [];
+    for (var k = 0; k < 4; k++) { var A = F[k], B = F[(k + 1) % 4], m = k % 2 ? 1 : 4; for (var j = 0; j < m; j++) { var x = Math.tan((A[0] + (B[0] - A[0]) * j / m) * D2R), y = Math.tan((A[1] + (B[1] - A[1]) * j / m) * D2R), u = x * cp - y * sp, v = x * sp + y * cp; q.push(unit([c[0] + u * n[0] + v * e[0], c[1] + u * n[1] + v * e[1], c[2] + u * n[2] + v * e[2]])); } }
+    if (X.V.size > 6000) X.V.clear(); X.V.set(i, q); return q;
+  }
+  P._sphDraw = function (g, ctx, w, h) {
+    var X = g.sph; if (!X) return; var self = this, PJ = g.P, ham = PJ.mode === 'hammer', d = this._sphDate(g), C = PJ.basis[0];
+    function trace(q, P2) {                                                                  // behind the globe: onto the limb; across the edge of the all-sky map: left out
+      var pts = [], vis = false; for (var k = 0; k < q.length; k++) { var a = PJ.pve(q[k][0], q[k][1], q[k][2]); if (a[2]) vis = true; else if (!ham) { var dx = a[0] - PJ.cx, dy = a[1] - PJ.cy, l = Math.hypot(dx, dy) || 1; a = [PJ.cx + dx / l * PJ.R, PJ.cy + dy / l * PJ.R, false]; } pts.push(a); }
+      if (!vis || ham && !PJ.quadOk(pts)) return null; P2.moveTo(pts[0][0], pts[0][1]); for (k = 1; k < pts.length; k++) P2.lineTo(pts[k][0], pts[k][1]); P2.closePath(); return pts;
+    }
+    ctx.save(); ctx.lineJoin = 'round';
+    if (g.misOn['spherex-circle']) {
+      var n = d / 86400000 - 10957.5, m = (357.528 + 0.9856003 * n) * D2R, l = (280.46 + 0.9856474 * n + 1.915 * Math.sin(m) + 0.02 * Math.sin(2 * m)) * D2R, e1 = [-Math.sin(l), Math.cos(l) * CEPS, Math.cos(l) * SEPS], e2 = [0, -SEPS, CEPS], path = new Path2D(), last = null;
+      for (var k = 0; k <= 180; k++) { var t = k * 2 * D2R, c = Math.cos(t), s = Math.sin(t), q = PJ.pve(e1[0] * c + e2[0] * s, e1[1] * c + e2[1] * s, e1[2] * c + e2[2] * s); if (q[2] && last && last[2] && Math.hypot(q[0] - last[0], q[1] - last[1]) < PJ.R * 0.7) path.lineTo(q[0], q[1]); else if (q[2]) path.moveTo(q[0], q[1]); last = q; }
+      ctx.setLineDash([8, 5]); ctx.lineWidth = 2; ctx.strokeStyle = rgba(SPH, 0.9); ctx.stroke(path); ctx.setLineDash([]);
+    }
+    var now = this._sphNow(g);
+    if (now && g.misOn['spherex-period']) {
+      var A = X.at[now.p], F = new Path2D(), L = new Path2D(), lim = ham ? -2 : Math.cos(Math.min(Math.PI, Math.acos(Math.max(-1, PJ.cull.cos)) + 6 * D2R)), cv = PJ.cull.v;
+      for (var i = A[0]; i <= A[1]; i++) {
+        if (X.per[i] !== now.p) continue; var a = X.ra[i] * D2R, b = X.dec[i] * D2R, cb = Math.cos(b); if (cb * Math.cos(a) * cv[0] + cb * Math.sin(a) * cv[1] + Math.sin(b) * cv[2] < lim) continue;
+        trace(sphField(X, i), i <= now.i ? F : L);
+      }
+      ctx.lineWidth = 0.7; ctx.strokeStyle = rgba(SPH, 0.22); ctx.stroke(L); ctx.fillStyle = rgba(SPH, 0.22); ctx.fill(F); ctx.strokeStyle = rgba(SPH, 0.4); ctx.stroke(F);
+      var one = new Path2D(), fld = trace(sphField(X, now.i), one); ctx.lineWidth = 1.6; ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.strokeStyle = '#ffffff'; ctx.fill(one); ctx.stroke(one);
+      var z = PJ.proj(now.ra, now.dec);
+      if (z[2]) { var ic = icon('spherex', function () { self._globeDraw(); }), iw = Math.max(26, Math.min(60, 2 * D2R * PJ.R)); g.nowAt.push({ m: 'spherex', box: ic && besideField(ctx, ic, z, null, iw, iw, w, h), polys: fld ? [fld] : [] }); }
+    }
+    ctx.restore();
+  };
+  P._sphHit = function (g, ra, dec) {
+    var X = g.sph, now = X && g.misOn['spherex-period'] && this._sphNow(g); if (!now) return null; var p = vec(ra, dec), A = X.at[now.p], F = X.man.field, hx = Math.tan(F[2][0] * D2R), hy = Math.tan(F[2][1] * D2R), n = 0, best = null;
+    for (var i = A[0]; i <= now.i; i++) {
+      if (X.per[i] !== now.p) continue; var a = X.ra[i] * D2R, d = X.dec[i] * D2R, q = X.pa[i] * D2R, ca = Math.cos(a), sa = Math.sin(a), cd = Math.cos(d), sd = Math.sin(d), w = p[0] * cd * ca + p[1] * cd * sa + p[2] * sd; if (w < 0.99) continue;
+      var u = -p[0] * sd * ca - p[1] * sd * sa + p[2] * cd, v = -p[0] * sa + p[1] * ca, x = (u * Math.cos(q) + v * Math.sin(q)) / w, y = (-u * Math.sin(q) + v * Math.cos(q)) / w; if (Math.abs(x) <= hx && Math.abs(y) <= hy) { n++; best = i; }
+    }
+    return n ? 'SPHEREx \u00b7 planning period ' + X.man.periods[now.p][0] + ' \u00b7 ' + n + ' exposure' + (n > 1 ? 's' : '') + ' here, the latest on ' + new Date(X.t[best]).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : null;
+  };
+  // real outlines of the X-ray observations (outlines-YYYY.json, python/eusurvey/outlines.py): fetched when zoomed in so far that the circle that stands for the field is larger than
+  // REAL_PX pixels in radius, and drawn and clicked in its place. it.real: { R: rings [ra, dec, ...], V: their corners as unit vectors, rad, cos }
+  var REAL_PX = 22, REAL_RAD = 0.25 * D2R, REAL_MAX = 1.2 * D2R;                             // field radius; how far an outline can reach from the position (HRC-S: 0.9 degrees)
+  P._misReal = function (g) {                                                              // -> { mission: true } of those to draw with real outlines now
+    var self = this, out = null; if (!g.P || g.P.R * REAL_RAD < REAL_PX) return out;
+    Object.keys(g.mis || {}).forEach(function (m) {
+      var M = g.mis[m]; if (!M || !M.ok || !g.misOn[m] || !M.man.outlines) return;
+      if (M.real) { out = out || {}; out[m] = true; return; } if (M.realP) return;
+      var base = misBase(self) + m + '/', got = {};
+      M.realP = Promise.all(M.man.outlines.map(function (f) { return dfetch(self, base + f).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { for (var k in j) got[k] = j[k]; }); })).then(function () {
+        M.items.forEach(function (it) { if (it.st === 0 && got[it.obs]) it.off = got[it.obs]; }); M.real = true; self._globeDraw();
+      }).catch(function () { setTimeout(function () { M.realP = null; }, 60000); });               // the circles stay; tried again later
+    });
+    return out;
+  };
+  function realOf(it) {                                                                      // offsets in arcsec -> outline, when first needed
+    if (it.real || !it.off) return it.real || null;
+    var ra = Math.atan2(it.c[1], it.c[0]) / D2R, dec = Math.asin(Math.max(-1, Math.min(1, it.c[2]))) / D2R; if (it.pos) { ra = it.pos[0]; dec = it.pos[1]; }
+    var k = Math.max(0.02, Math.cos(dec * D2R)), cm = 1, R = [], V = [];
+    it.off.forEach(function (o) {
+      var p = [], v = new Float32Array(o.length / 2 * 3); for (var i = 0, j = 0; i < o.length; i += 2, j += 3) { var a = ra + o[i] / 3600 / k, b = dec + o[i + 1] / 3600, q = vec(a, b); p.push(a, b); v[j] = q[0]; v[j + 1] = q[1]; v[j + 2] = q[2]; cm = Math.min(cm, q[0] * it.c[0] + q[1] * it.c[1] + q[2] * it.c[2]); }
+      R.push(p); V.push(v);
+    });
+    it.off = null; return (it.real = { R: R, V: V, cos: cm, rad: Math.acos(Math.max(-1, cm)) });
+  }
   // the visit under way at the date (null: none, or outside the schedule)
   P._misNow = function (g, m) {
     var M = g.mis[m]; if (!M || !M.sched) return null; var d = this._misDate(g), S = M.sched, cur = null;
-    for (var i = 0; i < S.length; i++) { if (S[i].t <= d) cur = S[i]; else break; }
+    if (M.man.end && d > M.schedEnd) return null;                                            // the mission is over
+    for (var a = 0, b = S.length; a < b;) { var k = a + b >> 1; if (S[k].t <= d) { cur = S[k]; a = k + 1; } else b = k; }
     if (!cur) return null;
     var c = cur.its ? this._misCentre(cur.its) : cur.ra != null ? [cur.ra, cur.dec] : null;
     return { s: cur, during: d < cur.t + cur.dur * 1000, ra: c && c[0], dec: c && c[1], d: d };
@@ -2154,17 +2330,20 @@
   }
   P._misNowText = function (g) {
     var self = this; if (!g.misNowTxt) return;
-    var n0 = 0; function put(m, t) { var b = g.misNowTxt.children[n0++] || el('div', '', g.misNowTxt); if (b.dataset.mis !== m) { b.dataset.mis = m; b.title = 'Center on the current observation of ' + g.mis[m].man.name; } nowLine(b, t); }
+    var n0 = 0; function put(m, t) { var b = g.misNowTxt.children[n0++] || el('div', '', g.misNowTxt); if (b.dataset.mis !== m) { b.dataset.mis = m; b.title = 'Center on the current observation of ' + (m === 'spherex' ? 'SPHEREx' : g.mis[m].man.name); } nowLine(b, t); }
     Object.keys(g.mis || {}).forEach(function (m) {
       var M = g.mis[m]; if (!M || !M.ok || !g.misOn[m] || !M.sched) return;
       var n = self._misNow(g, m), d = self._misDate(g), real = Math.abs(d - Date.now()) < 120000, head = (m === 'jwst' ? 'JWST' : M.man.name) + (real ? ' now: ' : ' at ' + new Date(d).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: ');
+      if (M.man.end && d > M.schedEnd) { put(m, head + 'the mission ended on ' + new Date(M.schedEnd).toISOString().slice(0, 10)); return; }
       if (d > M.schedEnd) { put(m, head + 'the published schedule ends ' + new Date(M.schedEnd).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'); return; }
+      if (!n && M.man.end) { put(m, head + 'before the first observation'); return; }
       if (!n) { put(m, head + 'no schedule for this date (the schedule kept here starts ' + new Date(M.sched[0].t).toISOString().slice(0, 10) + ')'); return; }
       var s = n.s, jw = m === 'jwst'; put(m, head + (n.during ? '' : jw ? 'slewing after ' : 'between observations, after ') + (s.cal ? (m === 'hst' ? 'internal calibration' : 'calibration') : (s.prog ? (jw ? 'program ' : 'proposal ') + s.prog : '') +
         (s.obs !== '' ? (s.prog ? ', ' : '') + 'observation ' + s.obs : s.visit ? ', visit ' + s.visit : '')) + ' · ' + s.inst + ' · ' + s.tgt +
         (n.ra != null ? ' · ' + n.ra.toFixed(3) + ', ' + (n.dec >= 0 ? '+' : '') + n.dec.toFixed(3) : s.cal ? '' : jw ? ' · position not published yet' : ' · no fixed position') +
         ' · started ' + new Date(s.t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + (n.during ? Math.floor((d - s.t) / 1000) + ' s / ' : '') + s.dur + ' s');
     });
+    var sx = self._sphNowText(g); if (sx) put('spherex', sx);
     while (g.misNowTxt.children.length > n0) g.misNowTxt.lastChild.remove(); g.misNowTxt.style.display = n0 ? '' : 'none';
   };
   P._misDate = function (g) { return g.rsd && g.rsdT != null ? g.rsd.t0 + g.rsdT * 1000 : Date.now(); };
@@ -2268,9 +2447,9 @@
     var by = L.ms.map(function () { return { fillP: new Path2D(), lineP: new Path2D(), dots: [], rings: [], nf: 0, nl: 0 }; }), selF = new Path2D(), selL = new Path2D(), sdots = [], hF = new Path2D(), hL = new Path2D(), hdots = [];
     var marks = {}, simple = g.fast && fov > 20, cw = Math.ceil(w) + 8, ch = Math.ceil(h) + 8, cell = null;      // moving in a wide view: simpler, see below
     if (simple) { cell = g.misCell && g.misCell.length === cw * ch * by.length ? g.misCell : (g.misCell = new Uint8Array(cw * ch * by.length)); cell.fill(0); }
-    var seen = new Map(), X = new Float64Array(64), Y = new Float64Array(64);
+    var seen = new Map(), X = new Float64Array(64), Y = new Float64Array(64), real = this._misReal(g), far = L.ms.map(function (m) { return real && real[m] ? REAL_MAX : 0; });
     for (var i = 0, j = 0, ni = its.length; i < ni; i++, j += 4) {
-      var c0 = C[j], c1 = C[j + 1], c2 = C[j + 2], rad = C[j + 3]; if (c0 * v0 + c1 * v1 + c2 * v2 < vmin - rad) continue;
+      var c0 = C[j], c1 = C[j + 1], c2 = C[j + 2], rad = C[j + 3], rl = null; if (real && far[B[i]]) { if (c0 * v0 + c1 * v1 + c2 * v2 < vmin - REAL_MAX) continue; rl = realOf(its[i]); if (rl) rad = rl.rad; } if (c0 * v0 + c1 * v1 + c2 * v2 < vmin - rad) continue;
       var f = F[i], b = by[B[i]], q, x, y;
       if (ham) { q = PJ.pve(c0, c1, c2); x = q[0]; y = q[1]; } else { x = cx - R * (c0 * E[0] + c1 * E[1] + c2 * E[2]); y = cy - R * (c0 * N[0] + c1 * N[1] + c2 * N[2]); }
       var m = rad * R * (ham ? 2 : 1) + 4; if (!ham && (x < x0 - m || x > x1 + m || y < -m || y > h + m)) continue;             // beside the canvas
@@ -2290,6 +2469,14 @@
         if (ham) { qa = PJ.pve(c0 + e * t0, c1 + e * t1, c2); qb = PJ.pve(c0 + e * s0, c1 + e * s1, c2 + e * s2); if (Math.abs(qa[3] - q[3]) < 1.5 && Math.abs(qb[3] - q[3]) < 1.5) { b.rings.push(x, y, qa[0] - x, qa[1] - y, qb[0] - x, qb[1] - y); continue; } }
         else { e *= -R; b.rings.push(x, y, e * (t0 * E[0] + t1 * E[1]), e * (t0 * N[0] + t1 * N[1]), e * (s0 * E[0] + s1 * E[1] + s2 * E[2]), e * (s0 * N[0] + s1 * N[1] + s2 * N[2])); continue; }
       }
+      var P2 = f & 4 ? (f & 1 ? hF : hL) : f & 2 ? (f & 1 ? selF : selL) : f & 1 ? (b.nf++, b.fillP) : (b.nl++, b.lineP);
+      if (rl) {                                                                                // the rings of the real outline
+        rl.V.forEach(function (W) {
+          var n = W.length / 3, p = []; for (var k = 0; k < n; k++) { var a0 = W[3 * k], a1 = W[3 * k + 1], a2 = W[3 * k + 2]; if (ham) p.push(PJ.pve(a0, a1, a2)); else { if (!(a0 * V0[0] + a1 * V0[1] + a2 * V0[2] > 0)) return; p.push([cx - R * (a0 * E[0] + a1 * E[1] + a2 * E[2]), cy - R * (a0 * N[0] + a1 * N[1] + a2 * N[2])]); } }
+          if (ham && !PJ.quadOk(p)) return; P2.moveTo(p[0][0], p[0][1]); for (k = 1; k < n; k++) P2.lineTo(p[k][0], p[k][1]); P2.closePath();
+        });
+        continue;
+      }
                                                                          // the same outline again (repeated observations of a target) makes the line bolder, up to a point: at most SAME times
       if (it.ring) { k = (Math.round(x * 16) * 262144 + Math.round(y * 16)) * 64 + B[i] * 8 + f + it.ring / 2; } else k = -(it.key * 64 + B[i] * 8 + f + 0.75);
       var c = seen.get(k) || 0; if (c >= SAME) continue; seen.set(k, c + 1);
@@ -2300,7 +2487,6 @@
         X[k] = cx - R * (a0 * E[0] + a1 * E[1] + a2 * E[2]); Y[k] = cy - R * (a0 * N[0] + a1 * N[1] + a2 * N[2]);
       }
       if (!ok) continue;
-      var P2 = f & 4 ? (f & 1 ? hF : hL) : f & 2 ? (f & 1 ? selF : selL) : f & 1 ? (b.nf++, b.fillP) : (b.nl++, b.lineP);
       P2.moveTo(X[0], Y[0]); for (k = 1; k < n; k++) P2.lineTo(X[k], Y[k]); P2.lineTo(X[0], Y[0]);
     }
     ctx.save(); ctx.lineWidth = 1;
@@ -2332,13 +2518,18 @@
       g.nowAt.push({ m: m, box: ic && besideField(ctx, ic, q, box, iw, iw, w, h), polys: fld });
     });
   };
+  function inRing(q, ra, dec) {
+    var k = Math.cos(dec * D2R), c = false; for (var i = 0, j = q.length - 2; i < q.length; j = i, i += 2) { var xi = ((q[i] - ra + 540) % 360 - 180) * k, yi = q[i + 1] - dec, xj = ((q[j] - ra + 540) % 360 - 180) * k, yj = q[j + 1] - dec; if ((yi > 0) !== (yj > 0) && 0 < (xj - xi) * -yi / (yj - yi) + xi) c = !c; }
+    return c;
+  }
   // footprints under the pointer -> tooltip text
   P._misAt = function (g, ra, dec, tol) {                                         // -> footprints there (observed first, newest first) or null; tol (radians): else the nearest one within it
     if (!g.mis) return null; var p = vec(ra, dec), hits = [], its = this._misShown(g).its, d = this._misDate(g), S = g.misSel, R = g.P.R, self = this;
     if (S && S.only) its.forEach(function (it) { if (it.rad * R < RING && it.c[0] * p[0] + it.c[1] * p[1] + it.c[2] * p[2] > Math.cos((RING + 1) / R) && self._misInSel(S, it)) hits.push(it); });      // inside a ring: what it marks
     if (!hits.length)
-    for (var i = 0; i < its.length; i++) {
-      var it = its[i], c = it.c; if (c[0] * p[0] + c[1] * p[1] + c[2] * p[2] < it.cos - 1e-9) continue;
+    for (var i = 0, real = this._misReal(g); i < its.length; i++) {
+      var it = its[i], c = it.c, cd = c[0] * p[0] + c[1] * p[1] + c[2] * p[2], rl = real && real[it.m] && cd > Math.cos(REAL_MAX) ? realOf(it) : null; if (cd < (rl || it).cos - 1e-9) continue;
+      if (rl) { if (rl.R.some(function (q) { return inRing(q, ra, dec); })) hits.push(it); continue; }
       var poly = it.poly, n = poly.length / 2, kc = Math.cos(dec * D2R), ins = false;
       for (var a = 0, b = n - 1; a < n; b = a++) {
         var xa = ((poly[2 * a] - ra + 540) % 360 - 180) * kc, ya = poly[2 * a + 1] - dec, xb = ((poly[2 * b] - ra + 540) % 360 - 180) * kc, yb = poly[2 * b + 1] - dec;
@@ -2382,7 +2573,7 @@
     var MM = g.mis[it0.m], L = (MM && MM.man.labels) || { prog: 'program', obs: 'obs' };
     return (MM ? MM.man.name : it0.m) + (L.prog && it0.prog ? ' · ' + L.prog + ' ' + it0.prog : '') + (fl ? ' (' + fl.name + ')' : '') + (L.obs && it0.obs !== '' ? ' · ' + L.obs + ' ' + it0.obs : '') + ' · ' + it0.inst + (it0.tgt ? ' · ' + it0.tgt : '') + ' · ' + when +
       (it0.dur ? ' · ' + (it0.dur >= 3600 ? (it0.dur / 3600).toFixed(1) + ' h' : Math.round(it0.dur / 60) + ' min') : '') +
-      (hits.length > 1 ? ' · ' + hits.length + ' footprints here' + (L.prog ? ' (' + Object.keys(progs).length + ' ' + L.prog + (Object.keys(progs).length > 1 ? 's' : '') + ')' : '') : '') + (MM && MM.man.note ? ' · ' + MM.man.note : '');
+      (hits.length > 1 ? ' · ' + hits.length + ' footprints here' + (L.prog ? ' (' + Object.keys(progs).length + ' ' + L.prog + (Object.keys(progs).length > 1 ? 's' : '') + ')' : '') : '') + (MM && MM.man.note && !hits[0].real ? ' · ' + MM.man.note : '');
   };
   // ---------------------------------------------------------------------------------------------- stellar streams and Local Group dwarfs
   // data/nearby/ (eusurvey nearby): streams.json, the tracks of galstreams with their typical widths (bands; only a line where there is no width; nobody publishes
@@ -2402,6 +2593,7 @@
       var w = el('label', 'eus-gsr1', g.sub), m = g.nbSel[k] = el('select', 'eus-gsel2', w); w.insertBefore(el('span', '', null, L[4]), m); w.style.display = 'none'; m.dataset.view = k; m.setAttribute('aria-label', L[1]); el('option', '', m, 'All').value = '';
       cb.addEventListener('change', function () { g.nbOn[k] = cb.checked; w.style.display = cb.checked ? '' : 'none'; if (cb.checked) self._nbLoad(g, k); self._globeDraw(); });
       m.addEventListener('change', function () {                                          // one of them: the globe turns to it, and it stands out
+        if (g.selObj && (g.selObj.dw || g.selObj.nb && g.selObj.nb.length)) self._selDrop(g);                // the popup of another one
         var x = m.value !== '' && g.nb[k] && g.nb[k].rows[+m.value]; if (x) { g.searched = true; self._globeGoTo(g, true, { ra: x.ra, dec: x.dec, fov: k === 'streams' ? Math.max(8, Math.min(170, 2.6 * x.rad * R2D)) : Math.max(0.5, Math.min(60, (x.a || 1) / 60 * 8)) }); }
         self._globeDraw();
       });
@@ -2527,8 +2719,10 @@
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.trWin.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     g.trWin.addEventListener('change', function () { var v = Math.max(1, Math.min(365, +g.trWin.value || 30)); g.trWin.value = v; lsSet('eusurvey.grbwin', v); self._trNote(g, true); });
     var gr = g.gwRow = el('label', 'eus-gsr1', g.sub); gr.style.display = 'none';
-    el('span', '', gr, 'GW'); g.gwSel = el('select', 'eus-gsel2', gr); g.gwSel.dataset.view = 'gw-event';
-    [['year', 'Last 12 months'], ['all', 'All significant events']].forEach(function (o) { var e = el('option', '', g.gwSel, o[1]); e.value = o[0]; });
+    el('span', 'eus-gwl', gr, 'GW'); g.gwYear = el('select', 'eus-gsel2 eus-gwy', gr); g.gwYear.dataset.view = 'gw-year'; g.gwYear.setAttribute('aria-label', 'Gravitational-wave events of'); g.gwYear.title = 'Last 12 months and all years: up to the date. One year: all its events';
+    g.gwSel = el('select', 'eus-gsel2', gr); g.gwSel.dataset.view = 'gw-event'; g.gwSel.setAttribute('aria-label', 'Gravitational-wave event'); g.gwSel.title = 'One event: its sky map, centred';
+    [['year', 'Last 12 months'], ['all', 'All years']].forEach(function (o) { var e = el('option', '', g.gwYear, o[1]); e.value = o[0]; });
+    g.gwYear.addEventListener('change', function () { g.gwSel.value = ''; self._gwFill(g); self._globeDraw(); });
     g.gwSel.addEventListener('change', function () {
       var v = g.gwSel.value, E = g.tr && g.tr.gw.filter(function (e) { return e.id === v; })[0];
       if (E && E.c90 && E.c90.length) { var c = self._trCentre(E.c50 && E.c50.length ? E.c50 : E.c90); g.searched = true; self._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: Math.max(8, Math.min(180, c[2] * 2.4)) }); }
@@ -2547,13 +2741,27 @@
       var gw = W.events.map(function (e) { e.tm = mjdMs(e.t); ['c90', 'c50'].forEach(function (k) { if (e[k]) e[k] = e[k].map(ringFine); }); return e; });
       g.tr = { grb: grb, gw: gw, updG: G.updated, updW: W.updated, cosmo: W.cosmology, byName: {} };
       grb.forEach(function (x) { g.tr.byName[x.name] = x; });
-      gw.slice().reverse().forEach(function (e) { var o = el('option', '', g.gwSel, e.id + ' · ' + new Date(e.tm).toISOString().slice(0, 10) + (e.cls ? ' · ' + self._gwClass(e) : '')); o.value = e.id; });
+      var yr = {}; gw.forEach(function (e) { e.yr = new Date(e.tm).toISOString().slice(0, 4); yr[e.yr] = (yr[e.yr] || 0) + 1; });
+      Object.keys(yr).sort().reverse().forEach(function (y) { el('option', '', g.gwYear, y + ' (' + yr[y] + ')').value = y; });
+      if (gw.length && gw[gw.length - 1].tm < Date.now() - 365.25 * 86400000) g.gwYear.value = gw[gw.length - 1].yr;      // none in the last 12 months (no observing run): the newest year
+      self._gwFill(g);
       [['grb', G.updated], ['gw', W.updated]].forEach(function (L) {
         var lb = g.trLab[L[0]], age = (Date.now() - Date.parse(L[1].replace('Z', ':00Z'))) / 86400000;
         lb.title = lb.title.replace(/ · data as of.*$/, '') + ' · data as of ' + L[1].replace('T', ' ') + (age > 14 ? ' (not updated for ' + Math.floor(age) + ' days)' : ''); lb.classList.toggle('eus-stale', age > 14);
       });
     }).catch(function (e) { g.trP = null; g.hint.textContent = 'Transients not available: ' + e.message; });
     return g.trP;
+  };
+  // the events of the chosen year (or of the last 12 months, or all) in the second menu, newest first; the chosen event stays in it
+  P._gwFill = function (g) {
+    if (!g.tr) return; var s = g.gwSel, v = s.value, self = this, L = this._gwSet(g), one = v && L.every(function (e) { return e.id !== v; }) ? g.tr.gw.filter(function (e) { return e.id === v; }) : [], all = L.concat(one);
+    var k = g.gwYear.value + '|' + all.length + '|' + (all.length ? all[0].id + all[all.length - 1].id : ''); if (k === g.gwKey) return; g.gwKey = k; s.textContent = '';
+    el('option', '', s, L.length ? (L.length > 1 ? 'All ' + L.length + ' events' : 'The only event') : 'No events').value = '';
+    all.sort(function (a, b) { return b.tm - a.tm; }).forEach(function (e) { var o = el('option', '', s, e.id + ' \u00b7 ' + new Date(e.tm).toISOString().slice(0, 10) + (e.cls ? ' \u00b7 ' + self._gwClass(e) : '')); o.value = e.id; }); s.value = v || '';
+  };
+  P._gwSet = function (g) {
+    var d = this._misDate(g), y = g.gwYear.value;
+    return g.tr.gw.filter(function (e) { return y === 'year' ? e.tm <= d && e.tm > d - 365.25 * 86400000 : y === 'all' ? e.tm <= d : e.yr === y; });
   };
   P._gwClass = function (e) {
     var best = null; Object.keys(e.cls || {}).forEach(function (k) { if (!best || e.cls[k] > e.cls[best]) best = k; });
@@ -2568,9 +2776,8 @@
   };
   P._trGrbs = function (g) { var d = this._misDate(g); return g.tr && g.trOn.grb ? g.tr.grb.filter(function (x) { return x.t <= d; }) : []; };
   P._trGws = function (g) {
-    if (!g.tr || !g.trOn.gw) return []; var d = this._misDate(g), v = g.gwSel.value;
-    if (v !== 'year' && v !== 'all') return g.tr.gw.filter(function (e) { return e.id === v; });
-    return g.tr.gw.filter(function (e) { return e.tm <= d && (v === 'all' || e.tm > d - 365.25 * 86400000); });
+    if (!g.tr || !g.trOn.gw) return []; var v = g.gwSel.value;
+    return v ? g.tr.gw.filter(function (e) { return e.id === v; }) : this._gwSet(g);
   };
   function ringFine(r) {                                        // long edges (great circles) in steps of at most 3 degrees, so that they bend as they should in every view
     var n = r.length, o = [], i, j, k, a, b, l, m; for (i = 0; i < n; i += 2) {
@@ -2616,7 +2823,7 @@
     N = 1 << H.Kd; k = (hpF * N + Math.min(N - 1, Math.floor(hpY * N))) * N + Math.min(N - 1, Math.floor(hpX * N));
     if (H.d[k]) { var m = H.lo * Math.pow(H.hi / H.lo, (H.d[k] - 1) / 254), s = m * H.e[k] / 255; o.r = Math.max(0, Math.round(m - s)) + '\u2013' + Math.round(m + s) + ' Mpc'; } return o;
   };
-  P._gwOne = function (g) { var v = g.tr && g.trOn.gw && g.gwSel.value; return v && v !== 'year' && v !== 'all' ? g.tr.gw.filter(function (e) { return e.id === v; })[0] : null; };
+  P._gwOne = function (g) { var v = g.tr && g.trOn.gw && g.gwSel.value; return v ? g.tr.gw.filter(function (e) { return e.id === v; })[0] : null; };
   P._gwHeatDraw = function (g, ctx, e, w, h) {                                                // like the Milky Way: a coarse raster, enlarged smoothly; false: nothing to draw (yet)
     var H = g.gwHeat && g.gwHeat[e.id]; if (!H || !H.ok) return false;
     var PJ = g.P, st = g.fast ? 7 : 3, sw = Math.ceil(w / st), sh = Math.ceil(h / st), cv = g.gwCv || (g.gwCv = document.createElement('canvas')), N = 1 << H.K, A = H.a, r = parseInt(GW_COL.substr(1, 2), 16), gr = parseInt(GW_COL.substr(3, 2), 16), bl = parseInt(GW_COL.substr(5, 2), 16);
@@ -2631,7 +2838,7 @@
     cv.getContext('2d').putImageData(g.gwId, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st); return true;
   };
   P._trDraw = function (g, ctx, proj, w, h) {
-    if (!g.tr) return; var PJ = g.P, sel = g.gwSel.value, one = sel !== 'year' && sel !== 'all';
+    if (!g.tr) return; var PJ = g.P, one; if (g.trOn.gw) this._gwFill(g); one = !!g.gwSel.value;
     var gws = this._trGws(g), grbs = this._trGrbs(g);
     ctx.save(); var many = gws.length > 15, heat = false; if (one && gws.length) { this._gwHeatLoad(g, gws[0]); heat = this._gwHeatDraw(g, ctx, gws[0], w, h); }
     gws.forEach(function (e) {
@@ -2680,7 +2887,7 @@
     return (e.dist ? ' \u00b7 ' + Math.max(0, Math.round(e.dist[0] - e.dist[1])) + '\u2013' + Math.round(e.dist[0] + e.dist[1]) + ' Mpc' : '') + (e.z && e.z[2] ? ' \u00b7 z ' + (e.z[1] || 0).toFixed(2) + '\u2013' + e.z[2].toFixed(2) : '');
   }
   function gwDetails(e) {                                                                   // the lines of the popup
-    var L = [(e.gwtc ? e.id + ' \u00b7 ' : '') + utcMin(e.tm) + (e.instruments && e.instruments.length ? ' \u00b7 ' + e.instruments.join(', ') : '')], c = e.cls || {};
+    var L = [(e.gwtc && e.gwtc !== e.id ? e.id + ' \u00b7 ' : '') + utcMin(e.tm) + (e.instruments && e.instruments.length ? ' \u00b7 ' + e.instruments.join(', ') : '')], c = e.cls || {};
     var k = Object.keys(c).filter(function (n) { return c[n] >= 0.01; }).sort(function (a, b) { return c[b] - c[a]; }).map(function (n) { return n + ' ' + Math.round(c[n] * 100) + ' %'; }); if (e.props && e.props.HasNS >= 0.01) k.push('with a neutron star ' + Math.round(e.props.HasNS * 100) + ' %');
     if (k.length) L.push(k.join(' \u00b7 ')); var d = gwRange(e).slice(3); if (d) L.push(d); if (e.a90) L.push('90 % region ' + Math.round(e.a90) + ' deg\u00b2' + (e.a50 ? ', 50 % ' + Math.round(e.a50) + ' deg\u00b2' : '')); return L;
   }
@@ -3256,12 +3463,12 @@
     '.eus-gp{display:flex;align-items:center;gap:4px;cursor:pointer}' +
     '.eus-sec{border-top:1px solid #ffffff20}.eus-sech{display:flex;align-items:center;gap:6px;padding:5px 10px;cursor:pointer;font-size:12px;user-select:none;-webkit-user-select:none}.eus-sech:hover{background:#ffffff0c}.eus-seca{width:10px;color:#8fa3b8}' +
     '.eus-sect{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:600;color:#d0d6dd;cursor:pointer}.eus-secn{margin-left:auto;color:#8fa3b8;font-size:11px}.eus-secb{display:none;padding-bottom:4px}.eus-open>.eus-secb{display:block}.eus-open>.eus-sech{background:#ffffff08}' +
-    '.eus-secb>.eus-gpar,.eus-secb>.eus-gtw{border-top:0;padding:4px 10px 4px 26px}.eus-secb>.eus-missay{color:#8fa3b8;padding-top:0}.eus-secb>.eus-missay:empty{display:none}.eus-secb>.eus-gtl{max-height:320px;border-top:1px solid #ffffff20}.eus-stale .eus-sect{color:#f0b040}' +
+    '.eus-secb>.eus-gpar,.eus-secb>.eus-gtw{border-top:0;padding:4px 10px 4px 26px}.eus-secb>.eus-missay{color:#8fa3b8;padding-top:0}.eus-secb>.eus-missay:empty{display:none}.eus-secb>.eus-secar{color:#c3cedb;font-variant-numeric:tabular-nums}.eus-secb>.eus-gtl{max-height:320px;border-top:1px solid #ffffff20}.eus-stale .eus-sect{color:#f0b040}' +
     '.eus-misf .eus-misfb{flex:1 1 180px;min-width:0;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eus-misfl{flex-basis:100%;max-height:220px;overflow-y:auto;border:1px solid #ffffff30;border-radius:4px;background:#0b1118}' +
     '.eus-misfl button{display:block;width:100%;text-align:left;background:none;border:0;padding:3px 8px;color:#d0d6dd;font:11px sans-serif;cursor:pointer}.eus-misfl button:hover,.eus-misfl button:focus{background:#28dcff22;outline:none}.eus-misfl .eus-on{color:#ffe08c}' +
-    '.eus-gview{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px 10px}.eus-gvf{display:flex;flex-direction:column;gap:2px;min-width:0}.eus-gvf select{width:100%}.eus-gview .eus-gtwin{grid-column:1/-1}' +
+    '.eus-gslew{display:flex;gap:8px;white-space:nowrap;align-items:center;min-height:20px}.eus-gview{display:grid;grid-template-columns:1.15fr 1fr auto;gap:4px 10px}.eus-gvf{display:flex;flex-direction:column;gap:2px;min-width:0}.eus-gvf select{width:100%}.eus-gview .eus-gtwin{grid-column:1/-1}' +
     '.eus-gov{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px}.eus-gov .eus-gmh{grid-column:1/-1}.eus-gsrc{display:block}.eus-gtog{column-gap:12px}.eus-gsrc .eus-gtog{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:3px 10px;margin-top:3px}' +
-    '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsrc input.eus-gfi,.eus-misf input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
+    '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsr1>span.eus-gwl{min-width:0!important}.eus-gsr1 select.eus-gwy{flex:0 0 auto}.eus-gsr1 select.eus-gwy+select{max-width:none}.eus-gsrc input.eus-gfi,.eus-misf input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
     '.eus-gfr{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:4px 6px;margin-top:4px}.eus-gfn{color:#8fa3b8}.eus-gfp{grid-column:2;display:flex;align-items:center;gap:4px}.eus-gfp>span:first-child{min-width:32px}.eus-gfu{white-space:nowrap}.eus-gfp .eus-gdesel{margin-left:auto}.eus-gfr input.eus-gbad{border-color:#ff6b6b}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
     '.eus-gdesel:hover{border-color:#ffffff70;color:#fff}' +
@@ -3277,8 +3484,9 @@
     '.eus-gleg span,.eus-gleg label{white-space:nowrap}' +
     '.eus-cp{position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0}' +
     '.eus-cb{appearance:none;-webkit-appearance:none;width:13px;height:13px;margin:0;border:1.5px solid var(--c);border-radius:3px;background:transparent;cursor:pointer}' +
+    '.eus-cb.eus-rb{border-radius:50%}.eus-cb.eus-rb:checked{box-shadow:inset 0 0 0 1.5px #0d1117}' +
     '.eus-cb:checked{background:var(--cf,var(--c))}' +
-    '.eus-dlg{position:absolute;display:none;flex-direction:column;background:#0e141bf5;border:1px solid #ffffff40;border-radius:6px;box-shadow:0 6px 24px #000a;overflow:hidden;resize:both;min-width:300px;min-height:160px;max-width:100%;user-select:text;-webkit-user-select:text;font-size:12.5px}' +
+    '.eus-dlg{color:#d5dbe3;position:absolute;display:none;flex-direction:column;background:#0e141bf5;border:1px solid #ffffff40;border-radius:6px;box-shadow:0 6px 24px #000a;overflow:hidden;resize:both;min-width:300px;min-height:160px;max-width:100%;user-select:text;-webkit-user-select:text;font-size:12.5px}' +
     '.eus-dh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px 6px 12px;background:#1b2735;font-weight:600;cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}' +
     '.eus-dt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '@media (pointer:coarse){.eus-dx{min-width:38px;min-height:38px;font-size:20px!important}.eus-dbtn,.eus-dlg a.eus-dbtn{padding:9px 16px}.eus-gq,.eus-gtws,.eus-gqb,.eus-gfr input.eus-gfi{font-size:16px;min-height:38px}}' +

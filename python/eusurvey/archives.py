@@ -232,7 +232,7 @@ def hst_rows(raw, link=0.02, procs=None):
 
 def fetch_hst(raw_dir, since, log=print):
     from .missions import fetch_caom
-    return fetch_caom(raw_dir, 'HST', 3, since=since, extra=[{'paramName': 'intentType', 'values': ['science']}], step=30, log=log)
+    return fetch_caom(raw_dir, 'HST', 3, since=since, extra=[{'paramName': 'intentType', 'values': ['science']}], step=10, log=log)
 
 
 # ---------------------------------------------------------------------------------------------- update (one mission)
@@ -241,8 +241,8 @@ def _year(t):
 
 
 def update_archive(m, out_dir, raw_dir, full=False, schedule=True, log=print):
-    """Fetch the mission's observations (all, or from the start of the year of its newest chunk: a missed run is caught
-    up by the next one) and write YYYY.json, planned.json, manifest.json into out_dir."""
+    """Fetch the mission's observations (all, or from the start of the year of its newest chunk or of 60 days ago, whichever
+    is earlier: a missed run is caught up by the next one) and write YYYY.json, planned.json, manifest.json into out_dir."""
     from .missions import _write_chunk, _chunk_rows
     os.makedirs(out_dir, exist_ok=True)
     years = sorted(f[:-5] for f in os.listdir(out_dir) if len(f) == 9 and f[:4].isdigit() and f.endswith('.json'))
@@ -250,9 +250,16 @@ def update_archive(m, out_dir, raw_dir, full=False, schedule=True, log=print):
     if full:
         since = T_MIN[m]
     else:
-        since = (time.mktime(time.strptime(years[-1] + '-01-01', '%Y-%m-%d')) - time.timezone) / 86400 + 40587
+        base = min(years[-1], str(_year(_now_mjd() - 60)))                     # not the newest chunk alone: Chandra's schedule reaches into the next year, and archives lag
+        since = (time.mktime(time.strptime(base + '-01-01', '%Y-%m-%d')) - time.timezone) / 86400 + 40587
     log('  %s: since MJD %.0f%s' % (NAMES[m], since, ' (full)' if full else ''))
-    rows = hst_rows(fetch_hst(raw_dir, since, log=log)) if m == 'hst' else heasarc_rows(m, since)
+    if m == 'hst':
+        from .skyarea import write_cover
+        raw = fetch_hst(raw_dir, since, log=log)
+        rows = hst_rows(raw)
+        write_cover(out_dir, raw, since=None if full else since, internal=HST_INTERNAL)
+    else:
+        rows = heasarc_rows(m, since)
     done = [r for r in rows if r[0] is not None and r[6] in (0, 1)]
     planned = [r for r in rows if r[0] is None or r[6] == 2]
     if full and not done:
@@ -262,7 +269,7 @@ def update_archive(m, out_dir, raw_dir, full=False, schedule=True, log=print):
         by.setdefault(str(_year(r[0])), []).append(r)
     if not full:
         for y in years:
-            if y not in by and y < years[-1]:
+            if y not in by and y < base:
                 by[y] = _chunk_rows(os.path.join(out_dir, y + '.json'))
             elif y not in by:
                 by[y] = []
@@ -276,6 +283,10 @@ def update_archive(m, out_dir, raw_dir, full=False, schedule=True, log=print):
     for f in os.listdir(out_dir):
         if len(f) == 9 and f[:4].isdigit() and f.endswith('.json') and f[:4] not in by:
             os.remove(os.path.join(out_dir, f))
+    outl = []
+    if m in ('chandra', 'xmm'):
+        from .outlines import update as update_outlines
+        outl = update_outlines(m, out_dir, by, log=log)
     h, n = _write_chunk(os.path.join(out_dir, 'planned.json'), planned)
     chunks.append({'file': 'planned.json', 'n': len(planned), 'planned': True, 'hash': h})
     man_path = os.path.join(out_dir, 'manifest.json')
@@ -293,6 +304,10 @@ def update_archive(m, out_dir, raw_dir, full=False, schedule=True, log=print):
             man['schedule'] = (old or {}).get('schedule')
     elif old:
         man['schedule'] = old.get('schedule')
+    if outl:
+        from .outlines import SOURCE
+        man['outlines'] = outl
+        man['sources'].append(SOURCE[m])
     if m == 'chandra':
         man['note'] = 'no roll-angle info'
     json.dump(man, open(man_path, 'w'), indent=1)

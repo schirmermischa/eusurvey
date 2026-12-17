@@ -38,7 +38,7 @@
   {
    "key": "hltds",
    "name": "Roman HLTDS",
-   "color": "#ff8a5c",
+   "color": "#ffa84a",
    "n": 532,
    "area_deg2": 28.0,
    "rings": 3,
@@ -56,7 +56,7 @@
   {
    "key": "gbtds",
    "name": "Roman Galactic Bulge TDS",
-   "color": "#ff8a5c",
+   "color": "#ff5f3c",
    "n": 106,
    "area_deg2": 3.4,
    "rings": 1,

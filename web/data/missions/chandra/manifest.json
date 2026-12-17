@@ -4,7 +4,8 @@
  "color": "#b48cff",
  "updated": "2026-12-15T20:36Z",
  "sources": [
-  "HEASARC chanmaster, https://heasarc.gsfc.nasa.gov"
+  "HEASARC chanmaster, https://heasarc.gsfc.nasa.gov",
+  "Chandra Data Archive, https://cda.cfa.harvard.edu (outlines)"
  ],
  "labels": {
   "prog": "proposal",
@@ -235,5 +236,35 @@
   "end": 61395.1142,
   "end_iso": "2026-12-21 02:44",
   "source": "https://cxc.harvard.edu/target_lists/stscheds/index.html"
- }
+ },
+ "outlines": [
+  "outlines-1999.json",
+  "outlines-2000.json",
+  "outlines-2001.json",
+  "outlines-2002.json",
+  "outlines-2003.json",
+  "outlines-2004.json",
+  "outlines-2005.json",
+  "outlines-2006.json",
+  "outlines-2007.json",
+  "outlines-2008.json",
+  "outlines-2009.json",
+  "outlines-2010.json",
+  "outlines-2011.json",
+  "outlines-2012.json",
+  "outlines-2013.json",
+  "outlines-2014.json",
+  "outlines-2015.json",
+  "outlines-2016.json",
+  "outlines-2017.json",
+  "outlines-2018.json",
+  "outlines-2019.json",
+  "outlines-2020.json",
+  "outlines-2021.json",
+  "outlines-2022.json",
+  "outlines-2023.json",
+  "outlines-2024.json",
+  "outlines-2025.json",
+  "outlines-2026.json"
+ ]
 }

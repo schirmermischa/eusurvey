@@ -25,6 +25,9 @@ def cmd_rsd(a):
     gz = len(gzip.compress(open(a.output, 'rb').read(), 6))
     print('%s: %d fields, %d pointings, %s to %s -> %s (%.1f MB, %.1f MB gzipped) in %.0f s' % (
         os.path.basename(a.xml), hd['nfields'], hd['npointings'], hd['start'], hd['end'], a.output, size / 1e6, gz / 1e6, time.time() - t))
+    if os.path.basename(a.output) == 'rsd.bin':
+        from .skyarea import update
+        update(os.path.dirname(a.output) or '.', ['euclid'])
 
 
 def cmd_depth(a):
@@ -102,12 +105,12 @@ def cmd_missions(a):
     import traceback
     from .missions import update_jwst, check_lookahead
     from .archives import update_archive, NAMES
-    todo = [m.strip() for m in a.only.split(',')] if a.only else ['jwst', 'xmm', 'chandra', 'nustar', 'hst', 'transients']
+    todo = [m.strip() for m in a.only.split(',')] if a.only else ['jwst', 'xmm', 'chandra', 'nustar', 'hst', 'spherex', 'transients']
     raw = os.path.join('data', 'raw', 'missions')
     failed = []
     if a.action == 'schedules':                                                    # quick, for a daily run
         from .schedules import update_schedules
-        failed = update_schedules([m for m in todo if m != 'transients'], a.output)
+        failed = update_schedules([m for m in todo if m not in ('transients', 'spherex')], a.output)
     if a.action == 'update':
         for m in todo:
             base = os.path.dirname(os.path.normpath(a.output)) if m == 'transients' else a.output      # web/data/transients
@@ -123,6 +126,10 @@ def cmd_missions(a):
                     ng, nw, nm = update_transients(tmp, os.path.dirname(os.path.normpath(a.output)))
                     man = {'name': 'Transients'}; ne, npl, size = ng, 0, sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(tmp) for f in fs)
                     extra = ' (GRBs), %d GW events, %d GRB / Euclid matches' % (nw, nm)
+                elif m == 'spherex':
+                    from .spherex import update as update_spherex
+                    ne, npl, man, extra = update_spherex(tmp, a.full, raw if a.resume else None), 0, {'name': 'SPHEREx'}, ''
+                    size = sum(os.path.getsize(os.path.join(tmp, f)) for f in os.listdir(tmp))
                 elif m == 'jwst':
                     man, ne, npl, size = update_jwst(tmp, raw, full=a.full, schedule=not a.no_schedule, resume=a.resume)
                     s = man.get('schedule') or {}
@@ -143,6 +150,15 @@ def cmd_missions(a):
                 print('error: %s: %s' % (m, e), file=sys.stderr)
                 failed.append(m)
                 shutil.rmtree(tmp, ignore_errors=True)
+    if a.action == 'update':
+        done = [m for m in todo if m not in failed and m != 'transients']
+        try:                                                                       # the sky area observed so far
+            from .skyarea import update as update_area
+            update_area(os.path.dirname(os.path.normpath(a.output)), done)
+        except Exception as e:
+            traceback.print_exc()
+            print('error: sky area: %s' % e, file=sys.stderr)
+            failed.append('sky area')
     if 'jwst' in todo and 'jwst' not in failed:
         try:
             end, ahead = check_lookahead(os.path.join(a.output, 'jwst'), a.days)
@@ -153,6 +169,20 @@ def cmd_missions(a):
     if failed:
         print('FAILED: %s' % ', '.join(failed), file=sys.stderr)
         return 2
+
+
+def cmd_herschel(a):
+    from .herschel import build
+    from .skyarea import update
+    n, m = build(os.path.join(a.output, 'missions', 'herschel'), os.path.join('data', 'raw', 'missions'))
+    print('Herschel: %d observations, %d outlines -> %s' % (m, n, os.path.join(a.output, 'missions', 'herschel')))
+    update(a.output, ['herschel'])
+
+
+def cmd_area(a):
+    from .skyarea import update
+    update(a.data, a.only.split(',') if a.only else None)
+    print('-> %s' % os.path.join(a.data, 'area.json'))
 
 
 def main(argv=None):
@@ -201,7 +231,7 @@ def main(argv=None):
     p.add_argument('--special', action='store_true', help='keep SPECIAL tiles in DR2 / DR3 (left out by default: not produced so far)')
     p.set_defaults(fn=cmd_relmap)
     p = sub.add_parser('missions', help='other missions (JWST, Hubble, XMM-Newton, Chandra, NuSTAR) -> web/data/missions/')
-    p.add_argument('--only', help='comma-separated missions (default: jwst,xmm,chandra,nustar,hst,transients)')
+    p.add_argument('--only', help='comma-separated missions (default: jwst,xmm,chandra,nustar,hst,spherex,transients)')
     p.add_argument('action', choices=['update', 'schedules', 'check'], help='update: fetch and write; schedules: only the observing schedules; check: fail unless the schedule reaches --days ahead')
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
     p.add_argument('--full', action='store_true', help='refetch everything (default: from the newest data on, so missed runs are caught up)')
@@ -209,6 +239,13 @@ def main(argv=None):
     p.add_argument('--resume', action='store_true', help='reuse the MAST answers cached in data/raw/missions/ (after a failed run)')
     p.add_argument('--days', type=float, default=1.0, help='look-ahead the check requires, in days; default %(default)s')
     p.set_defaults(fn=cmd_missions)
+    p = sub.add_parser('herschel', help='all Herschel observations (ESASky) -> web/data/missions/herschel/; needed once, the mission is over')
+    p.add_argument('-o', '--output', default=os.path.join('web', 'data'))
+    p.set_defaults(fn=cmd_herschel)
+    p = sub.add_parser('area', help='sky area observed by each spacecraft over time -> web/data/area.json (Euclid: needs rsd.bin)')
+    p.add_argument('--only', help='comma-separated: jwst,hst,xmm,chandra,nustar,herschel,spherex,euclid,roman (default: all)')
+    p.add_argument('--data', default=os.path.join('web', 'data'))
+    p.set_defaults(fn=cmd_area)
     p = sub.add_parser('stamp', help='version stamps of the data files and of eusurvey.js (web/data/versions.json, web/index.html); the other commands do this at the end')
     p.set_defaults(fn=lambda a: None)
     a = ap.parse_args(argv)

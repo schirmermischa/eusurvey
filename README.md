@@ -1,4 +1,4 @@
-# The Universe from space
+# Space survey viewer
 
 An embeddable sky globe (package and file name: `eusurvey`) for the Euclid survey: survey tiles on the sky, target selection,
 search and catalogue layers, and (planned) the Euclid reference survey, i.e. what Euclid observes when.
@@ -75,7 +75,7 @@ Pass `rsd: false` to leave the reference survey out.
 
 MIT
 
-## Gaia DR4 background
+## Gaia DR4 and SPHEREx backgrounds
 
 "Gaia" under Overlays puts the Gaia DR4 all-sky image behind the map, in place of the shaded Milky Way and
 Magellanic Clouds: `web/data/gaia_dr4.jpg` (4096 × 2048, 1.2 MB) when switched on, and `gaia_dr4_8k.jpg`
@@ -88,11 +88,18 @@ To rebuild it from a newer or larger source image (needs Pillow: `pip install -e
 
 Plate-carrée and Hammer sources are both accepted (detected from the image title or file name, or `--projection`).
 
+"SPHEREx IR" puts the infrared all-sky image of SPHEREx (2025; five of its 102 colours, 0.83 to 4.8 µm) there instead. Gaia, SPHEREx IR and E(B-V) have round
+boxes: one of these maps at a time, a click on the chosen one switches it off. Credit: NASA/JPL-Caltech, CC BY 4.0. Source: the 10,000 x 5,000 TIFF at https://noirlab.edu/public/images/IR-SPHEREx-2025-10K/
+(plate carrée, Galactic coordinates). To rebuild `spherex_ir.jpg` (1.5 MB) and `spherex_ir_8k.jpg` (3.8 MB):
+
+    eusurvey gaia data/IR-SPHEREx-2025-10K.tif --projection carree -o web/data/spherex_ir.jpg --width 4096
+    eusurvey gaia data/IR-SPHEREx-2025-10K.tif --projection carree -o web/data/spherex_ir_8k.jpg --width 8192 --quality 82
+
 ## Views and frames
 
 The "View" row switches between the globe, two globes side by side (front and back; "Linked" keeps the right one on
 the far side of the left one, otherwise each turns on its own), and a Hammer
-equal-area all-sky map (drag turns it in longitude and latitude, the wheel zooms). "Preset" sets a polar or an
+equal-area all-sky map (drag turns it in longitude and latitude, the wheel zooms). "Slew to" sets a polar or an
 equatorial view in every mode (front + back: north left and south right, or opposite sides of the equator). "Frame" puts the
 graticule, the view centre and "north up" in equatorial, ecliptic or galactic coordinates; every overlay keeps its place
 on the sky; the sky turns there in half a second, around the same centre. In code: `survey.view({mode: 'globe' | 'twin' | 'hammer', frame: 'eq' | 'ecl' | 'gal'})`, or the
@@ -143,9 +150,28 @@ highlighted when the pointer moves onto them, if they are ticked (whole surveys 
 observes at the date ("JWST now: ..."), from the STScI weekly observing schedules, and the map marks it; a click centres
 on it. The page fetches only the manifests and the files whose hash changed since the last visit (browser cache).
 
+**Herschel** (`web/data/missions/herschel/`, `python/eusurvey/herschel.py`, `eusurvey herschel`): all 43,451 observations of 2009 to 2013 with the outlines
+of their archive, taken from the Herschel tables of ESASky. The mission is over, so this is built once and not by the weekly job. The tables have no proposal
+numbers or investigators.
+
+**SPHEREx** (`web/data/missions/spherex/`, `python/eusurvey/spherex.py`): all exposures published at IRSA (about 600 a day since April 2025, some weeks
+behind), each with its planning period, the plan of about 3.5 days sent to the spacecraft. "Planning period" shows the fields (11 x 3.5 degrees) of the
+period at the date, "Go to" lists the periods. No future plan is published; "Scan circle" draws the great circle 90 degrees from the Sun at
+the date, near which SPHEREx observes (its fields are 82 to 128 degrees from the Sun). The whole sky is covered every half year.
+
+**Sky area** (`web/data/area.json`, `python/eusurvey/skyarea.py`, `eusurvey area`): each container shows the area that the spacecraft has
+observed by the date, in square degrees and percent of the sky, overlaps counted once (Roman: planned). The sky is cut into rows of
+declination 10" high, in which the right ascensions covered by the footprints are merged exactly; no pixels, so small fields keep their area.
+The numbers are monthly (Euclid: every 10 days), in between they are interpolated. HST and JWST use all MAST footprints as they are, not the
+simplified ones of the map; what they cover per month is kept in `cover-YYYY.npz`, so that the weekly job only adds new observations.
+XMM-Newton and Chandra use the outlines of their archives (below). Euclid is the survey plan, also after today; its numbers are renewed by
+`eusurvey rsd` on a computer that has the plan, not by the weekly job.
+
 **HST, XMM-Newton, Chandra, NuSTAR** (`web/data/missions/<hst|xmm|chandra|nustar>/`, one file per year): thin
 instrument shapes instead of footprint polygons. XMM-Newton (HEASARC xmmmaster): 30' EPIC circle. Chandra (chanmaster):
-a circle around the main field, since the table has no roll angle. NuSTAR (numaster): 12' square at its roll angle.
+a circle around the main field, since the table has no roll angle. The real outlines of both, with roll angle and chips, come from the archives (Chandra Data Archive,
+XMM-Newton Science Archive; `outlines-YYYY.json`, `python/eusurvey/outlines.py`); the map fetches them when zoomed in to about 9 degrees and draws them in place of the circles.
+Where an archive has none, the circle stays. NuSTAR (numaster): 12' square at its roll angle.
 Hubble (MAST, calibration level 3, science): one entry per proposal, instrument and position (footprints within 0.02
 degrees chained), drawn as the smallest rectangle around them (the grouping runs on all cores). Scheduled and
 planned observations are included where the archive lists them (Chandra); they show for a chosen proposal.
@@ -188,15 +214,16 @@ The menus below turn the globe to one of them; a click gives distance, size and 
 **GRB and GW** (under Sources; `web/data/transients/`, 6.4 MB, updated with the missions every Friday):
 "GRB" marks the gamma-ray bursts with a position to 10 arcsec or better (Swift XRT or UVOT, from the HEASARC table
 `swiftgrbba`; about 1,700 since 2004; coarse BAT and Fermi GBM positions are left out). "GW" draws the
-significant, not retracted LIGO/Virgo/KAGRA events from the public GraceDB (about 300 since 2019): the 90 % credible
+significant, not retracted LIGO/Virgo/KAGRA events from the public GraceDB (about 300 since 2019, when it became public) and the
+11 events of 2015 to 2017 (GWTC-1, sky maps from LIGO-P1800381); 2018 had no observing run. Drawn are the 90 % credible
 region outlined, the 50 % region filled, from the catalogue sky map where there is one, else the latest alert's.
 The tooltip gives time, most likely class, and the ranges of distance and redshift (mean plus and minus one standard
 deviation); the popup adds the other classes, the detectors and the areas of the 90 % and 50 % regions. Where a footprint or a tile lies in a GW region, the tooltip shows that
 and adds the event's name (what is small goes first). For one event chosen in the menu, the probability is drawn as shading (the
 opacity follows the square root of the probability per area; 99 % of it is shown) with the 50 % region dotted, and the tooltip, the line
 under the map and the popup give the distance at the cursor. The maps are `gw/<event>.bin`, 3.4 MB for all, loaded one by one (format:
-`heat_bytes` in `python/eusurvey/transients.py`). The menu below the sources shows the last
-12 months (to the date of the slider), all events, or one event (and centres on it). Both follow the time slider.
+`heat_bytes` in `python/eusurvey/transients.py`). The menus below the sources: the last
+12 months or all years (both to the date of the slider) or one year (all of it; the newest year is preset when the last 12 months have none), and all events of that time or one of them (and centres on it).
 A click opens a popup with links to the official pages: for a GRB its GCN Circulars (NASA) and, if Swift has a target ID
 for it, its page in the Swift XRT catalogue (UKSSDC, Leicester); for a GW region GraceDB and, if the event is in a
 published catalogue (GWTC), its GWOSC page. Where regions overlap, the popup lists the five newest events.

@@ -35,8 +35,11 @@ def _mast(params, page, pagesize, timeout=600):
     for attempt in range(5):
         try:
             with urllib.request.urlopen(urllib.request.Request(MAST, data=data, headers={'User-Agent': 'eusurvey'}), timeout=timeout) as r:
-                return json.load(r)
-        except Exception as e:                                                   # MAST times out now and then
+                d = json.load(r)
+            if d.get('status') != 'ERROR':
+                return d
+            raise RuntimeError('status ERROR %s' % str(d.get('msg') or '')[:200])
+        except Exception as e:                                                   # MAST times out or fails now and then
             if attempt == 4:
                 raise
             print('  MAST page %d: %s; retrying' % (page, e))
@@ -44,7 +47,7 @@ def _mast(params, page, pagesize, timeout=600):
 
 
 def fetch_jwst(raw_dir, level, since=None, pagesize=50000, log=print):
-    return fetch_caom(raw_dir, 'JWST', level, since=since, pagesize=pagesize, log=log)
+    return fetch_caom(raw_dir, 'JWST', level, since=since, pagesize=pagesize, step=10, log=log)      # longer windows take MAST many minutes, or time out
 
 
 def fetch_caom(raw_dir, collection, level, since=None, pagesize=50000, extra=(), step=60, log=print):
@@ -405,6 +408,8 @@ def update_jwst(out_dir, raw_dir, full=False, schedule=True, resume=False, log=p
         t0 = time.mktime(time.strptime(since + '-01', '%Y-%m-%d')) - time.timezone
         raw3 = fetch_jwst(raw_dir, 3, since=t0 / 86400 + 40587, log=log)
     executed = jwst_rows(raw3, 'executed')
+    from .skyarea import write_cover
+    write_cover(out_dir, raw3, since=t0 / 86400 + 40587 if since else None)
     planned = jwst_rows(fetch_jwst(raw_dir, -1, log=log), 'planned')
     months = {}
     for r in executed:

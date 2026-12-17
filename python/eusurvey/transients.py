@@ -2,7 +2,8 @@
 
   grb.json          GRBs with an accurate position (error radius <= 10 arcsec): Swift XRT, UVOT (HEASARC table
                     swiftgrbba, the Swift GRB table of the burst advocates). Coarse positions (BAT, Fermi GBM) are left out.
-  gw.json           significant, not retracted LIGO/Virgo/KAGRA superevents (public GraceDB): time, false-alarm rate,
+  gw.json           significant, not retracted LIGO/Virgo/KAGRA superevents (public GraceDB, since 2019), and the events of
+                    2015 to 2017 (GWTC-1, see gw_first): time, false-alarm rate,
                     classification, luminosity distance and redshift (flat LambdaCDM, Planck 2018), and the outlines of
                     the 50 % and 90 % credible regions of the sky map.
   gw/<id>.bin       the sky map of each event for the heat map: probability, and distance with its standard deviation (see
@@ -28,6 +29,7 @@ import numpy as np
 
 GRB_ERR = 10.0                                                   # arcsec: largest error radius kept
 GWOSC = 'https://gwosc.org/eventapi/json/allevents/'
+GWTC1 = 'https://dcc.ligo.org/public/0157/P1800381/007/%s_skymap.fits.gz'   # sky maps of O1 and O2 (2015 to 2017), which GraceDB does not have
 GRACEDB = 'https://gracedb.ligo.org/api/superevents/?format=json&count=200&start=0'
 MATCH_DAYS = 365                                                 # the log keeps matches within a year of the burst
 UA = {'User-Agent': 'eusurvey (sky viewer; weekly update)'}
@@ -44,7 +46,8 @@ def _get(url, tries=5, timeout=120):
 
 
 def _mjd(gps):
-    return 44244 + (gps - 18) / 86400                               # GPS seconds (GraceDB t_0) -> MJD (UTC, 18 leap seconds since 2017)
+    leap = 18 if gps >= 1167264018 else 17 if gps >= 1119744017 else 16     # since 2017, July 2015, July 2012
+    return 44244 + (gps - leap) / 86400                             # GPS seconds (GraceDB t_0) -> MJD (UTC)
 
 
 # ---------------------------------------------------------------------------------------------- GRBs
@@ -268,8 +271,12 @@ def gw_event(s, log=print):
     if not sm:
         log('  %s: no sky map' % sid)
         return ev
-    order, ipix, prob, h = _read_skymap(_get(files[sm], timeout=300))
-    ev['skymap'] = sm
+    return _add_map(ev, _get(files[sm], timeout=300), sm)
+
+
+def _add_map(ev, raw, name):
+    order, ipix, prob, h = _read_skymap(raw)
+    ev['skymap'] = name
     dm, ds = h.get('DISTMEAN'), h.get('DISTSTD')
     if dm and ds and dm > 0:
         ev['dist'] = [round(dm, 1), round(ds, 1)]
@@ -283,6 +290,32 @@ def gw_event(s, log=print):
         ev['a' + key[1:]] = round(len(pix) * 41252.96 / (12 * 4 ** K), 1)
         ev[key] = _outline(pix, K, tol_deg={8: 0.1, 7: 0.2, 6: 0.4}[K])
     return ev
+
+
+def gw_first(old, log=print):
+    """The 11 events of the first two observing runs (GWTC-1; September 2015 to August 2017), with GWOSC's parameters and the published
+    sky maps. GraceDB is public only since 2019. They never change, so a run fetches only what is missing. The class follows from the
+    masses (below 3 solar masses: neutron star), its probability is p_astro of GWTC-1."""
+    out = {k: e for k, e in old.items() if k.startswith('GW') and e.get('c90')}
+    if len(out) >= 11:
+        return out
+    cat = [c for c in json.loads(_get(GWOSC))['events'].values() if c['catalog.shortName'] == 'GWTC-1-confident']
+    for c in cat:
+        k = c['commonName']
+        if k in out:
+            continue
+        try:
+            ns = sum(c['mass_%d_source' % i] < 3 for i in (1, 2))
+            p = c.get('p_astro') if c.get('p_astro') is not None else 1.0
+            far = c.get('far')
+            ev = {'id': k, 't': round(_mjd(c['GPS']), 5), 'far': far / 31557600 if far else None, 'group': 'CBC', 'gwtc': k,
+                  'url': 'https://gwosc.org/eventapi/html/event/%s/' % k,
+                  'cls': {('BBH', 'NSBH', 'BNS')[ns]: p, 'Terrestrial': round(1 - p, 3)}}
+            out[k] = _add_map(ev, _get(GWTC1 % k, timeout=300), k + '_skymap.fits.gz')
+        except Exception as e:                                           # noqa: BLE001 (next run again)
+            log('  %s: %s' % (k, e))
+    log('  GW: %d events of 2015 to 2017 (GWTC-1)' % len(out))
+    return out
 
 
 # ---- heat maps
@@ -323,7 +356,7 @@ def heat_bytes(raw, a90):
     order, ipix, prob, _ = _read_skymap(raw)
     with fits.open(io.BytesIO(gzip.decompress(raw) if raw[:2] == b'\x1f\x8b' else raw)) as hl:
         d = hl[1].data
-        dist = [np.asarray(d[c], float).ravel() for c in ('DISTMU', 'DISTSIGMA')] if 'UNIQ' in d.columns.names and 'DISTMU' in d.columns.names else None
+        dist = [np.asarray(d[c], float).ravel() for c in ('DISTMU', 'DISTSIGMA')] if 'DISTMU' in d.columns.names else None
     K = 9 if a90 < 30 else 8 if a90 < 100 else 7 if a90 < 1500 else 6
     p = _degrade(order, ipix, prob, K)
     s = np.argsort(-p, kind='stable')
@@ -359,8 +392,8 @@ def heat_maps(events, out_dir, log=print):
 
     def one(e):
         try:
-            files = json.loads(_get('https://gracedb.ligo.org/api/superevents/%s/files/?format=json' % e['id']))
-            b = heat_bytes(_get(files[e['skymap']], timeout=300), e.get('a90') or 1e9)
+            url = GWTC1 % e['id'] if e['id'].startswith('GW') else json.loads(_get('https://gracedb.ligo.org/api/superevents/%s/files/?format=json' % e['id']))[e['skymap']]
+            b = heat_bytes(_get(url, timeout=300), e.get('a90') or 1e9)
             with open(os.path.join(folder, e['id'] + '.bin'), 'wb') as fh:
                 fh.write(b)
             e['heat'] = e['skymap']
@@ -528,12 +561,17 @@ def update_transients(out_dir, web_dir, log=print):
     gp = os.path.join(out_dir, 'gw.json')
     old = {e['id']: e for e in json.load(open(gp))['events']} if os.path.exists(gp) else {}
     gws = fetch_gws(old, log)
+    try:
+        gws.update(gw_first(old, log))
+    except Exception as e:                                               # noqa: BLE001 (next run again)
+        log('  GWTC-1: %s' % e)
+        gws.update({k: v for k, v in old.items() if k.startswith('GW')})
     for k, e in gws.items():                                             # an event that was fetched again keeps the name of its heat map
         if 'heat' not in e and old.get(k, {}).get('heat'):
             e['heat'] = old[k]['heat']
     gwtc_names(gws.values(), log)
     heat_maps(gws.values(), out_dir, log)
-    _dump(gp, {'updated': _stamp(), 'source': 'GraceDB (public)', 'cosmology': 'flat LambdaCDM, Planck 2018 (H0 = 67.66, Om0 = 0.30966)',
+    _dump(gp, {'updated': _stamp(), 'source': 'GraceDB (public); 2015 to 2017: GWTC-1 (GWOSC, LIGO-P1800381)', 'cosmology': 'flat LambdaCDM, Planck 2018 (H0 = 67.66, Om0 = 0.30966)',
                'events': sorted(gws.values(), key=lambda e: e['t'])})
     mp = os.path.join(out_dir, 'euclid_grb.json')
     oldm = json.load(open(mp))['matches'] if os.path.exists(mp) else []

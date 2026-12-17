@@ -40,9 +40,9 @@ BASE = 'https://raw.githubusercontent.com/spacetelescope/roman_notebooks/main/no
 SURVEYS = [('hlwas_wide', 'Roman HLWAS wide', '#ff8a5c', 'hlwas', lambda n: n.startswith('HLWAS-wide')),
            ('hlwas_medium', 'Roman HLWAS medium', '#ff8a5c', 'hlwas', lambda n: n.startswith('HLWAS-medium')),
            ('hlwas_deep', 'Roman HLWAS deep', '#ff8a5c', 'hlwas', lambda n: not n.startswith('HLWAS-')),
-           ('hltds', 'Roman HLTDS', '#ff8a5c', 'hltds', None),
+           ('hltds', 'Roman HLTDS', '#ffa84a', 'hltds', None),
            ('gps', 'Roman Galactic Plane', '#ff8a5c', 'gps', None),
-           ('gbtds', 'Roman Galactic Bulge TDS', '#ff8a5c', 'gbtds', None)]
+           ('gbtds', 'Roman Galactic Bulge TDS', '#ff5f3c', 'gbtds', None)]
 
 
 def fetch(raw_dir, log=print):

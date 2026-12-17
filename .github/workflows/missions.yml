@@ -1,5 +1,5 @@
 # Weekly update of the "Other missions" data: JWST (MAST + STScI weekly schedules), Hubble (MAST), XMM-Newton,
-# Chandra and NuSTAR (HEASARC), and the transients: GRBs (HEASARC Swift table), GW events (GraceDB) and the GRBs that
+# Chandra and NuSTAR (HEASARC; outlines from the Chandra and XMM-Newton archives), SPHEREx (IRSA), and the transients: GRBs (HEASARC Swift table), GW events (GraceDB) and the GRBs that
 # Euclid observed (survey plan in web/data/rsd.bin). All public, no account. Runs on Fridays: STScI posts the next week's JWST schedule a few days ahead, so after the
 # run the committed schedule reaches 7-10 days past the current moment.
 # Every day, a short run (a few minutes) reads only the observing schedules of JWST, Hubble, XMM-Newton, Chandra and NuSTAR,
@@ -7,6 +7,7 @@
 # Self-healing: each mission fetches from its newest committed data on, so a missed or failed run is caught up by the next
 # successful one; a mission is built in a scratch folder and swapped in only when complete, so a failing mission keeps its
 # old data and does not stop the others, and nothing partial is committed. Only changed files are committed.
+# The weekly run also brings the sky area observed by each spacecraft up to date (web/data/area.json).
 # The run also renews the version stamps (web/data/versions.json, web/index.html), by which browsers notice changed files.
 # When anything fails the run fails (GitHub e-mails the repository owner) and one issue is opened, or commented on if it
 # is still open.
@@ -26,7 +27,7 @@ on:
         type: boolean
         default: false
       only:
-        description: 'Only these missions (comma-separated: jwst,hst,xmm,chandra,nustar,transients)'
+        description: 'Only these missions (comma-separated: jwst,hst,xmm,chandra,nustar,spherex,transients)'
         type: string
         default: ''
 permissions:
@@ -42,7 +43,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install numpy astropy healpy
+      - run: pip install numpy scipy astropy healpy
       - name: Update
         id: update
         continue-on-error: true
@@ -53,7 +54,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add web/data/missions web/data/transients web/data/versions.json web/index.html
+          git add web/data/missions web/data/transients web/data/area.json web/data/versions.json web/index.html
           git reset -q -- 'web/data/missions/.tmp-*' 'web/data/missions/*.old' 'web/data/.tmp-*' 'web/data/*.old' || true
           if git diff --cached --quiet; then echo 'no change'; exit 0; fi
           git commit -m "Mission pointings: update $(date -u +%Y-%m-%dT%H:%MZ)"

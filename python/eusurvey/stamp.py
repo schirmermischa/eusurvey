@@ -35,7 +35,7 @@ def stamp(web='web'):
         sub[:] = [s for s in sub if not s.startswith('.') and not s.endswith('.old')]        # scratch folders of a running or failed update
         for n in names:
             rel = os.path.relpath(os.path.join(d, n), data).replace(os.sep, '/')
-            if n.startswith('.') or n.endswith(('.md', '.part')) or rel in LOCAL + ('versions.json',):
+            if n.startswith(('.', 'cover-')) or n.endswith(('.md', '.part')) or rel in LOCAL + ('versions.json',):
                 continue
             files[rel] = _hash(os.path.join(d, n))
     out = os.path.join(data, 'versions.json')
