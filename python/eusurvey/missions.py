@@ -440,6 +440,8 @@ def update_jwst(out_dir, raw_dir, full=False, schedule=True, resume=False, log=p
                        'STScI weekly observing schedules, ' + STSCI_PAGE],
            'chunks': chunks, 'schedule': sched,
            'fields': split_fields(FIELDS, [r for rows in months.values() for r in rows] + planned, log=log)}
+    from .pis import pis_entry
+    man['pis'] = pis_entry('jwst', out_dir, json.load(open(man_path)) if os.path.exists(man_path) else None, log=log)
     json.dump(man, open(man_path, 'w'), indent=1)
     size = sum(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir))
     return man, sum(len(v) for v in months.values()), len(planned), size

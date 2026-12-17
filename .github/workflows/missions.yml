@@ -2,6 +2,8 @@
 # Chandra and NuSTAR (HEASARC), and the transients: GRBs (HEASARC Swift table), GW events (GraceDB) and the GRBs that
 # Euclid observed (survey plan in web/data/rsd.bin). All public, no account. Runs on Fridays: STScI posts the next week's JWST schedule a few days ahead, so after the
 # run the committed schedule reaches 7-10 days past the current moment.
+# Every day, a short run (a few minutes) reads only the observing schedules of JWST, Hubble, XMM-Newton, Chandra and NuSTAR,
+# which targets of opportunity change at short notice.
 # Self-healing: each mission fetches from its newest committed data on, so a missed or failed run is caught up by the next
 # successful one; a mission is built in a scratch folder and swapped in only when complete, so a failing mission keeps its
 # old data and does not stop the others, and nothing partial is committed. Only changed files are committed.
@@ -11,10 +13,15 @@ name: Update mission pointings
 on:
   schedule:
     - cron: '23 6 * * 5'
+    - cron: '41 4 * * 0-4,6'                                                   # schedules only
   workflow_dispatch:
     inputs:
       full:
         description: 'Refetch everything'
+        type: boolean
+        default: false
+      schedules:
+        description: 'Only the observing schedules'
         type: boolean
         default: false
       only:
@@ -40,7 +47,7 @@ jobs:
         continue-on-error: true
         env:
           PYTHONPATH: python
-        run: python -m eusurvey.cli missions update --days 3 ${{ inputs.full && '--full' || '' }} ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
+        run: python -m eusurvey.cli missions ${{ (github.event.schedule == '41 4 * * 0-4,6' || inputs.schedules) && 'schedules --days 1' || 'update --days 3' }} ${{ inputs.full && '--full' || '' }} ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
       - name: Commit
         run: |
           git config user.name 'github-actions[bot]'

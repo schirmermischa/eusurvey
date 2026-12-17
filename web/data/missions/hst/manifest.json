@@ -1,6 +1,6 @@
 {
  "mission": "hst",
- "name": "Hubble",
+ "name": "HST",
  "color": "#6fa8ff",
  "updated": "2026-12-15T20:33Z",
  "sources": [
@@ -256,5 +256,18 @@
    "hash": "57d3d58d6b6c"
   }
  ],
- "fields": []
+ "fields": [],
+ "pis": {
+  "file": "pis.json",
+  "hash": "c7884d00e144",
+  "n": 3756
+ },
+ "schedule": {
+  "file": "schedule.json",
+  "hash": "7c16b2b431d9",
+  "n": 485,
+  "end": 61401.99186,
+  "end_iso": "2026-12-27 23:48",
+  "source": "https://www.stsci.edu/ftp/observing/weekly_timeline/"
+ }
 }

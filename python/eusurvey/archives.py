@@ -27,9 +27,9 @@ import numpy as np
 
 TAP = 'https://heasarc.gsfc.nasa.gov/xamin/vo/tap/sync'
 T_MIN = {'hst': 47900.0, 'xmm': 51500.0, 'chandra': 51380.0, 'nustar': 56090.0}      # MJD: launches (HST 1990-04)
-NAMES = {'hst': 'Hubble', 'xmm': 'XMM-Newton', 'chandra': 'Chandra', 'nustar': 'NuSTAR'}
+NAMES = {'hst': 'HST', 'xmm': 'XMM-Newton', 'chandra': 'Chandra', 'nustar': 'NuSTAR'}
 COLORS = {'hst': '#6fa8ff', 'xmm': '#ff6b6b', 'chandra': '#b48cff', 'nustar': '#7ee081'}
-LABELS = {'hst': ('proposal', ''), 'xmm': ('proposal', 'obs'), 'chandra': ('proposal', 'obs'), 'nustar': ('', 'obs')}
+LABELS = {'hst': ('proposal', ''), 'xmm': ('proposal', 'obs'), 'chandra': ('proposal', 'obs'), 'nustar': ('proposal', 'obs')}
 CHANDRA = {'ACIS-I': 8.4, 'ACIS-S': 8.4, 'HRC-I': 15.0, 'HRC-S': 6.0}                        # arcmin: radius of the main field (no roll angle)
 SOURCES = {
     'hst': 'MAST CAOM, https://mast.stsci.edu (HST, calibration level 3, science); thinned per proposal, instrument and position',
@@ -119,7 +119,7 @@ def heasarc_rows(m, since):
             out.append([round(tt, 5) if tt else None, int(round((_f(r['exposure']) or 0) * (1000 if (_f(r['exposure']) or 0) < 2000 else 1))), _i(r['proposal']),
                         _s(r['obsid']), det, _s(r['name']), st, [round(ra, 4), round(de, 4), round(rad, 4)]])
     elif m == 'nustar':
-        t = tap('SELECT obsid, name, ra, dec, roll_angle, time, end_time, exposure_a, observation_mode FROM numaster WHERE time >= %.5f OR time IS NULL' % since)
+        t = tap('SELECT obsid, prnb, name, ra, dec, roll_angle, time, end_time, exposure_a, observation_mode FROM numaster WHERE time >= %.5f OR time IS NULL' % since)
         for r in t:
             ra, de, tt = _f(r['ra']), _f(r['dec']), _f(r['time'])
             if ra is None or de is None:
@@ -127,7 +127,7 @@ def heasarc_rows(m, since):
             st = 2 if tt is None else (0 if tt <= now else 1)
             te = _f(r['end_time'])
             dur = int(round((te - tt) * 86400)) if tt and te else int(_f(r['exposure_a']) or 0)
-            out.append([round(tt, 5) if tt else None, dur, 0, _s(r['obsid']), 'FPMA/B', _s(r['name']), st,
+            out.append([round(tt, 5) if tt else None, dur, _i(r['prnb']), _s(r['obsid']), 'FPMA/B', _s(r['name']), st,
                         [round(ra, 4), round(de, 4), 0.2, 0.2, round(_f(r['roll_angle']) or 0, 1)]])
     return out
 
@@ -240,7 +240,7 @@ def _year(t):
     return time.gmtime((t - 40587) * 86400).tm_year
 
 
-def update_archive(m, out_dir, raw_dir, full=False, log=print):
+def update_archive(m, out_dir, raw_dir, full=False, schedule=True, log=print):
     """Fetch the mission's observations (all, or from the start of the year of its newest chunk: a missed run is caught
     up by the next one) and write YYYY.json, planned.json, manifest.json into out_dir."""
     from .missions import _write_chunk, _chunk_rows
@@ -278,10 +278,23 @@ def update_archive(m, out_dir, raw_dir, full=False, log=print):
             os.remove(os.path.join(out_dir, f))
     h, n = _write_chunk(os.path.join(out_dir, 'planned.json'), planned)
     chunks.append({'file': 'planned.json', 'n': len(planned), 'planned': True, 'hash': h})
+    man_path = os.path.join(out_dir, 'manifest.json')
+    old = json.load(open(man_path)) if os.path.exists(man_path) else None
     man = {'mission': m, 'name': NAMES[m], 'color': COLORS[m], 'updated': time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime()),
            'sources': [SOURCES[m]], 'labels': {'prog': LABELS[m][0], 'obs': LABELS[m][1]}, 'chunks': chunks, 'fields': []}
+    from .pis import pis_entry
+    man['pis'] = pis_entry(m, out_dir, old, log=log)
+    if schedule:                                                                # a failure keeps the previous one: the pointings matter more
+        from .schedules import update_schedule
+        try:
+            man['schedule'] = update_schedule(m, out_dir, log=log)
+        except Exception as e:
+            log('  %s: schedule not updated: %s' % (m, e))
+            man['schedule'] = (old or {}).get('schedule')
+    elif old:
+        man['schedule'] = old.get('schedule')
     if m == 'chandra':
-        man['note'] = 'no roll angle in the master table: drawn as a circle around the main field'
-    json.dump(man, open(os.path.join(out_dir, 'manifest.json'), 'w'), indent=1)
+        man['note'] = 'no roll-angle info'
+    json.dump(man, open(man_path, 'w'), indent=1)
     size = sum(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir))
     return man, sum(c['n'] for c in chunks if not c.get('planned')), len(planned), size

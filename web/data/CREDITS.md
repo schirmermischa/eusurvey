@@ -32,6 +32,12 @@ Acknowledgement: this uses data and metadata from MAST at the Space Telescope Sc
 Observation histories: Hubble from the Mikulski Archive for Space Telescopes (MAST, https://mast.stsci.edu), thinned
 per proposal, instrument and position; XMM-Newton, Chandra and NuSTAR from the HEASARC master tables (xmmmaster,
 chanmaster, numaster; https://heasarc.gsfc.nasa.gov). Built by `eusurvey missions update`.
+Observing schedules (schedule.json): Hubble from the STScI weekly timelines
+(https://www.stsci.edu/ftp/observing/weekly_timeline/) and phase 2 files, XMM-Newton from the ESA short-term schedule
+(https://www.cosmos.esa.int/web/xmm-newton/short-term-schedule), Chandra from the CXC short-term schedule
+(https://cxc.harvard.edu/target_lists/stscheds/), NuSTAR from the NuSTAR SOC at Caltech
+(https://nustarsoc.caltech.edu/NuSTAR_Public/NuSTAROperationSite/Schedule.php).
+Names of principal investigators (pis.json, also for JWST): MAST and HEASARC.
 Acknowledgements: this uses data and metadata from MAST at the Space Telescope Science Institute, and data obtained
 from the High Energy Astrophysics Science Archive Research Center (HEASARC), a service of the Astrophysics Science
 Division at NASA/GSFC. XMM-Newton is an ESA science mission with instruments and contributions directly funded by ESA
@@ -43,10 +49,20 @@ by Caltech and managed by JPL.
 Gamma-ray bursts with accurate positions from the Swift GRB table of the burst advocates at HEASARC (swiftgrbba;
 Swift is a NASA mission with participation of the UK Space Agency and the Italian Space Agency). Gravitational-wave
 events and sky maps from the public Gravitational-Wave Candidate Event Database (GraceDB, https://gracedb.ligo.org)
-of the LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration. Redshifts computed with
+of the LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration; `gw/` holds coarser
+versions of these sky maps (probability and distance) for the heat maps. Redshifts computed with
 astropy (Planck 2018 cosmology). Names in the published catalogues (GWTC) from the Gravitational Wave Open Science Center
 (GWOSC, https://gwosc.org). Acknowledgement: this uses data obtained from HEASARC (NASA/GSFC) and from GraceDB,
 a service of the LIGO Scientific Collaboration, the Virgo Collaboration and KAGRA.
+
+## nearby/
+
+streams.json: tracks and widths of the stellar streams from galstreams (Mateu 2023, MNRAS 520, 5225;
+https://github.com/cmateu/galstreams), thinned out; Copyright (c) Cecilia Mateu, BSD 3-Clause License. Each stream names the
+paper its track comes from.
+dwarfs.json: positions, distances, magnitudes and half-light ellipses from the Local Volume Database (Pace 2025, OJAp 8, 142;
+https://github.com/apace7/local_volume_database), CC0 1.0; each galaxy names the paper of its size and shape. NED names
+from the NASA/IPAC Extragalactic Database. Built by `eusurvey nearby`.
 
 ## missions/roman/
 

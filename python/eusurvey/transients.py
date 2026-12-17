@@ -5,6 +5,8 @@
   gw.json           significant, not retracted LIGO/Virgo/KAGRA superevents (public GraceDB): time, false-alarm rate,
                     classification, luminosity distance and redshift (flat LambdaCDM, Planck 2018), and the outlines of
                     the 50 % and 90 % credible regions of the sky map.
+  gw/<id>.bin       the sky map of each event for the heat map: probability, and distance with its standard deviation (see
+                    heat_bytes)
   euclid_grb.json   GRBs inside a Euclid pointing of the reference survey (web/data/rsd.bin) that ends after the burst
                     (during it or up to a year later; earlier pointings are of no interest);
                     the survey follows the plan to the second, so a pointing before now counts as observed. The log
@@ -14,6 +16,7 @@ All sources are public, without an account. A run is self-healing: GRBs are all 
 GW events of the last 60 days and new ones are fetched again (refined sky maps, retractions), older ones are kept.
 """
 import base64
+import gzip
 import io
 import json
 import math
@@ -120,7 +123,6 @@ def _skymap_name(files):
 def _read_skymap(raw):
     """multi-order or flat HEALPix FITS -> (order per pixel, nested index, probability, header)"""
     from astropy.io import fits
-    import gzip
     if raw[:2] == b'\x1f\x8b':
         raw = gzip.decompress(raw)
     with fits.open(io.BytesIO(raw)) as hl:
@@ -139,8 +141,12 @@ def _read_skymap(raw):
             order = np.full(prob.size, int(round(math.log2(nside))), np.int64)
             ipix = np.arange(prob.size, dtype=np.int64)
             if str(h.get('ORDERING', 'NESTED')).upper().startswith('RING'):
-                import healpy
-                ipix = healpy.ring2nest(nside, ipix)
+                try:
+                    import healpy
+                    ipix = healpy.ring2nest(nside, ipix)
+                except ImportError:
+                    import astropy_healpix
+                    ipix = np.asarray(astropy_healpix.ring_to_nested(ipix, nside))
         return order, ipix, prob, dict(h)
 
 
@@ -160,45 +166,44 @@ def _region(order, ipix, prob, level, K):
     return np.unique(np.concatenate(out)) if out else np.zeros(0, np.int64)
 
 
+def _corners(nside, pix):
+    """Corners of nested pixels, (n, 4, 3), in order around each pixel."""
+    try:
+        import healpy
+        b = healpy.boundaries(nside, pix, step=1, nest=True)               # (n, 3, 4)
+        return np.moveaxis(np.atleast_3d(b), 1, 2).reshape(-1, 4, 3)
+    except ImportError:
+        import astropy_healpix
+        lon, lat = astropy_healpix.boundaries_lonlat(pix, 1, nside, order='nested')
+        lon, lat = lon.to_value('rad'), lat.to_value('rad')
+        return np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], -1).reshape(-1, 4, 3)
+
+
 def _outline(pix, K, tol_deg):
     """Boundary of a set of nested pixels at order K -> list of rings [ra, dec, ra, dec, ...] (simplified)."""
-    import healpy
     nside = 2 ** K
     if not len(pix):
         return []
-    b = healpy.boundaries(nside, pix, step=1, nest=True)               # (n, 3, 4): corners
-    b = np.moveaxis(np.atleast_3d(b), 1, 2).reshape(-1, 4, 3)
+    b = _corners(nside, pix)
     key = np.round(b * 2e6).astype(np.int64)
-    edges = {}
-    for i in range(len(pix)):
-        for k in range(4):
-            a, c = tuple(key[i, k]), tuple(key[i, (k + 1) % 4])
-            e = (a, c) if a < c else (c, a)
-            edges[e] = edges.get(e, 0) + 1
-    nxt = {}
-    vec = {}
-    for (a, c), n in edges.items():
-        if n == 1:
-            nxt.setdefault(a, []).append(c); nxt.setdefault(c, []).append(a)
+    vec, edges = {}, set()
     for i in range(len(pix)):
         for k in range(4):
             vec[tuple(key[i, k])] = b[i, k]
-    rings, used = [], set()
-    for start in list(nxt):
-        if start in used:
-            continue
-        ring, prev, cur = [start], None, start
-        used.add(start)
-        while True:
-            cand = [c for c in nxt[cur] if c != prev and (c not in used or (c == start and len(ring) > 2))]
-            if not cand:
-                break
-            c = cand[0]
-            if c == start:
-                break
-            ring.append(c); used.add(c); prev, cur = cur, c
-        if len(ring) >= 3:
-            rings.append(_simplify([vec[k] for k in ring], tol_deg))
+            edges.add((tuple(key[i, k]), tuple(key[i, (k + 1) % 4])))
+    nxt = {}                                                              # directed edges without a pixel on the other side: every corner has as many going in as out, so all rings close
+    for a, c in edges:
+        if (c, a) not in edges:
+            nxt.setdefault(a, []).append(c)
+    rings = []
+    for start in sorted(nxt):
+        while nxt[start]:
+            ring, cur = [start], nxt[start].pop()
+            while cur != start:
+                ring.append(cur)
+                cur = nxt[cur].pop()
+            if len(ring) >= 3:
+                rings.append(_simplify([vec[k] for k in ring], tol_deg))
     rings.sort(key=len, reverse=True)
     out = []
     for r in rings[:12]:                                                  # the largest pieces
@@ -278,6 +283,95 @@ def gw_event(s, log=print):
         ev['a' + key[1:]] = round(len(pix) * 41252.96 / (12 * 4 ** K), 1)
         ev[key] = _outline(pix, K, tol_deg={8: 0.1, 7: 0.2, 6: 0.4}[K])
     return ev
+
+
+# ---- heat maps
+HEAT = 0.99                                                      # the pixels that hold this much of the probability are kept
+
+
+def _moments(mu, sigma):
+    """Mean and standard deviation of the distance along a line of sight: p(r) ~ r^2 exp(-(r - mu)^2 / 2 sigma^2), r > 0 (Singer et al. 2016)."""
+    x = np.linspace(0, 1, 201)[1:]
+    top = np.maximum(mu, 0) + 5 * sigma
+    r = top[:, None] * x[None, :]
+    lp = 2 * np.log(r) - 0.5 * ((r - mu[:, None]) / sigma[:, None]) ** 2
+    p = np.exp(lp - lp.max(1)[:, None])
+    n = p.sum(1)
+    m = (p * r).sum(1) / n
+    return m, np.sqrt(np.maximum((p * r * r).sum(1) / n - m * m, 0))
+
+
+def _degrade(order, ipix, val, K):
+    """Sums of val per nested pixel of order K (values of larger pixels are spread evenly)."""
+    out = np.zeros(12 * 4 ** K)
+    for o in np.unique(order):
+        m = order == o
+        if o >= K:
+            np.add.at(out, ipix[m] >> (2 * (o - K)), val[m])
+        else:
+            f = 4 ** (K - o)
+            np.add.at(out, (ipix[m][:, None] * f + np.arange(f)).ravel(), np.repeat(val[m] / f, f))
+    return out
+
+
+def heat_bytes(raw, a90):
+    """The sky map (FITS) as a small gzipped file, all little-endian:
+    u8 version, u8 K, u8 Kd, u8 0 | f32 largest probability per deg2, f32 smallest, f32 largest mean distance [Mpc] | u32 n, u32 m |
+    u32[n] steps between the nested HEALPix pixels of order K | u32[m] the same, order Kd | u8[n] 255 sqrt(probability / largest) |
+    u8[m] mean distance: 0 unknown, else 1..255 logarithmic from smallest to largest | u8[m] 255 (standard deviation / mean)."""
+    from astropy.io import fits
+    order, ipix, prob, _ = _read_skymap(raw)
+    with fits.open(io.BytesIO(gzip.decompress(raw) if raw[:2] == b'\x1f\x8b' else raw)) as hl:
+        d = hl[1].data
+        dist = [np.asarray(d[c], float).ravel() for c in ('DISTMU', 'DISTSIGMA')] if 'UNIQ' in d.columns.names and 'DISTMU' in d.columns.names else None
+    K = 9 if a90 < 30 else 8 if a90 < 100 else 7 if a90 < 1500 else 6
+    p = _degrade(order, ipix, prob, K)
+    s = np.argsort(-p, kind='stable')
+    k = np.sort(s[:np.searchsorted(np.cumsum(p[s]), HEAT * p.sum()) + 1])
+    q = np.maximum(1, np.round(255 * np.sqrt(p[k] / p.max()))).astype('u1')
+    Kd, kd, mean, rel, lo, hi = K - 1, np.zeros(0, np.int64), np.zeros(0, 'u1'), np.zeros(0, 'u1'), 0.0, 0.0
+    if dist:
+        ok = np.isfinite(dist[0]) & np.isfinite(dist[1]) & (dist[1] > 0) & (prob > prob.max() * 1e-8)
+        m, sd = _moments(dist[0][ok], dist[1][ok])
+        P, M1, M2 = (_degrade(order[ok], ipix[ok], prob[ok] * x, Kd) for x in (1.0, m, sd ** 2 + m ** 2))
+        kd = np.unique(k >> 2)
+        kd = kd[P[kd] > 0]
+        if len(kd):
+            mm = M1[kd] / P[kd]
+            ss = np.sqrt(np.maximum(M2[kd] / P[kd] - mm ** 2, 0))
+            lo, hi = float(mm.min()), float(max(mm.max(), mm.min() * 1.0001))
+            mean = (1 + np.round(254 * np.log(mm / lo) / math.log(hi / lo))).clip(1, 255).astype('u1')
+            rel = np.round(255 * np.minimum(1, ss / mm)).astype('u1')
+    peak = p.max() / (41252.96 / (12 * 4 ** K))
+    body = (bytes([1, K, Kd, 0]) + np.array([peak, lo, hi], '<f4').tobytes() + np.array([len(k), len(kd)], '<u4').tobytes() +
+            np.diff(k, prepend=0).astype('<u4').tobytes() + np.diff(kd, prepend=0).astype('<u4').tobytes() + q.tobytes() + mean.tobytes() + rel.tobytes())
+    return gzip.compress(body, 9, mtime=0)
+
+
+def heat_maps(events, out_dir, log=print):
+    """gw/<id>.bin for every event with a sky map: the missing ones, changed ones and those of the last 60 days. Events get heat = name of the map used."""
+    from concurrent.futures import ThreadPoolExecutor
+    folder = os.path.join(out_dir, 'gw')
+    os.makedirs(folder, exist_ok=True)
+    now = time.time() / 86400 + 40587
+    todo = [e for e in events if e.get('skymap') and (e.get('heat') != e['skymap'] or e['t'] > now - 60 or not os.path.exists(os.path.join(folder, e['id'] + '.bin')))]
+    log('  GW heat maps: %d to make' % len(todo))
+
+    def one(e):
+        try:
+            files = json.loads(_get('https://gracedb.ligo.org/api/superevents/%s/files/?format=json' % e['id']))
+            b = heat_bytes(_get(files[e['skymap']], timeout=300), e.get('a90') or 1e9)
+            with open(os.path.join(folder, e['id'] + '.bin'), 'wb') as fh:
+                fh.write(b)
+            e['heat'] = e['skymap']
+        except Exception as x:                                           # noqa: BLE001 (outlines only; next run again)
+            log('  %s: no heat map: %s' % (e['id'], x))
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(one, todo))
+    ids = {e['id'] + '.bin' for e in events}
+    for fn in os.listdir(folder):
+        if fn not in ids:                                                # retracted
+            os.remove(os.path.join(folder, fn))
 
 
 def fetch_gws(old, log=print):
@@ -434,7 +528,11 @@ def update_transients(out_dir, web_dir, log=print):
     gp = os.path.join(out_dir, 'gw.json')
     old = {e['id']: e for e in json.load(open(gp))['events']} if os.path.exists(gp) else {}
     gws = fetch_gws(old, log)
+    for k, e in gws.items():                                             # an event that was fetched again keeps the name of its heat map
+        if 'heat' not in e and old.get(k, {}).get('heat'):
+            e['heat'] = old[k]['heat']
     gwtc_names(gws.values(), log)
+    heat_maps(gws.values(), out_dir, log)
     _dump(gp, {'updated': _stamp(), 'source': 'GraceDB (public)', 'cosmology': 'flat LambdaCDM, Planck 2018 (H0 = 67.66, Om0 = 0.30966)',
                'events': sorted(gws.values(), key=lambda e: e['t'])})
     mp = os.path.join(out_dir, 'euclid_grb.json')

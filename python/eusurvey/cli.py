@@ -57,6 +57,13 @@ def cmd_stdstars(a):
     print('%d standard stars -> %s' % (merge(a.skyextra, a.folder), a.skyextra))
 
 
+def cmd_nearby(a):
+    from .nearby import update
+    ns, nd = update(a.output)
+    print('%d streams, %d dwarf galaxies -> %s' % (ns, nd, a.output))
+    return 0
+
+
 def cmd_roman(a):
     from . import roman
     if a.fits:
@@ -98,6 +105,9 @@ def cmd_missions(a):
     todo = [m.strip() for m in a.only.split(',')] if a.only else ['jwst', 'xmm', 'chandra', 'nustar', 'hst', 'transients']
     raw = os.path.join('data', 'raw', 'missions')
     failed = []
+    if a.action == 'schedules':                                                    # quick, for a daily run
+        from .schedules import update_schedules
+        failed = update_schedules([m for m in todo if m != 'transients'], a.output)
     if a.action == 'update':
         for m in todo:
             base = os.path.dirname(os.path.normpath(a.output)) if m == 'transients' else a.output      # web/data/transients
@@ -111,15 +121,15 @@ def cmd_missions(a):
                 if m == 'transients':
                     from .transients import update_transients
                     ng, nw, nm = update_transients(tmp, os.path.dirname(os.path.normpath(a.output)))
-                    man = {'name': 'Transients'}; ne, npl, size = ng, 0, sum(os.path.getsize(os.path.join(tmp, f)) for f in os.listdir(tmp))
+                    man = {'name': 'Transients'}; ne, npl, size = ng, 0, sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(tmp) for f in fs)
                     extra = ' (GRBs), %d GW events, %d GRB / Euclid matches' % (nw, nm)
                 elif m == 'jwst':
                     man, ne, npl, size = update_jwst(tmp, raw, full=a.full, schedule=not a.no_schedule, resume=a.resume)
                     s = man.get('schedule') or {}
                     extra = ', schedule to %s' % s.get('end_iso')
                 else:
-                    man, ne, npl, size = update_archive(m, tmp, raw, full=a.full)
-                    extra = ''
+                    man, ne, npl, size = update_archive(m, tmp, raw, full=a.full, schedule=not a.no_schedule)
+                    extra = ', schedule to %s' % (man.get('schedule') or {}).get('end_iso')
                 old = out + '.old'
                 shutil.rmtree(old, ignore_errors=True)
                 if os.path.isdir(out):
@@ -171,6 +181,9 @@ def main(argv=None):
     p.add_argument('--folder', default='data')
     p.add_argument('--skyextra', default=os.path.join('web', 'data', 'skyextra.json'))
     p.set_defaults(fn=cmd_stdstars)
+    p = sub.add_parser('nearby', help='stellar streams (galstreams) and Local Group dwarf galaxies (Local Volume Database) -> web/data/nearby/')
+    p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'nearby'))
+    p.set_defaults(fn=cmd_nearby)
     p = sub.add_parser('roman', help='Roman survey pointings (STScI roman_notebooks tables) -> data/roman/, outer envelopes -> web/data/missions/roman/; needs astropy, scipy')
     p.add_argument('--fits', action='store_true', help='use the pointing lists data/hlwas_pointings.fits etc. instead')
     p.add_argument('--folder', default='data')
@@ -189,7 +202,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_relmap)
     p = sub.add_parser('missions', help='other missions (JWST, Hubble, XMM-Newton, Chandra, NuSTAR) -> web/data/missions/')
     p.add_argument('--only', help='comma-separated missions (default: jwst,xmm,chandra,nustar,hst,transients)')
-    p.add_argument('action', choices=['update', 'check'], help='update: fetch and write; check: fail unless the schedule reaches --days ahead')
+    p.add_argument('action', choices=['update', 'schedules', 'check'], help='update: fetch and write; schedules: only the observing schedules; check: fail unless the schedule reaches --days ahead')
     p.add_argument('-o', '--output', default=os.path.join('web', 'data', 'missions'))
     p.add_argument('--full', action='store_true', help='refetch everything (default: from the newest data on, so missed runs are caught up)')
     p.add_argument('--no-schedule', action='store_true', help='leave schedule.json as it is')

@@ -222,5 +222,18 @@
   }
  ],
  "fields": [],
- "note": "no roll angle in the master table: drawn as a circle around the main field"
+ "note": "no roll-angle info",
+ "pis": {
+  "file": "pis.json",
+  "hash": "354b67472f72",
+  "n": 1253
+ },
+ "schedule": {
+  "file": "schedule.json",
+  "hash": "58f80912ab06",
+  "n": 104,
+  "end": 61395.1142,
+  "end_iso": "2026-12-21 02:44",
+  "source": "https://cxc.harvard.edu/target_lists/stscheds/index.html"
+ }
 }

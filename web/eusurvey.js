@@ -237,7 +237,7 @@
     this._viewUI(g);
     this._rsdUI(g);
     this._misUI(g);
-    this._trUI(g);
+    this._nbUI(g); this._trUI(g);
     var close0 = g.close;
     g.close = function () { (g.win || root).cancelAnimationFrame(g._raf); if (g.win) self._globeDock(g); close0(); };
     // pop-out: the sky map can live in a separate browser window (move it to another screen); the button docks it back
@@ -254,7 +254,8 @@
     var drag = null, moved = 0, ptrs = new Map(), pinch = null, tapT = 0, tapP = null;
     function gsize() { return self._globeSize(g); }
     function zs() { return g.mode === 'twin' && g.link === false && g.focusBack && g.st2 ? g.st2 : g.st; }        // unlinked twins: the globe under the pointer zooms
-    function setR(R) { var q = zs(), sz = gsize(), f = self._globeFitR(g), R0 = q.R; q.R = Math.max(f * 0.62, Math.min(sz / (2 * Math.sin(0.25 * D2R)), R)); if (q.hy) q.hy *= q.R / R0; self._globeDraw(); }
+    function setR(R) { var q = zs(), sz = gsize(), f = self._globeFitR(g), R0 = q.R; q.R = Math.max(f * 0.62, Math.min(sz / (2 * Math.sin(0.25 * D2R)), R)); if (q.hy) q.hy *= q.R / R0; soon(); }
+    function soon() { if (!g._soon) g._soon = (g.win || root).requestAnimationFrame(function () { g._soon = 0; self._globeDraw(); }); }       // dragging and zooming: at most one drawing per screen refresh
     g._zoomBy = function (k) { (g.win || root).cancelAnimationFrame(g._raf); setR(zs().R * k); };
     function twoDist() { var a = Array.from(ptrs.values()); return Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); }
     g.cv.addEventListener('pointerdown', function (e) {
@@ -281,7 +282,7 @@
         if (g.dragBack && g.link !== false) { s.lam = (q.lam + Math.PI) % (2 * Math.PI); s.phi = -q.phi; }            // linked: the left globe shows the far side of the right one
       }
       if (g.presetSel && g.presetSel.value) g.presetSel.value = '';
-      if (s.lam < 0) s.lam += 2 * Math.PI; self._globeDraw();
+      if (s.lam < 0) s.lam += 2 * Math.PI; soon();
     });
     function up(e) {
       if (e.button === 1) return;
@@ -295,10 +296,11 @@
       }
       if (click && e.button === 0 && g.ls && g.ls.done) { g.ls = null; g.selTxt.textContent = ''; self._globeDraw(); }   // a left click clears the lasso (and does nothing else)
       else if (click && e.button === 0) {                         // click: a star / deep-sky object (popup + status line with SIMBAD/NED links), the selected target (stays, popup), else a catalogue tile (cyan); elsewhere: clear
-        var h = self._globeHit(g, e), tr = null, mis = null;
+        var h = self._globeHit(g, e), tr = null, mis = null, nb = null;
         if (!h || h.t) {                                                                       // as in the tooltip: before the tile
           var rc = g.cv.getBoundingClientRect(), cx = e.clientX - rc.left, cy = e.clientY - rc.top, cp = self._globeUnproj(g, cx, cy);
           tr = self._trAt(g, cx, cy); mis = cp && self._misAt(g, cp[0], cp[1], 6 / g.P.R);        // small footprints are dots: the nearest within 6 px
+          nb = cp && self._nbAt(g, cp[0], cp[1]); if (nb && !nb.length) nb = null;
         }
         if (tr && tr.grb) {
           g.selTxt.textContent = ''; g.sel = null; g.selObj = { name: tr.grb.name, kind: 'gamma-ray burst', grp: 'grb', ra: tr.grb.ra, dec: tr.grb.dec };
@@ -313,7 +315,7 @@
         } else {
           g.selTxt.textContent = ''; g.selObj = null; g.sel = h && h.t ? { t: h.t, k: h.k } : null;
           g.selTxt.textContent = g.sel ? 'Selected: tile ' + g.sel.t[0] + ' \u00b7 ' + g.sel.k : '';
-          if (tr || mis) { g.selObj = { kind: 'area', mis: mis || [], gws: tr ? tr.gws : [], ra: cp[0], dec: cp[1] }; self._globeObjPopup(g); }      // the tile is selected, the popup lists the observations and GW events here
+          if (tr || mis || nb) { g.selObj = { kind: 'area', nb: nb || [], mis: mis || [], gws: tr ? tr.gws : [], ra: cp[0], dec: cp[1] }; self._globeObjPopup(g); }      // the tile is selected, the popup lists the observations and GW events here
           self._emit('tileclick', g.sel ? { tile: g.sel.t[0], survey: g.sel.k, ra: g.sel.t[1], dec: g.sel.t[2] } : { tile: null });
         }
         self._globeDraw();
@@ -526,14 +528,13 @@
         : SPECIAL[n] ? n + ': reference survey field' + (SPECIAL[n].ids.length > 1 ? 's ' : ' ') + SPECIAL[n].ids.join(', ') + ' (no tiles yet); double-click to go there'
         : n + ' tiles, in every release that is ticked';
       cb.addEventListener('change', function () {
-        g.ssel[n] = cb.checked; if (!cb.checked && g.hl === n) g.hl = null;
+        g.ssel[n] = cb.checked;
         if (SPECIAL[n] && cb.checked) self._rsdLoad(g).then(function () { self._globeDraw(); });
         self._globeSurvSync(g); self._globeDraw();
         if (REL[n] && cb.checked && !g.relHave) self._globeExtra(g).then(function () { if (!g.relHave) self._globeNoRel(g, n, cb); });             // the tile lists come with skyextra.json
       });
       if (n === 'DR1') return;
-      lab.addEventListener('mouseenter', function () { g.hl = n;  self._globeDraw(); });   // highlight this survey's tiles in the current view (no rotation)
-      lab.addEventListener('mouseleave', function () { g.hl = null; self._globeDraw(); });
+      self._hlHover(g, lab, cb, 'hl', n);                                                    // highlight this survey's tiles in the current view (no rotation)
       lab.addEventListener('dblclick', function () { var v = n === 'EWS' || n === 'OTHER' || REL[n] ? null : SPECIAL[n] ? { ra: SPECIAL[n].ra, dec: SPECIAL[n].dec, fov: 4 } : self._surveyView(g, n); if (v) { g.searched = true; self._globeGoTo(g, true, v); } });   // slew to the survey (not the all-sky EWS / OTHER)
     });
     var all = el('button', 'eus-gdesel', g.par, 'Deselect all'); all.type = 'button'; all.title = 'Hide the tiles of every survey (click again to show them)';
@@ -565,7 +566,7 @@
   };
   // tile under the pointer: this tile (footprint polygon) first, then the nearest catalogue tile centre -> {here:true} | {t, k} | null
   var NOMAG = { cl: 1, sz: 1, hcg: 1, arp: 1, std: 1 };                                                    // groups without a useful magnitude: drawn whatever the zoom (clusters: below 60 deg)
-  var DSO_LABEL = { clusters: 'galaxy cluster', gal: 'galaxy', gc: 'globular cluster', pn: 'planetary nebula', cl: 'galaxy cluster (ACO)', nb: 'galactic nebula', hcg: 'Hickson compact group', arp: 'Arp galaxy', std: 'spectrophotometric standard star', sz: 'SZ / X-ray cluster' };
+  var DSO_LABEL = { clusters: 'galaxy cluster', gal: 'galaxy', gc: 'globular cluster', pn: 'planetary nebula', cl: 'galaxy cluster (ACO)', nb: 'galactic nebula', hcg: 'Hickson compact group', arp: 'Arp galaxy', std: 'spectrophotometric standard star', dw: 'dwarf galaxy', sz: 'SZ / X-ray cluster' };
   // links to the object's pages: SIMBAD always, NED where NED has the kind of object (galaxies, galaxy clusters; not Galactic objects) or where the resolver found it there
   function nedHref(n) { return 'https://ned.ipac.caltech.edu/byname?objname=' + encodeURIComponent(String(n).replace(/^ACO\s*S\s*(\d)/i, 'Abell S$1').replace(/^ACO\s*/i, 'Abell ')) + '&hconst=67.8&omegam=0.308&omegav=0.692&wmap=4&corr_z=1'; }
   function addLinks(parent, name, ned) {
@@ -601,7 +602,8 @@
   }
   function objLinks(g, parent, o) {
     var x = o.grp === 'grb' && g.tr && g.tr.byName[o.name];
-    if (x) grbLinks(parent, x); else addLinks(parent, o.name, o.ned !== undefined ? o.ned : hasNed(o.grp));
+    if (o.dw) linkRow(parent, [o.dw.ned && ['NED', nedHref(o.dw.ned), 'NASA/IPAC Extragalactic Database'], (bibLink(o.dw.bib) || []).concat(['Paper with the size and shape used here'])].filter(function (l) { return l && l.length > 2; }));
+    else if (x) grbLinks(parent, x); else addLinks(parent, o.name, o.ned !== undefined ? o.ned : hasNed(o.grp));
   }
   var FILT = { clusters: 1, cl: 1, sz: 1, std: 1 };                                              // groups with a catalogue menu and filters
   function within(v, lo, hi) { return (lo === null && hi === null) || (typeof v === 'number' && (lo === null || v >= lo) && (hi === null || v <= hi)); }      // unknown values fail a bound that is set
@@ -633,7 +635,7 @@
   };
   P._srcPick = function (g) { this._globeDraw(); if (g.twRes && FILT[g.twRes.cls]) this._globeTilesList(g, g.twRes.cls); };
   function propsTxt(g, o) {                                                                                // ' · z 0.52 · M500 6.0e14 Msun · SPT-SZ, PSZ2'
-    var p = [];
+    var p = []; if (o.dw) p.push(dwText(o.dw));
     if (typeof o.z === 'number') p.push('z ' + o.z);
     if (typeof o.M === 'number') p.push('M500 ' + o.M.toFixed(o.M < 10 ? 2 : 1) + '\u00d710\u00b9\u2074 M\u2609');
     if (o.cats && g && g.cats) { var n = g.cats.filter(function (c, i) { return (o.cats >> i) & 1; }); if (n.length) p.push(n.join(', ')); }
@@ -663,20 +665,25 @@
     (g.objs || []).forEach(function (o) { var d = (o[0] - x) * (o[0] - x) + (o[1] - y) * (o[1] - y); if (d < best) { best = d; hit = o; } });
     if (!hit) return null;
     if (hit[2] === 0) return { name: 'HIP ' + S.hip[hit[3]], kind: 'star', ra: S.ra[hit[3]] * R2D, dec: Math.asin(S.sd[hit[3]]) * R2D, mag: S.mag[hit[3]] };
-    return { name: hit[3][0], kind: DSO_LABEL[hit[4]], grp: hit[4], ra: hit[3][1], dec: hit[3][2], mag: hit[3][3], z: hit[3][10], M: hit[3][11], cats: hit[3][12] };
+    return { name: hit[3][0], kind: DSO_LABEL[hit[4]], grp: hit[4], ra: hit[3][1], dec: hit[3][2], mag: hit[3][3], z: hit[3][10], M: hit[3][11], cats: hit[3][12], dw: hit[3].dw };
   };
   // popup at the selected object's symbol: name, coordinates (selectable), links to SIMBAD / NED. Closes when the selection goes (a click elsewhere).
   P._globeObjPopup = function (g) {
-    var o = g.selObj, pp = g.pp; if (!o) return; pp.textContent = '';
+    var self = this, o = g.selObj, pp = g.pp; if (!o) return; pp.textContent = '';
     g.ppObj = o;
     if (o.kind === 'area') {                                                                 // observations of other missions and gravitational-wave regions at the click, the newest first
       var P = this._misProgs(g, o.mis), np = Math.min(P.length, 5), nw = Math.min(o.gws.length, Math.max(1, 5 - np));
       P.slice(0, np).forEach(function (x) { el('b', '', pp, x.name); el('div', '', pp, x.txt); if (x.link) linkRow(el('div', '', pp), [x.link]); });
       if (P.length > np) el('div', '', pp, '\u2026 and ' + (P.length - np) + ' more here: zoom in, or switch missions off');
       o.gws.slice(0, nw).forEach(function (e) {
-        el('b', '', pp, e.gwtc || e.id); el('div', '', pp, (e.gwtc ? e.id + ' \u00b7 ' : '') + utcMin(e.tm)); gwLinks(el('div', '', pp), e);
+        el('b', '', pp, e.gwtc || e.id); gwDetails(e).forEach(function (t) { el('div', '', pp, t); }); var he = self._gwHeatAt(g, e, o.ra, o.dec); if (he) el('div', '', pp, 'At this position: ' + (he.r ? he.r + ', ' : '') + gwProb(he.p)); gwLinks(el('div', '', pp), e);
       });
       if (o.gws.length > nw) el('div', '', pp, '\u2026 and ' + (o.gws.length - nw) + ' more GW events here: choose one in the GW menu');
+      (o.nb || []).slice(0, 4).forEach(function (h) {                                       // streams and dwarfs
+        var x = h.s || h.d, L = bibLink(x.bib), K = []; el('b', '', pp, x.name + (h.s ? ' (stellar stream)' : ' (dwarf galaxy)')); el('div', '', pp, nbText(h));
+        if (h.d && x.ned) K.push(['NED', nedHref(x.ned), 'NASA/IPAC Extragalactic Database']); if (L) K.push(L.concat([h.s ? 'Paper with this track (' + x.ref + ')' : 'Paper with the size and shape used here'])); linkRow(el('div', '', pp), K);
+      });
+      if ((o.nb || []).length > 4) el('div', '', pp, '\u2026 and ' + (o.nb.length - 4) + ' more streams here: ' + o.nb.slice(4).map(function (h) { return (h.s || h.d).name; }).join(', '));
       return;
     }
     if (!o.coords) el('b', '', pp, o.name);
@@ -731,7 +738,7 @@
   // ---- survey containers, in this order, folded except those with open: true (remembered per browser). ms: missions of MISSIONS shown in it; a container with
   // one mission has that mission's checkbox in its header, the others a checkbox for all they contain. A new survey needs an entry here and its checkboxes in g.sec[key].body.
   var SECTIONS = [{ key: 'euclid', name: 'Euclid', col: '#33b89f', open: true }, { key: 'roman', name: 'Roman', col: '#ff8a5c' }, { key: 'jwst', name: 'JWST', col: '#f2b84b', ms: ['jwst'] },
-    { key: 'xray', name: 'X-ray', col: '#b48cff', ms: ['xmm', 'chandra', 'nustar'] }, { key: 'hst', name: 'Hubble', col: '#6fa8ff', ms: ['hst'] }];
+    { key: 'xray', name: 'X-ray', col: '#b48cff', ms: ['xmm', 'chandra', 'nustar'] }, { key: 'hst', name: 'HST', col: '#6fa8ff', ms: ['hst'] }];
   P._secUI = function (g) {
     var self = this, st = lsGet('eusurvey.sections', {}); g.sec = {};
     SECTIONS.forEach(function (D) {
@@ -739,10 +746,10 @@
       var S = g.sec[D.key] = { def: D, root: el('div', 'eus-sec', g.root), open: st[D.key] !== undefined ? !!st[D.key] : !!D.open }; g.root.insertBefore(S.root, g.leg); S.root.dataset.section = D.key;
       S.head = el('div', 'eus-sech', S.root); S.arrow = el('span', 'eus-seca', S.head); S.arrow.setAttribute('aria-hidden', 'true');
       S.cb = el('input', 'eus-cb', S.head); S.cb.type = 'checkbox'; S.cb.style.setProperty('--c', D.col); S.cb.setAttribute('aria-label', D.name);
-      S.btn = el('button', 'eus-sect', S.head, D.name); S.btn.type = 'button'; S.note = el('span', 'eus-secn', S.head); S.body = el('div', 'eus-secb', S.root);
-      S.single = !!(D.ms && D.ms.length === 1);
-      function fold() { S.root.classList.toggle('eus-open', S.open); S.arrow.textContent = S.open ? '\u25be' : '\u25b8'; S.btn.setAttribute('aria-expanded', String(S.open)); }
-      S.setOpen = function (o) { S.open = o; fold(); var m = lsGet('eusurvey.sections', {}); m[D.key] = o; lsSet('eusurvey.sections', m); self._secSync(g); };
+      S.btn = el('button', 'eus-sect', S.head, D.name); S.btn.type = 'button'; S.note = el('span', 'eus-secn', S.head); S.body = el('div', 'eus-secb', S.root); el('div', 'eus-sech2', S.body, D.name).style.color = D.col;      // the title is only shown when the body stands apart from its header (see _globeLayout)
+      S.body.dataset.section = D.key; S.single = !!(D.ms && D.ms.length === 1);
+      function fold() { S.root.classList.toggle('eus-open', S.open); S.body.classList.toggle('eus-open', S.open); S.arrow.textContent = S.open ? g.side ? '\u25c2' : '\u25be' : '\u25b8'; S.btn.setAttribute('aria-expanded', String(S.open)); }
+      S.setOpen = function (o) { S.open = o; fold(); var m = lsGet('eusurvey.sections', {}); m[D.key] = o; lsSet('eusurvey.sections', m); if (o) self._secLoad(g, S); self._secSync(g); if (g.secSide) g.secSide(o ? S : null); }; S.fold = fold;
       S.head.addEventListener('click', function (e) { if (e.target !== S.cb) S.setOpen(!S.open); }); fold();
       if (S.single) return;
       S.cb.title = 'Switch everything in ' + D.name + ' off, and back on as it was';
@@ -754,6 +761,10 @@
     });
   };
   P._secBoxes = function (S) { return [].filter.call(S.body.querySelectorAll('input.eus-cb'), function (b) { return !/^(rsd-planned|rsd-tiles)/.test(b.dataset.layer || ''); }); };      // without the boxes that only change how the others are drawn
+  P._secLoad = function (g, S) {                                                           // an unfolded container loads its data (a second call does nothing); nothing is switched on
+    var self = this; if (!g.mis) return;
+    if (S.def.key === 'roman') this._romanLoad(g); (S.def.ms || []).forEach(function (m) { self._misLoad(g, m); });
+  };
   P._secSync = function (g) {                                                              // header checkboxes and counts; called with every redraw
     for (var k in g.sec || {}) {
       var S = g.sec[k], txt = '';
@@ -761,7 +772,7 @@
         var all = this._secBoxes(S).filter(function (b) { return !/^DR\d/.test(b.dataset.parent || ''); }), n = all.filter(function (b) { return b.checked; }).length;      // the releases are not counted: they choose among the surveys' tiles
         S.cb.checked = n > 0; if (n && !S.open) txt = n + ' on';
       }
-      if ((S.def.ms || []).some(function (m) { return g.misOn && g.misOn[m] && g.mis[m] && !g.mis[m].ok; })) txt = 'loading \u2026'; else if (S.err) txt = 'not available';
+      if ((S.def.ms || []).some(function (m) { return g.mis && g.mis[m] && !g.mis[m].ok; })) txt = 'loading \u2026'; else if (S.err) txt = 'not available';
       if (S.note.textContent !== txt) S.note.textContent = txt;
     }
   };
@@ -810,6 +821,7 @@
     }
     function proj(ra, dec) { var v = vec(ra, dec); return pv(fr === 'eq' ? v : mul(M, v)); }
     function projF(lon, lat) { return pv(vec(lon, lat)); }
+    function pve(x, y, z) { var v = [x, y, z]; return pv(fr === 'eq' ? v : mul(M, v)); }           // equatorial unit vector
     function unvec(x, y) {                                                              // screen -> equatorial unit vector, or null off the sky
       var v;
       if (mode === 'hammer') {
@@ -839,7 +851,7 @@
     var fov = mode === 'hammer' ? Math.min(360, 180 * fit / R) : (2 * Math.asin(Math.min(1, (Math.min(vw, h) / 2) / R))) * R2D;
     var cull = mode === 'hammer' ? { v: [0, 0, 1], cos: -2 } : { v: fr === 'eq' ? C : mulT(M, C), cos: Math.cos(Math.asin(Math.min(1, Math.hypot(vw, h) / 2 / R))) - 0.002 };
     var cen = fromFrame(fr, s.lam * R2D, s.phi * R2D);
-    return { proj: proj, projF: projF, unvec: unvec, quadOk: quadOk, jump: jump, ham: ham, pole: lonlat(fr === 'eq' ? N : mulT(M, N)), limb: limb, fov: fov, fit: fit, cull: cull, mode: mode, frame: fr, fast: mode === 'globe' && fr === 'eq' && !T, basis: [C, E, N].map(function (v) { return fr === 'eq' ? v : mulT(M, v); }),
+    return { proj: proj, projF: projF, pve: pve, unvec: unvec, quadOk: quadOk, jump: jump, ham: ham, pole: lonlat(fr === 'eq' ? N : mulT(M, N)), limb: limb, fov: fov, fit: fit, cull: cull, mode: mode, frame: fr, fast: mode === 'globe' && fr === 'eq' && !T, basis: [C, E, N].map(function (v) { return fr === 'eq' ? v : mulT(M, v); }),
       cx: cx, cy: cy, R: R, w: w, h: h, cen: cen, st: s, x0: pass.x0 || 0, x1: pass.x1 != null ? pass.x1 : w, back: !!pass.back, ortho: mode !== 'hammer' };
   };
   P._globeUnproj = function (g, x, y) {                  // screen -> [ra, dec] (degrees), else null
@@ -971,10 +983,8 @@
   };
   P._globeHover = function (g, e) {
     var h = this._globeHit(g, e);
-    if (g.tr && (!h || h.t)) {                                         // a GRB marker or a GW region under the pointer: before the tile
-      var r1 = g.cv.getBoundingClientRect(), x1 = e.clientX - r1.left, y1 = e.clientY - r1.top, tt = this._trHit(g, x1, y1);
-      if (tt) h = { txt: tt, x: x1, y: y1, r: r1 };
-    }
+    var tr = g.tr && (!h || h.t) ? this._trAt(g, e.clientX - g.cv.getBoundingClientRect().left, e.clientY - g.cv.getBoundingClientRect().top) : null, gw = tr && tr.gws ? tr : null;      // what is small goes first: symbols and GRBs, footprints, tiles and fields, streams; a GW region, the largest, only adds its name to them
+    if (tr && tr.grb) { var r1 = g.cv.getBoundingClientRect(); h = { txt: this._trGrbText(g, tr.grb), x: e.clientX - r1.left, y: e.clientY - r1.top, r: r1 }; }
     if (g.mis && (!h || h.t)) {                                       // a JWST footprint under the pointer: before the tile
       var r0 = g.cv.getBoundingClientRect(), x0 = e.clientX - r0.left, y0 = e.clientY - r0.top, p0 = this._globeUnproj(g, x0, y0), mt = p0 && this._misHit(g, p0[0], p0[1]);
       if (mt) h = { txt: mt, x: x0, y: y0, r: r0 };
@@ -983,10 +993,15 @@
       var r = g.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, p = this._globeUnproj(g, x, y), ft = p && (this._misHit(g, p[0], p[1]) || this._romanHit(g, p[0], p[1]) || this._rsdHit(g, p[0], p[1]) || this._specHit(g, p[0], p[1]));
       if (ft) h = { txt: ft, x: x, y: y, r: r };
     }
+    var rn = g.cv.getBoundingClientRect(), xn = e.clientX - rn.left, yn = e.clientY - rn.top, pn = this._globeUnproj(g, xn, yn), nt = pn && this._nbHit(g, pn[0], pn[1], !!h);
+    if (nt && !h) { h = { txt: nt, x: xn, y: yn, r: rn }; nt = null; } if (h && h.obj && h.obj.dw) nt = null;
+    if (gw && !h) { h = { txt: this._gwText(gw.gws, this._gwHeatAt(g, gw.gws[0], pn[0], pn[1])), x: xn, y: yn, r: rn }; gw = null; }
     if (!h) { g.tip.style.display = 'none'; return; }
     g.tip.textContent = h.txt ? h.txt : h.obj ? this._globeObjText(h.obj) : h.here ? (h.id != null ? 'Tile ' + h.id + ' (this tile)' : 'This tile') : 'Tile ' + h.t[0] + ' \u00b7 ' + h.k;
     if (h.t && !h.txt && g.rsd) { var c = this._rsdCountText(this._rsdCountAt(g, h.t[1], h.t[2])); if (c) g.tip.textContent += ' \u00b7 ' + c + ' (tile centre)'; }
     if (h.t && !h.txt && g.roman) { var rp = this._globeUnproj(g, h.x, h.y), rh = rp && this._romanHit(g, rp[0], rp[1]); if (rh) g.tip.textContent += ' \u00b7 ' + rh.replace(/ \u00b7 planned coverage.*$/, ''); }
+    if (nt) g.tip.textContent += ' \u00b7 ' + nt;
+    if (gw) g.tip.textContent += ' \u00b7 inside ' + gw.gws[0].id + (gw.gws.length > 1 ? ' and ' + (gw.gws.length - 1) + ' more GW region' + (gw.gws.length > 2 ? 's' : '') : ' (GW region)');
     g.tip.style.display = 'block';
     g.tip.style.left = Math.min(h.x + 12, h.r.width - g.tip.offsetWidth - 4) + 'px'; g.tip.style.top = Math.min(h.y + 14, h.r.height - g.tip.offsetHeight - 4) + 'px';
   };
@@ -1016,6 +1031,7 @@
       var a = p[0] * D2R, d = p[1] * D2R, be = Math.asin(Math.max(-1, Math.min(1, Math.sin(d) * CE - Math.cos(d) * Math.sin(a) * SE))) * R2D;
       maps.push('Zodi=' + Math.round(100 / (1 + (be / ECL_B0) * (be / ECL_B0))) + '% of ecliptic (\u03b2=' + (be >= 0 ? '+' : '\u2212') + Math.abs(be).toFixed(1) + '\u00b0)');
     }
+    var ge = this._gwOne(g), gh = ge && this._gwHeatAt(g, ge, p[0], p[1]); if (gh) maps.push(ge.id + ' here: ' + (gh.r ? gh.r + ', ' : '') + gwProb(gh.p));
     var nd = this._rsdDepthAt(g, p[0], p[1]); if (nd !== null) maps.unshift('Exposures: ' + nd);
     g.rd1.textContent = parts.join('   |   '); g.rd2.textContent = maps.join('   |   ');
   };
@@ -1032,11 +1048,15 @@
     [g.viewRow, g.maps, g.sr, g.src, g.rsdTime].reverse().forEach(function (c) { if (c) ctl.insertBefore(c, ctl.firstChild); });       // global settings first, then the surveys
     [g.par, g.rsdRow, g.tw, g.twList].forEach(function (c) { if (c) g.sec.euclid.body.appendChild(c); });
     // menu groups: side by side when the controls are above or below the globe (see fit), transparent to the layout otherwise
-    var cols = el('div', 'eus-cols'), gSet = el('div', 'eus-mcol', cols), gSrc = el('div', 'eus-mcol', cols), gSec = el('div', 'eus-msec', cols), gS1 = el('div', 'eus-mcol', gSec), gS2 = el('div', 'eus-mcol', gSec);
+    var cols = el('div', 'eus-cols'), gSet = el('div', 'eus-mcol', cols), gSrc = el('div', 'eus-mcol', cols), gSec = el('div', 'eus-msec', cols), gOpen = el('div', 'eus-mopen', cols);      // settings | sources | the list of surveys | what is unfolded, one column each
     ctl.insertBefore(cols, ctl.firstChild);
     [g.viewRow, g.maps, g.rsdTime].forEach(function (c) { if (c) gSet.appendChild(c); });
     [g.sr, g.src].forEach(function (c) { if (c) gSrc.appendChild(c); });
-    SECTIONS.forEach(function (D) { var S = g.sec[D.key]; if (S) (D.key === 'euclid' ? gS1 : gS2).appendChild(S.root); });
+    SECTIONS.forEach(function (D) { var S = g.sec[D.key]; if (S) gSec.appendChild(S.root); });
+    g.secSide = function (S) {                                                               // anything unfolded: the column for it is there; S: just unfolded, scrolled into view
+      var any = Object.keys(g.sec).some(function (k) { return g.sec[k].open; }); cols.classList.toggle('eus-some', !!(g.side && any));
+      if (S && g.side) { var a = S.body.getBoundingClientRect(), b = gOpen.getBoundingClientRect(); if (a.right > b.right) gOpen.scrollLeft += a.right - b.right; else if (a.left < b.left) gOpen.scrollLeft -= b.left - a.left; }
+    };
     left.appendChild(under); g.root.appendChild(main); g.main = main; g.ctl = ctl;
     var tb = el('button', 'eus-dx eus-dctl', hd.querySelector('.eus-dbtns') || hd, '\u2630'); tb.type = 'button'; tb.title = 'Show or hide the controls'; tb.setAttribute('aria-label', 'Show or hide the controls');
     var bx = hd.querySelector('.eus-dbtns'); if (bx) bx.insertBefore(tb, bx.firstChild);
@@ -1071,8 +1091,10 @@
     grip.addEventListener('dblclick', function () { setDock('auto'); });
     function fit() {
       var r = g.root.getBoundingClientRect(), wide = dock === 'auto' ? r.width >= 760 && r.width >= 1.25 * r.height : dock === 'left' || dock === 'right';
-      var n = wide || r.width < 620 ? 1 : r.width < 900 ? 2 : r.width < 1240 || !gS2.firstChild ? 3 : 4;        // controls above or below: 2 = settings and sources | surveys, 3 = one column each, 4 = Euclid | other missions
-      g.root.classList.toggle('eus-wide', wide); g.root.classList.toggle('eus-mc', n > 1); [2, 3, 4].forEach(function (k) { g.root.classList.toggle('eus-mc' + k, n === k); });
+      var n = wide || r.width < 620 ? 1 : r.width < 900 ? 2 : 3;        // controls above or below: 2 = settings and sources in one column, 3 = in two; then the surveys, which unfold sideways
+      g.root.classList.toggle('eus-wide', wide); g.root.classList.toggle('eus-mc', n > 1); [2, 3].forEach(function (k) { g.root.classList.toggle('eus-mc' + k, n === k); });
+      if (g.side !== n > 1) { g.side = n > 1; SECTIONS.forEach(function (D) { var S = g.sec[D.key]; if (S) { (g.side ? gOpen : S.root).appendChild(S.body); S.fold(); } }); }
+      g.secSide(null);
     }
     var RO = (g.win || root).ResizeObserver; if (RO) new RO(fit).observe(g.root);
     setDock(dock);
@@ -1428,10 +1450,11 @@
     if (!closed) try { w.close(); } catch (e) {}
     this._globeDraw();
   };
-  P._globeDraw = function () {
+  P._globeDraw = function () { var g = this._gd; this._globePaint(); if (g) g.lastDraw = performance.now(); };
+  P._globePaint = function () {
     var g = this._gd; if (!g || g.hold || !g.visible()) return; this._secSync(g);
-    // while the view changes quickly (drag, zoom, slew, playback) the raster layers are drawn coarser; one full-quality frame follows when it stops
-    var self0 = this, tnow = performance.now(); g.fast = tnow - (g.lastDraw || 0) < 90; g.lastDraw = tnow;
+    // while the view changes quickly (drag, zoom, slew, playback) the raster layers are drawn coarser and small footprints of the other missions simpler; one full-quality frame follows when it stops
+    var self0 = this, tnow = performance.now(); g.fast = tnow - (g.lastDraw || 0) < 90;
     clearTimeout(g.refT); if (g.fast) g.refT = setTimeout(function () { g.lastDraw = 0; self0._globeDraw(); }, 140);
     var cv = g.cv, dpr = (g.win || root).devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
@@ -1597,6 +1620,7 @@
     this._rsdDraw(g, ctx, proj, w, h, R, fov);
     this._specDraw(g, ctx, proj, fov);
     this._romanDraw(g, ctx, w, h);
+    this._nbDraw(g, ctx, w, h, fov);
     this._misDraw(g, ctx, proj, w, h, fov);
     this._trDraw(g, ctx, proj, w, h);
     // this tile (exact footprint from the image WCS) in orange; dark and dashed while it is on the far side of the globe
@@ -1665,9 +1689,13 @@
   // attitude + position angle. Each footprint is a DX x DY rectangle centred on the attitude, DX along the position
   // angle (east of ecliptic north); corners by gnomonic deprojection, then rotated to equatorial J2000.
   var EUCLID_ICON = 'data:image/png;base64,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';   // Euclid spacecraft, 96 px (from data/Euclid_spacecraft_*.png)
-  var ICONS = { euclid: EUCLID_ICON,                                                  // JWST and Roman: simple drawings (SVG), to be swapped for artwork
+  var ICONS = { euclid: EUCLID_ICON,                                                  // the others: simple drawings (SVG) of our own, no mission artwork
     jwst: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KPHBvbHlnb24gcG9pbnRzPSI1MCw2MiA5Niw3OCA1MCw5NiA0LDc4IiBmaWxsPSIjN2E1ZmIwIiBzdHJva2U9IiNkOWNkZjIiIHN0cm9rZS13aWR0aD0iMS41Ii8+Cjxwb2x5Z29uIHBvaW50cz0iNTAsNjcgODYsNzkgNTAsOTEgMTQsNzkiIGZpbGw9IiNhNThiZDYiIG9wYWNpdHk9Ii43Ii8+CjxsaW5lIHgxPSI1MCIgeTE9IjY0IiB4Mj0iNTAiIHkyPSI1OCIgc3Ryb2tlPSIjY2NjIiBzdHJva2Utd2lkdGg9IjMiLz4KPGcgZmlsbD0iI2Y0YzU0MiIgc3Ryb2tlPSIjOGE2NDEwIiBzdHJva2Utd2lkdGg9Ii44Ij48cG9seWdvbiBwb2ludHM9IjM1Ljk3LDQ0LjMwIDMxLjk5LDQ2LjYwIDI4LjAwLDQ0LjMwIDI4LjAwLDM5LjcwIDMxLjk5LDM3LjQwIDM1Ljk3LDM5LjcwIi8+PHBvbHlnb24gcG9pbnRzPSI0MC40Nyw1Mi4xMCAzNi40OSw1NC40MCAzMi41MSw1Mi4xMCAzMi41MSw0Ny41MCAzNi40OSw0NS4yMCA0MC40Nyw0Ny41MCIvPjxwb2x5Z29uIHBvaW50cz0iNDQuOTgsNTkuOTAgNDAuOTksNjIuMjAgMzcuMDEsNTkuOTAgMzcuMDEsNTUuMzAgNDAuOTksNTMuMDAgNDQuOTgsNTUuMzAiLz48cG9seWdvbiBwb2ludHM9IjQwLjQ3LDM2LjUwIDM2LjQ5LDM4LjgwIDMyLjUxLDM2LjUwIDMyLjUxLDMxLjkwIDM2LjQ5LDI5LjYwIDQwLjQ3LDMxLjkwIi8+PHBvbHlnb24gcG9pbnRzPSI0NC45OCw0NC4zMCA0MC45OSw0Ni42MCAzNy4wMSw0NC4zMCAzNy4wMSwzOS43MCA0MC45OSwzNy40MCA0NC45OCwzOS43MCIvPjxwb2x5Z29uIHBvaW50cz0iNDkuNDgsNTIuMTAgNDUuNTAsNTQuNDAgNDEuNTEsNTIuMTAgNDEuNTEsNDcuNTAgNDUuNTAsNDUuMjAgNDkuNDgsNDcuNTAiLz48cG9seWdvbiBwb2ludHM9IjUzLjk4LDU5LjkwIDUwLjAwLDYyLjIwIDQ2LjAyLDU5LjkwIDQ2LjAyLDU1LjMwIDUwLjAwLDUzLjAwIDUzLjk4LDU1LjMwIi8+PHBvbHlnb24gcG9pbnRzPSI0NC45OCwyOC43MCA0MC45OSwzMS4wMCAzNy4wMSwyOC43MCAzNy4wMSwyNC4xMCA0MC45OSwyMS44MCA0NC45OCwyNC4xMCIvPjxwb2x5Z29uIHBvaW50cz0iNDkuNDgsMzYuNTAgNDUuNTAsMzguODAgNDEuNTEsMzYuNTAgNDEuNTEsMzEuOTAgNDUuNTAsMjkuNjAgNDkuNDgsMzEuOTAiLz48cG9seWdvbiBwb2ludHM9IjU4LjQ5LDUyLjEwIDU0LjUwLDU0LjQwIDUwLjUyLDUyLjEwIDUwLjUyLDQ3LjUwIDU0LjUwLDQ1LjIwIDU4LjQ5LDQ3LjUwIi8+PHBvbHlnb24gcG9pbnRzPSI2Mi45OSw1OS45MCA1OS4wMSw2Mi4yMCA1NS4wMiw1OS45MCA1NS4wMiw1NS4zMCA1OS4wMSw1My4wMCA2Mi45OSw1NS4zMCIvPjxwb2x5Z29uIHBvaW50cz0iNTMuOTgsMjguNzAgNTAuMDAsMzEuMDAgNDYuMDIsMjguNzAgNDYuMDIsMjQuMTAgNTAuMDAsMjEuODAgNTMuOTgsMjQuMTAiLz48cG9seWdvbiBwb2ludHM9IjU4LjQ5LDM2LjUwIDU0LjUwLDM4LjgwIDUwLjUyLDM2LjUwIDUwLjUyLDMxLjkwIDU0LjUwLDI5LjYwIDU4LjQ5LDMxLjkwIi8+PHBvbHlnb24gcG9pbnRzPSI2Mi45OSw0NC4zMCA1OS4wMSw0Ni42MCA1NS4wMiw0NC4zMCA1NS4wMiwzOS43MCA1OS4wMSwzNy40MCA2Mi45OSwzOS43MCIvPjxwb2x5Z29uIHBvaW50cz0iNjcuNDksNTIuMTAgNjMuNTEsNTQuNDAgNTkuNTMsNTIuMTAgNTkuNTMsNDcuNTAgNjMuNTEsNDUuMjAgNjcuNDksNDcuNTAiLz48cG9seWdvbiBwb2ludHM9IjYyLjk5LDI4LjcwIDU5LjAxLDMxLjAwIDU1LjAyLDI4LjcwIDU1LjAyLDI0LjEwIDU5LjAxLDIxLjgwIDYyLjk5LDI0LjEwIi8+PHBvbHlnb24gcG9pbnRzPSI2Ny40OSwzNi41MCA2My41MSwzOC44MCA1OS41MywzNi41MCA1OS41MywzMS45MCA2My41MSwyOS42MCA2Ny40OSwzMS45MCIvPjxwb2x5Z29uIHBvaW50cz0iNzIuMDAsNDQuMzAgNjguMDEsNDYuNjAgNjQuMDMsNDQuMzAgNjQuMDMsMzkuNzAgNjguMDEsMzcuNDAgNzIuMDAsMzkuNzAiLz48L2c+CjxnIHN0cm9rZT0iI2RkZCIgc3Ryb2tlLXdpZHRoPSIxLjYiIGZpbGw9Im5vbmUiPjxsaW5lIHgxPSIzNCIgeTE9IjU4IiB4Mj0iNTAiIHkyPSIxNCIvPjxsaW5lIHgxPSI2NiIgeTE9IjU4IiB4Mj0iNTAiIHkyPSIxNCIvPjxsaW5lIHgxPSI1MCIgeTE9IjI0IiB4Mj0iNTAiIHkyPSIxNCIvPjwvZz4KPGNpcmNsZSBjeD0iNTAiIGN5PSIxMyIgcj0iMyIgZmlsbD0iI2VlZSIvPjwvc3ZnPg==',
-    roman: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KPHBvbHlnb24gcG9pbnRzPSI4LDMwIDM0LDE4IDM0LDgyIDgsOTIiIGZpbGw9IiMyZjRmYTgiIHN0cm9rZT0iI2I5YzhmMCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz4KPGcgc3Ryb2tlPSIjOWZiM2VhIiBzdHJva2Utd2lkdGg9Ii44Ij48bGluZSB4MT0iOCIgeTE9IjUwIiB4Mj0iMzQiIHkyPSI0MiIvPjxsaW5lIHgxPSI4IiB5MT0iNzEiIHgyPSIzNCIgeTI9IjYyIi8+PGxpbmUgeDE9IjIxIiB5MT0iMjQiIHgyPSIyMSIgeTI9Ijg3Ii8+PC9nPgo8cmVjdCB4PSIzNiIgeT0iMjAiIHdpZHRoPSI0MCIgaGVpZ2h0PSI1NiIgcng9IjMiIGZpbGw9IiNlOWVjZjIiIHN0cm9rZT0iIzg4OTBhMCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz4KPHJlY3QgeD0iMzYiIHk9IjM0IiB3aWR0aD0iNDAiIGhlaWdodD0iMyIgZmlsbD0iI2MzYzhkMyIvPjxyZWN0IHg9IjM2IiB5PSI1NiIgd2lkdGg9IjQwIiBoZWlnaHQ9IjMiIGZpbGw9IiNjM2M4ZDMiLz4KPGVsbGlwc2UgY3g9IjU2IiBjeT0iMjAiIHJ4PSIyMCIgcnk9IjciIGZpbGw9IiMxYjIyMzMiIHN0cm9rZT0iIzg4OTBhMCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz4KPGVsbGlwc2UgY3g9IjU2IiBjeT0iMjEiIHJ4PSI5IiByeT0iMyIgZmlsbD0iIzRhNWE4MCIvPgo8cG9seWdvbiBwb2ludHM9IjM0LDc2IDgwLDc2IDg2LDkwIDMwLDkwIiBmaWxsPSIjYzlhMjRhIiBzdHJva2U9IiM3YTYwMjAiIHN0cm9rZS13aWR0aD0iMS4yIi8+CjxyZWN0IHg9Ijc4IiB5PSI4MCIgd2lkdGg9IjEyIiBoZWlnaHQ9IjQiIGZpbGw9IiNkZGQiLz48L3N2Zz4=' }, iconImg = {};
+    roman: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KPHBvbHlnb24gcG9pbnRzPSI4LDMwIDM0LDE4IDM0LDgyIDgsOTIiIGZpbGw9IiMyZjRmYTgiIHN0cm9rZT0iI2I5YzhmMCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz4KPGcgc3Ryb2tlPSIjOWZiM2VhIiBzdHJva2Utd2lkdGg9Ii44Ij48bGluZSB4MT0iOCIgeTE9IjUwIiB4Mj0iMzQiIHkyPSI0MiIvPjxsaW5lIHgxPSI4IiB5MT0iNzEiIHgyPSIzNCIgeTI9IjYyIi8+PGxpbmUgeDE9IjIxIiB5MT0iMjQiIHgyPSIyMSIgeTI9Ijg3Ii8+PC9nPgo8cmVjdCB4PSIzNiIgeT0iMjAiIHdpZHRoPSI0MCIgaGVpZ2h0PSI1NiIgcng9IjMiIGZpbGw9IiNlOWVjZjIiIHN0cm9rZT0iIzg4OTBhMCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz4KPHJlY3QgeD0iMzYiIHk9IjM0IiB3aWR0aD0iNDAiIGhlaWdodD0iMyIgZmlsbD0iI2MzYzhkMyIvPjxyZWN0IHg9IjM2IiB5PSI1NiIgd2lkdGg9IjQwIiBoZWlnaHQ9IjMiIGZpbGw9IiNjM2M4ZDMiLz4KPGVsbGlwc2UgY3g9IjU2IiBjeT0iMjAiIHJ4PSIyMCIgcnk9IjciIGZpbGw9IiMxYjIyMzMiIHN0cm9rZT0iIzg4OTBhMCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz4KPGVsbGlwc2UgY3g9IjU2IiBjeT0iMjEiIHJ4PSI5IiByeT0iMyIgZmlsbD0iIzRhNWE4MCIvPgo8cG9seWdvbiBwb2ludHM9IjM0LDc2IDgwLDc2IDg2LDkwIDMwLDkwIiBmaWxsPSIjYzlhMjRhIiBzdHJva2U9IiM3YTYwMjAiIHN0cm9rZS13aWR0aD0iMS4yIi8+CjxyZWN0IHg9Ijc4IiB5PSI4MCIgd2lkdGg9IjEyIiBoZWlnaHQ9IjQiIGZpbGw9IiNkZGQiLz48L3N2Zz4=',
+    hst: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii0yIC0yIDEwNCAxMDQiPjxnIHRyYW5zZm9ybT0icm90YXRlKDM1IDUwIDUwKSI+PGcgZmlsbD0iIzJmNWZiOCIgc3Ryb2tlPSIjY2ZlMGZmIiBzdHJva2Utd2lkdGg9IjEuNSI+PHJlY3QgeD0iMiIgeT0iMzQiIHdpZHRoPSIyNyIgaGVpZ2h0PSIzNiIvPjxyZWN0IHg9IjcxIiB5PSIzNCIgd2lkdGg9IjI3IiBoZWlnaHQ9IjM2Ii8+PC9nPgo8ZyBzdHJva2U9IiM4ZmIyZjIiIHN0cm9rZS13aWR0aD0iMSI+PHBhdGggZD0iTTIgNDNoMjdNMiA1MmgyN00yIDYxaDI3TTE1LjUwMCAzNHYzNk03MSA0M2gyN003MSA1MmgyN003MSA2MWgyN004NC41MDAgMzR2MzYiLz48L2c+PHBhdGggZD0iTTI5IDUyaDhNNjMgNTJoOCIgc3Ryb2tlPSIjZDhkY2U0IiBzdHJva2Utd2lkdGg9IjMiLz4KPHBhdGggZD0iTTM5IDE0IEw1OCAzIEw2MSA4IEw2MSAxNFoiIGZpbGw9IiNhZWI2YzQiIHN0cm9rZT0iIzZiNzM4NSIgc3Ryb2tlLXdpZHRoPSIxLjIiLz48cmVjdCB4PSIzOC41IiB5PSIxNCIgd2lkdGg9IjIzIiBoZWlnaHQ9IjQyIiBmaWxsPSIjZTNlN2VlIiBzdHJva2U9IiM3ODgwOGYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHJlY3QgeD0iMzUiIHk9IjU2IiB3aWR0aD0iMzAiIGhlaWdodD0iMzYiIHJ4PSIyIiBmaWxsPSIjYzRjYWQ2IiBzdHJva2U9IiM3ODgwOGYiIHN0cm9rZS13aWR0aD0iMS41Ii8+CjxwYXRoIGQ9Ik0zOC41MDAgMjRoMjNNMzguNTAwIDM0aDIzTTM4LjUwMCA0NGgyM00zNSA2NmgzME0zNSA3OGgzMCIgc3Ryb2tlPSIjOTQ5Y2FiIiBzdHJva2Utd2lkdGg9IjEuMyIvPjxyZWN0IHg9IjQxIiB5PSIxNCIgd2lkdGg9IjUiIGhlaWdodD0iNzgiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii41NSIvPjwvZz48L3N2Zz4=',
+    chandra: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii02IC02IDExMiAxMTIiPjxnIHRyYW5zZm9ybT0icm90YXRlKC0zNSA1MCA1MCkiPjxnIGZpbGw9IiMzYzNmOWMiIHN0cm9rZT0iI2Q2Y2NmZiIgc3Ryb2tlLXdpZHRoPSIxLjQiPjxyZWN0IHg9IjAiIHk9IjU4IiB3aWR0aD0iMTEiIGhlaWdodD0iMTciLz48cmVjdCB4PSIxMS41IiB5PSI1OCIgd2lkdGg9IjExIiBoZWlnaHQ9IjE3Ii8+PHJlY3QgeD0iMjMiIHk9IjU4IiB3aWR0aD0iMTEiIGhlaWdodD0iMTciLz48cmVjdCB4PSI2NiIgeT0iNTgiIHdpZHRoPSIxMSIgaGVpZ2h0PSIxNyIvPjxyZWN0IHg9Ijc3LjUiIHk9IjU4IiB3aWR0aD0iMTEiIGhlaWdodD0iMTciLz48cmVjdCB4PSI4OSIgeT0iNTgiIHdpZHRoPSIxMSIgaGVpZ2h0PSIxNyIvPjwvZz4KPHBhdGggZD0iTTQ0IDEyIEw1NiAxMiBMNjAgNTggTDQwIDU4WiIgZmlsbD0iI2Q5YjI1YSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik00Ni41MDAgMTIgTDQ5IDEyIEw0Ny41MDAgNTggTDQzLjUwMCA1OFoiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii40NSIvPjxyZWN0IHg9IjQwIiB5PSIzIiB3aWR0aD0iMjAiIGhlaWdodD0iMTAiIHJ4PSIxLjUiIGZpbGw9IiNjOWNjZDYiIHN0cm9rZT0iIzZkNzI4MCIgc3Ryb2tlLXdpZHRoPSIxLjQiLz4KPHBhdGggZD0iTTM2IDU2IEw2NCA1NiBMNjYgODAgTDM0IDgwWiIgZmlsbD0iI2U0ZTZlYyIgc3Ryb2tlPSIjNmQ3MjgwIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik0zNS41MDAgNjRoMjlNMzQuNzAwIDcyaDMwLjUiIHN0cm9rZT0iIzlhYTBhZSIgc3Ryb2tlLXdpZHRoPSIxLjIiLz48cGF0aCBkPSJNMzQgODAgTDY2IDgwIEw3MiA5NCBMNjYgOTdaIiBmaWxsPSIjYTk4YmU2IiBzdHJva2U9IiM1YzQ1OTEiIHN0cm9rZS13aWR0aD0iMS4zIi8+PC9nPjwvc3ZnPg==',
+    xmm: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii01IC01IDExMCAxMTAiPjxnIHRyYW5zZm9ybT0icm90YXRlKDM1IDUwIDUwKSI+PGcgZmlsbD0iIzhjMmYzYSIgc3Ryb2tlPSIjZmZjMmMyIiBzdHJva2Utd2lkdGg9IjEuNSI+PHJlY3QgeD0iMSIgeT0iNjAiIHdpZHRoPSIzMCIgaGVpZ2h0PSIxNSIvPjxyZWN0IHg9IjY5IiB5PSI2MCIgd2lkdGg9IjMwIiBoZWlnaHQ9IjE1Ii8+PC9nPjxwYXRoIGQ9Ik0xMSA2MHYxNU0yMSA2MHYxNU03OSA2MHYxNU04OSA2MHYxNSIgc3Ryb2tlPSIjZmY5YTlhIiBzdHJva2Utd2lkdGg9IjEuMSIvPgo8cmVjdCB4PSIzOCIgeT0iNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjE3IiByeD0iMiIgZmlsbD0iI2Q4YWQ0NSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik00MSAyMSBMNTkgMjEgTDYyIDU4IEwzOCA1OFoiIGZpbGw9IiMzYTNmNGIiIHN0cm9rZT0iI2E5YjBiZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCBkPSJNNDQgMjEgTDQ3IDIxIEw0NS41MDAgNTggTDQxLjUwMCA1OFoiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii4zIi8+CjxyZWN0IHg9IjMyIiB5PSI1NyIgd2lkdGg9IjM2IiBoZWlnaHQ9IjIyIiByeD0iMiIgZmlsbD0iI2Q4YWQ0NSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik0zMSA3OSBoMzggbC0zIDE1IGgtMzJaIiBmaWxsPSIjYzljY2Q2IiBzdHJva2U9IiM2ZDcyODAiIHN0cm9rZS13aWR0aD0iMS40Ii8+PGcgZmlsbD0iIzExMTUxZCIgc3Ryb2tlPSIjZjNmNWZhIiBzdHJva2Utd2lkdGg9IjEuMyI+PGNpcmNsZSBjeD0iNDEiIGN5PSI4NiIgcj0iNC4zIi8+PGNpcmNsZSBjeD0iNTAiIGN5PSI4NiIgcj0iNC4zIi8+PGNpcmNsZSBjeD0iNTkiIGN5PSI4NiIgcj0iNC4zIi8+PC9nPjwvZz48L3N2Zz4=',
+    nustar: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgLTYgMTE0IDExNCI+PGcgdHJhbnNmb3JtPSJyb3RhdGUoLTQwIDUwIDUwKSI+PGcgc3Ryb2tlPSIjZThlYmYyIiBzdHJva2Utd2lkdGg9IjEuNyIgZmlsbD0ibm9uZSI+PHBhdGggZD0iTTQ1IDI2Vjc0TTU1IDI2Vjc0Ii8+PHBhdGggZD0iTTQ1IDI2TDU1IDM2TDQ1IDQ2TDU1IDU2TDQ1IDY2TDU1IDc0TTU1IDI2TDQ1IDM2TDU1IDQ2TDQ1IDU2TDU1IDY2TDQ1IDc0IiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlPSIjYjljMGNkIi8+PC9nPgo8cmVjdCB4PSIyOCIgeT0iMTMiIHdpZHRoPSI0NCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiNkZmUzZWEiIHN0cm9rZT0iIzZkNzI4MCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48ZyBmaWxsPSIjZDhhZDQ1IiBzdHJva2U9IiM3YTVkMWMiIHN0cm9rZS13aWR0aD0iMS40Ij48cmVjdCB4PSIzMSIgeT0iMyIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE4IiByeD0iMyIvPjxyZWN0IHg9IjU1IiB5PSIzIiB3aWR0aD0iMTQiIGhlaWdodD0iMTgiIHJ4PSIzIi8+PC9nPjxnIGZpbGw9IiMyYTJmM2EiPjxlbGxpcHNlIGN4PSIzOCIgY3k9IjUuNSIgcng9IjUiIHJ5PSIyIi8+PGVsbGlwc2UgY3g9IjYyIiBjeT0iNS41IiByeD0iNSIgcnk9IjIiLz48L2c+CjxyZWN0IHg9IjM4IiB5PSI3MyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjIwIiByeD0iMiIgZmlsbD0iI2Q4YWQ0NSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxnIGZpbGw9IiMxZjdhNGEiIHN0cm9rZT0iI2JmZjVjZiIgc3Ryb2tlLXdpZHRoPSIxLjQiPjxyZWN0IHg9IjY0IiB5PSI3MiIgd2lkdGg9IjM0IiBoZWlnaHQ9IjIxIi8+PC9nPjxwYXRoIGQ9Ik03NS4zMDAgNzJ2MjFNODYuNjAwIDcydjIxTTY0IDgyLjUwMGgzNCIgc3Ryb2tlPSIjN2VlMGEwIiBzdHJva2Utd2lkdGg9IjEuMSIvPjxyZWN0IHg9IjI2IiB5PSI3OCIgd2lkdGg9IjEwIiBoZWlnaHQ9IjkiIGZpbGw9IiNjOWNjZDYiIHN0cm9rZT0iIzZkNzI4MCIgc3Ryb2tlLXdpZHRoPSIxLjIiLz48L2c+PC9zdmc+' }, iconImg = {};
   function icon(name, onload) { var im = iconImg[name]; if (!im && ICONS[name] && typeof Image !== 'undefined') { im = iconImg[name] = new Image(); im.onload = onload; im.src = ICONS[name]; } return im && im.complete && im.naturalWidth ? im : null; }
   function euclidIcon(onload) { return icon('euclid', onload); }
   var RSD_COLORS = { WIDE_SURVEY: '#5fa8ff', DEEP_SURVEY_N: '#ff7a5c', DEEP_SURVEY_S: '#ff5ca8', DEEP_SURVEY_FORNAX: '#c07aff', CALIBRATION: '#7bd88f', NONE: '#9aa4ae' };
@@ -1692,7 +1720,7 @@
   }
   // footprints: per item centre (ra, dec), unit vector, and 4 corners (ra, dec) in equatorial degrees
   function rsdGeom(lon, lat, pa, DX, DY) {
-    var n = lon.length, cen = new Float32Array(2 * n), vec = new Float32Array(3 * n), cor = new Float32Array(8 * n);
+    var n = lon.length, cen = new Float32Array(2 * n), vec = new Float32Array(3 * n), cor = new Float32Array(8 * n), cvec = new Float32Array(12 * n);      // cvec: the corners as unit vectors, for drawing
     var hx = DX / 2 * D2R, hy = DY / 2 * D2R, S = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
     function toEq(L, B, out, k) {
       var cb = Math.cos(B), x = cb * Math.cos(L), y = cb * Math.sin(L), z = Math.sin(B);
@@ -1705,10 +1733,10 @@
       for (var k = 0; k < 4; k++) {
         var e = S[k][0] * hx * sa + S[k][1] * hy * ca, nn = S[k][0] * hx * ca - S[k][1] * hy * sa;      // offsets east, north (radians)
         var xi = Math.tan(e), eta = Math.tan(nn), den = cb - eta * sb;
-        toEq(l0 + Math.atan2(xi, den), Math.atan2(sb + eta * cb, Math.hypot(xi, den)), cor, 8 * i + 2 * k);
+        v = toEq(l0 + Math.atan2(xi, den), Math.atan2(sb + eta * cb, Math.hypot(xi, den)), cor, 8 * i + 2 * k); cvec[12 * i + 3 * k] = v[0]; cvec[12 * i + 3 * k + 1] = v[1]; cvec[12 * i + 3 * k + 2] = v[2];
       }
     }
-    return { cen: cen, vec: vec, cor: cor, rad: Math.hypot(DX, DY) / 2 };
+    return { cen: cen, vec: vec, cor: cor, cvec: cvec, rad: Math.hypot(DX, DY) / 2 };
   }
   // 2 x 2 degree buckets of item centres (equatorial) for point queries
   function rsdIndex(cen) {
@@ -1745,11 +1773,14 @@
   // data/missions/<mission>/manifest.json lists monthly chunks of executed pointings and planned.json (built by 'eusurvey missions update').
   // Chunks are fetched with their hash in the URL, so the browser cache keeps them and only changed ones travel. The weeks after the last update
   // come from the mission's published schedule (JWST: the DAWN JWST Archive tables), matched to the planned footprints by program and observation.
-  var MISSIONS = [['jwst', 'JWST', '#f2b84b'], ['hst', 'Hubble', '#6fa8ff'], ['xmm', 'XMM', '#ff6b6b'], ['chandra', 'Chandra', '#b48cff'], ['nustar', 'NuSTAR', '#7ee081']];
+  var MISSIONS = [['jwst', 'JWST', '#f2b84b'], ['hst', 'HST', '#6fa8ff'], ['xmm', 'XMM', '#ff6b6b'], ['chandra', 'Chandra', '#b48cff'], ['nustar', 'NuSTAR', '#7ee081']];
   var MIS_COL = {}; MISSIONS.forEach(function (m) { MIS_COL[m[0]] = m[2]; });
   var HL_FILL = 'rgba(40,220,255,.35)', HL_LINE = '#28dcff';                              // survey part or field under the pointer in the menu, as for the Euclid tiles
-  P._hlOn = function (g, lb, key) {                                                       // hovering a part of a survey highlights its area in the current view; never whole surveys, missions or sources
-    var self = this; lb.addEventListener('mouseenter', function () { g.hlx = key; self._globeDraw(); }); lb.addEventListener('mouseleave', function () { g.hlx = null; self._globeDraw(); });
+  // hovering a part of a survey highlights its area in the current view (never whole surveys, missions or sources): only when the pointer comes in from outside and
+  // the part is ticked. A click, which ticks or unticks it, ends the highlight until the pointer comes in again.
+  P._hlHover = function (g, lb, cb, slot, key) {
+    var self = this; function off() { if (g[slot] === key) { g[slot] = null; self._globeDraw(); } }
+    lb.addEventListener('mouseenter', function () { if (cb.checked) { g[slot] = key; self._globeDraw(); } }); lb.addEventListener('mouseleave', off); cb.addEventListener('change', off);
   };
   function rgba(hex, a) { return 'rgba(' + parseInt(hex.substr(1, 2), 16) + ',' + parseInt(hex.substr(3, 2), 16) + ',' + parseInt(hex.substr(5, 2), 16) + ',' + a + ')'; }
   var MIS_STATUS = ['observed', 'scheduled', 'planned'];
@@ -1763,17 +1794,18 @@
   var ROMAN_FILL = {}; ROMAN_SV.forEach(function (L) { ROMAN_FILL[L[0]] = L[4]; });
   P._misUI = function (g) {
     var self = this; if (this.opts.missions === false) return;
-    g.mis = {}; g.misOn = {}; g.misSel = null; g.misLab = {}; g.misSay = {}; g.misPick = [];
+    g.mis = {}; g.misOn = {}; g.misCb = {}; g.misSel = null; g.misLab = {}; g.misSay = {}; g.misPick = [];
     SECTIONS.forEach(function (D) { if (D.ms) self._misSec(g, g.sec[D.key]); });
     var rrow = el('div', 'eus-gpar eus-gtog eus-mis', g.sec.roman.body);
     ROMAN_SV.forEach(function (L) {
       var lb = el('label', 'eus-gp', rrow), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'roman-' + L[0]; cb.style.setProperty('--c', L[2]); cb.style.setProperty('--cf', rgba(L[2], 2 * L[4]));   // ticked: filled as strongly as on the sky (deepest = solid)
       el('span', '', lb, L[1]); lb.title = 'Planned coverage of the Roman ' + L[3] + ' (outer envelope, outline and light fill, from the STScI simulated pointings)';
-      g.misOn['roman-' + L[0]] = false; self._hlOn(g, lb, 'roman-' + L[0]);
+      g.misOn['roman-' + L[0]] = false; self._hlHover(g, lb, cb, 'hlx', 'roman-' + L[0]);
       cb.addEventListener('change', function () { g.misOn['roman-' + L[0]] = cb.checked; if (cb.checked) self._romanLoad(g); self._globeDraw(); });
     });
-    g.misNowTxt = el('div', 'eus-rsdn eus-misnow', g.root); g.root.insertBefore(g.misNowTxt, g.leg); g.misNowTxt.style.display = 'none'; g.misNowTxt.title = 'Center on current JWST observation';
-    g.misNowTxt.addEventListener('click', function () { var n = self._misNow(g, 'jwst'); if (n && n.ra != null) { g.searched = true; self._globeGoTo(g, true, { ra: n.ra, dec: n.dec, fov: 6 }); } });
+    g.misNowTxt = el('div', 'eus-rsdn eus-misnow', g.root); g.root.insertBefore(g.misNowTxt, g.leg); g.misNowTxt.style.display = 'none';
+    g.misNowTxt.addEventListener('click', function (e) { var b = e.target.closest('[data-mis]'), n = b && self._misNow(g, b.dataset.mis); if (n && n.ra != null) { g.searched = true; self._globeGoTo(g, true, { ra: n.ra, dec: n.dec, fov: 6 }); } });
+    SECTIONS.forEach(function (D) { var S = g.sec[D.key]; if (S && S.open) self._secLoad(g, S); });       // left unfolded on the last visit
     if (!g.misTick) g.misTick = setInterval(function () { if (g.misNowTxt.style.display !== 'none') { self._misNowText(g); } }, 1000);
   };
   // the missions of one container: checkboxes (a single one: in the header), Planned, and the choice of a field or of program numbers once the data are there
@@ -1781,7 +1813,7 @@
   // the field menu: an own list in place of the browser's select menu, which reports no hovering; the hidden select keeps the choice
   P._misFieldMenu = function (g, fr, sel) {
     var self = this, bt = el('button', 'eus-gsel2 eus-misfb', fr), ls = el('div', 'eus-misfl', fr); bt.type = 'button'; bt.setAttribute('aria-label', 'Survey'); ls.style.display = 'none';
-    function hov(f) { var h = f ? misSelOf(f.name, { jwst: 1 }, f.programs, f.cone) : null; if (h || g.hlSel) { g.hlSel = h; self._globeDraw(); } }
+    function hov(f) { var h = f && g.misOn.jwst ? misSelOf(f.name, { jwst: 1 }, f.programs, f.cone) : null; if (h || g.hlSel) { g.hlSel = h; self._globeDraw(); } }
     function open(o) { ls.style.display = o ? '' : 'none'; bt.setAttribute('aria-expanded', String(o)); if (!o) hov(null); }
     g.misFShow = function () { var o = sel.options[sel.selectedIndex]; bt.textContent = (o ? o.textContent : 'All surveys') + ' \u25be'; [].forEach.call(ls.children, function (b, i) { b.classList.toggle('eus-on', i === sel.selectedIndex); }); };
     g.misFFill = function () {
@@ -1803,37 +1835,78 @@
       var M0 = MISSIONS.filter(function (x) { return x[0] === m; })[0], lb = S.single ? S.head : el('label', 'eus-gp', row), cb = S.single ? S.cb : el('input', 'eus-cb', lb);
       cb.type = 'checkbox'; cb.dataset.layer = 'mis-' + m; cb.style.setProperty('--c', M0[2]); if (!S.single) el('span', '', lb, M0[1]);
       lb.title = 'Observations of ' + M0[1] + ' up to the date; a survey or proposal chosen below also shows what is still to be observed, as outlines'; g.misLab[m] = lb;
-      g.misOn[m] = false;
+      g.misOn[m] = false; g.misCb[m] = cb;
       cb.addEventListener('change', function () { g.misOn[m] = cb.checked; if (cb.checked) self._misLoad(g, m); self._misNowText(g); self._globeDraw(); });
     });
     if (S.single) row.remove();                                                              // its checkbox is in the header
     var fr = el('div', 'eus-gpar eus-misf', S.body), sel = null, prog; fr.style.display = 'none';
     if (ms.indexOf('jwst') >= 0) { el('span', '', fr, 'Survey'); sel = g.misFSel = el('select', '', fr); sel.dataset.view = 'mis-field'; sel.style.display = 'none'; this._misFieldMenu(g, fr, sel); }      // named surveys: so far only JWST has them
-    prog = el('input', 'eus-gfi eus-misp', fr); prog.placeholder = sel ? 'or any proposals: 1727, 5105' : 'proposal numbers'; prog.title = 'Any proposal number, several with commas; Enter shows them, with what is still to be observed as outlines'; prog.setAttribute('aria-label', 'Proposal numbers');
+    prog = el('input', 'eus-gfi eus-misp', fr); prog.placeholder = sel ? 'or proposals or PI: 1727, Casey' : 'proposal numbers or PI'; prog.setAttribute('aria-label', 'Proposal numbers or PI names');
+    prog.title = 'Proposal numbers or names of principal investigators (last name, or "Last, First"), several with commas; Enter shows only their observations, with what is still to be observed as outlines; empty the field to see all again' + (ms.indexOf('chandra') >= 0 ? '. For Chandra only last names are known.' : '');
     var msg = el('span', 'eus-gtwm', fr), say = ms.map(function (m) { return (g.misSay[m] = el('div', 'eus-gpar eus-missay', S.body)); });
     ms.forEach(function (m) { box[m] = 1; g.misSay[m].row = fr; });
-    if (S.single) say[0].textContent = 'Tick ' + S.def.name + ' to load its observations';
     g.misPick.push(function () { prog.value = ''; if (sel) { sel.value = ''; g.misFShow(); } msg.textContent = ''; });
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { prog.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') pick(); }); });
+    prog.addEventListener('input', function () { if (!prog.value.trim() && g.misSel && g.misSel.only && g.misSel.ms === box) pick(); });      // field emptied: everything is back
     var reset = g.misPick[g.misPick.length - 1];
     function pick(field) {                                                                   // one choice at a time: a new one clears the other containers' boxes
-      var progs = null, name = '', cone = null, t = prog.value.trim();
+      var progs = null, name = '', cone = null, t = prog.value.trim(), by = null, pis = [], noPi = [];
       if (field && sel.value !== '') { var F = self._misFields(g)[+sel.value]; progs = F.programs; name = F.name; cone = F.cone || null; prog.value = ''; }
-      else if (!field && t) { progs = t.split(/[^0-9]+/).filter(Boolean).map(Number); name = 'proposal' + (progs.length > 1 ? 's ' : ' ') + progs.join(', '); if (sel) sel.value = ''; }
+      else if (!field && t) {
+        var Q = self._misQuery(g, ms, t); progs = Q.progs; by = Q.by; pis = Q.pis; noPi = Q.none; if (sel) sel.value = '';
+        name = (progs.length ? 'proposal' + (progs.length > 1 ? 's ' : ' ') + progs.join(', ') : '') + (pis.length ? (progs.length ? ' and ' : '') + (pis.length > 1 ? pis.length + ' PIs' : 'PI ' + pis[0]) : '');
+      }
       if (sel) g.misFShow();
       g.misPick.forEach(function (f) { if (f !== reset) f(); });
-      g.misSel = progs && progs.length ? misSelOf(name, box, progs, cone) : null;
+      g.misSel = progs && (progs.length || pis.length) ? misSelOf(name, box, progs, cone) : null; if (g.misSel) g.misSel.by = by;
+      if (g.misSel && !field) {                                                              // typed proposals or PIs: nothing else of these missions is shown, unless nothing matches
+        var only = {}, any = false; ms.forEach(function (m) { var M = g.mis[m]; if (M && M.ok) { only[m] = 1; any = any || M.items.some(function (x) { return self._misInSel(g.misSel, x); }); } }); if (any) g.misSel.only = only;
+      }
+      var wait = ms.some(function (m) { return g.mis[m] && !g.mis[m].ok; }); if (g.misSel) ms.forEach(function (m) {                              // a choice switches its mission on
+        var M = g.mis[m]; if (!M || !M.ok) return; if (!g.misOn[m] && M.items.some(function (x) { return self._misInSel(g.misSel, x); })) g.misCb[m].click();
+      });
       var it = self._misItems(g, true), now = self._misDate(g), later = it.filter(function (x) { return !(x.t <= now); }).length, have = {}, miss = [];
       if (g.misSel && !field) { ms.forEach(function (m) { if (g.mis[m] && g.mis[m].ok) g.mis[m].items.forEach(function (x) { have[x.prog] = 1; }); }); miss = progs.filter(function (p) { return !have[p]; }); }
-      var off = g.misSel && !ms.some(function (m) { return g.misOn[m]; });
-      msg.textContent = !g.misSel ? '' : off ? 'switch the mission on first' : it.length + (it.length === 1 ? ' footprint' : ' footprints') + (later ? ', ' + later + ' still to be observed' : '') + (miss.length ? ' \u00b7 not in the data: ' + miss.join(', ') : '');
+      var who = pis.length ? (pis.length > 1 ? pis.length + ' PIs: ' : 'PI ') + pis.slice(0, 5).join('; ') + (pis.length > 5 ? '; \u2026' : '') + ' \u00b7 ' : '';
+      if (pis.length) { var np = {}; it.forEach(function (x) { if (x.prog) np[x.m + x.prog] = 1; }); np = Object.keys(np).length; who += np ? np + (np > 1 ? ' proposals' : ' proposal') + ' \u00b7 ' : ''; }
+      var none = noPi.length ? wait ? 'still loading, try again in a moment' : 'no PI found for: ' + noPi.join(', ') : '';
+      msg.title = pis.length > 5 ? pis.join('; ') : '';
+      msg.textContent = !g.misSel ? none : who + it.length + (it.length === 1 ? ' footprint' : ' footprints') + (later ? ', ' + later + ' still to be observed' : '') + (miss.length ? wait ? ' \u00b7 still loading, try again in a moment' : ' \u00b7 not in the data: ' + miss.join(', ') : '') + (none ? ' \u00b7 ' + none : '');
       if (g.misSel && it.length) { var c = self._misCentre(it); g.searched = true; self._globeGoTo(g, true, { ra: c[0], dec: c[1], fov: Math.max(1.5, Math.min(60, c[2] * 2.6)) }); }
       if (g.twRes && g.twRes.cls === 'mis') self._globeTilesList(g, 'mis');
       self._globeDraw();
     }
     if (sel) sel.addEventListener('change', function () { pick(true); });
   };
-  P._misFields = function (g) { var out = []; Object.keys(g.mis).forEach(function (m) { var M = g.mis[m]; if (M.ok) (M.man.fields || []).forEach(function (f) { out.push(Object.assign({ mission: m }, f)); }); }); return out; };
+  // what is typed in the proposal field: numbers, and names of PIs (pis.json of the missions). "Last, First" as a whole first, else each part between commas. A name
+  // is looked for as a whole word, and if there is none, anywhere in the names; case and accents don't matter. by: mission -> proposals, and observations without a number.
+  P._misQuery = function (g, ms, t) {
+    var out = { progs: [], by: {}, pis: [], none: [] }, seen = {};
+    function norm(x) { return x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9,]+/g, ' ').replace(/ *, */g, ', ').trim(); }
+    function find(q) {
+      var hits = [[], []], k = norm(q), last = k.split(', ')[0], full = k.indexOf(', ') > 0, words = k.replace(',', '').split(' '); if (!k || k === ',') return false;
+      ms.forEach(function (m) {
+        ((g.mis[m] && g.mis[m].pis) || []).forEach(function (r) {
+          var n = r.n || (r.n = norm(r[0])), c = n.indexOf(', '), v = c > 0 ? n.slice(c + 2) + ' ' + n.slice(0, c) : n;      // "last, first" and "first last"
+          if (c < 0 && full ? n === last : words.every(function (w) { return (' ' + n.replace(',', '') + ' ').indexOf(' ' + w + ' ') >= 0; })) hits[0].push([m, r]);      // in any order
+          else if (n.indexOf(k) >= 0 || v.indexOf(k) >= 0) hits[1].push([m, r]);
+        });
+      });
+      var H = hits[0].length ? hits[0] : hits[1]; if (full && !H.some(function (h) { return h[1].n.indexOf(', ') > 0; })) return false;
+      H.forEach(function (h) {
+        var b = out.by[h[0]] || (out.by[h[0]] = { p: {}, o: {} }); h[1][1].forEach(function (p) { b.p[p] = 1; }); (h[1][2] || []).forEach(function (o) { b.o[o] = 1; });
+        if (!seen[h[1].n]) { seen[h[1].n] = 1; out.pis.push(h[1][0]); }
+      });
+      return H.length > 0;
+    }
+    if (!/[0-9]/.test(t) && /,/.test(t) && find(t)) return out;
+    t.split(/[,;]+/).forEach(function (q) {
+      q = q.trim(); if (!q) return;
+      if (/[^\s0-9.:\/-]/.test(q)) { if (!find(q)) out.none.push(q); } else q.split(/[^0-9]+/).filter(Boolean).forEach(function (p) { out.progs.push(+p); });
+    });
+    return out;
+  };
+  P._misFields = function (g) { var out = []; Object.keys(g.mis).forEach(function (m) { var M = g.mis[m]; if (M && M.ok) (M.man.fields || []).forEach(function (f) { out.push(Object.assign({ mission: m }, f)); }); }); return out; };
   P._misFieldsUI = function (g) {
     var s = g.misFSel, cur = s.value; s.textContent = ''; var o = el('option', '', s, 'All surveys'); o.value = '';
     this._misFields(g).forEach(function (f, i) { var e = el('option', '', s, f.name); e.value = String(i); if (f.note) e.title = f.note; });
@@ -1844,12 +1917,14 @@
     var base = misBase(this) + m + '/'; M = g.mis[m] = { items: [], ok: false };
     function get(u, opt) { return fetch(u, opt).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
     var say = g.misSay[m], sec = null, name = MISSIONS.filter(function (x) { return x[0] === m; })[0][1]; for (var sk in g.sec) if ((g.sec[sk].def.ms || []).indexOf(m) >= 0) sec = g.sec[sk];
-    say.textContent = 'Loading ' + name + ' …'; if (sec) sec.err = false;
+    say.textContent = 'Loading ' + name + ' …'; if (sec) sec.err = false; this._secSync(g);
     M.p = get(base + 'manifest.json', { cache: 'no-cache' }).then(function (man) {
       M.man = man; M.key = m;
       var age = (Date.now() - Date.parse(man.updated.replace('Z', ':00Z'))) / 86400000, lb = g.misLab && g.misLab[m];
       if (lb) { lb.title = lb.title.replace(/ · data as of.*$/, '') + ' · data as of ' + man.updated.replace('T', ' ') + (age > 14 ? ' (not updated for ' + Math.floor(age) + ' days)' : ''); lb.classList.toggle('eus-stale', age > 14); }
-      return Promise.all(man.chunks.map(function (c) { return get(base + c.file + '?v=' + c.hash); })).then(function (chunks) {
+      var names = man.pis ? get(base + man.pis.file + '?v=' + man.pis.hash).then(function (p) { M.pis = p.rows; }, function () { /* the field then takes numbers only */ }) : null;
+      return Promise.all([names].concat(man.chunks.map(function (c) { return get(base + c.file + '?v=' + c.hash); }))).then(function (chunks) {
+        chunks.shift();
         chunks.forEach(function (ch) { self._misAdd(M, ch); });
         M.ok = true; M.last = 0; M.items.forEach(function (it) { if (it.st === 0 && it.t > M.last) M.last = it.t; });
         self._misFieldsUI(g); say.row.style.display = ''; say.textContent = M.items.length + ' ' + man.name + ' footprints (archive to ' + new Date(M.last).toISOString().slice(0, 10) + (man.schedule ? ', schedule to ' + man.schedule.end_iso.slice(0, 10) : '') + ')';
@@ -1868,21 +1943,30 @@
     pts.forEach(function (q) { out.push(Math.round(((ra + q[0] / k) % 360 + 360) % 360 * 1e4) / 1e4, Math.round((dec + q[1]) * 1e4) / 1e4); });
     return out;
   }
+  // per footprint also, for drawing: req, the radius of a circle of the same area (radians), V, the unit vectors of its corners (equatorial, so the projection needs no trigonometry), and key: the same for footprints of
+  // the same shape at the same place; circles (ring: their radius) look the same wherever they are. N: how many corners a circle has.
   P._misAdd = function (M, ch) {
-    var inst = ch.inst;
+    var inst = ch.inst, keys = M.keys || (M.keys = new Map());
     ch.rows.forEach(function (r) {
       var poly = r[7].length === 3 || r[7].length === 5 ? shapePoly(r[7]) : r[7], n = poly.length / 2, x = 0, y = 0, z = 0, vs = [];
       for (var i = 0; i < n; i++) { var v = vec(poly[2 * i], poly[2 * i + 1]); vs.push(v); x += v[0]; y += v[1]; z += v[2]; }
+      var V = new Float32Array(3 * n); for (i = 0; i < n; i++) { V[3 * i] = vs[i][0]; V[3 * i + 1] = vs[i][1]; V[3 * i + 2] = vs[i][2]; }
+      var ks = r[7].join(), key = keys.get(ks); if (key === undefined) keys.set(ks, key = keys.size);
       var l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
+      var ar = 0, kd = Math.cos(poly[1] * D2R); for (i = 1; i < n - 1; i++) ar += (((poly[2 * i] - poly[0] + 540) % 360 - 180) * (poly[2 * i + 3] - poly[1]) - ((poly[2 * i + 2] - poly[0] + 540) % 360 - 180) * (poly[2 * i + 1] - poly[1])) * kd / 2;
       var cmin = 1; vs.forEach(function (v) { cmin = Math.min(cmin, v[0] * x + v[1] * y + v[2] * z); });
-      M.items.push({ m: M.key, t: r[0] ? mjdMs(r[0]) : NaN, dur: r[1], prog: r[2], obs: r[3], inst: inst[r[4]], tgt: r[5], st: r[6], poly: poly, c: [x, y, z], cos: cmin, rad: Math.acos(Math.max(-1, Math.min(1, cmin))) });
+      M.items.push({ m: M.key, t: r[0] ? mjdMs(r[0]) : NaN, dur: r[1], prog: r[2], obs: r[3], inst: inst[r[4]], tgt: r[5], st: r[6], poly: poly, V: V, key: key, ring: r[7].length === 3 ? r[7][2] : 0, req: Math.sqrt(Math.abs(ar) / Math.PI) * D2R, c: [x, y, z], cos: cmin, rad: Math.acos(Math.max(-1, Math.min(1, cmin))) });
     });
   };
-  // the observing schedule (schedule.json, from the STScI weekly reports): times for planned footprints, and where the telescope points at the date
+  // the observing schedule (schedule.json, from the published schedules: missions.py for JWST, schedules.py for the others): times for planned footprints, and where the
+  // telescope points at the date. Footprints belong to an observation number; Hubble's have none, its schedule brings the positions of the targets.
   P._misSchedule = function (g, m, rows) {
-    var M = g.mis[m], fp = {};
-    M.items.forEach(function (it) { (fp[it.prog + ':' + it.obs] = fp[it.prog + ':' + it.obs] || []).push(it); });
-    M.sched = rows.map(function (r) { return { t: mjdMs(r[0]), dur: r[1], prog: r[2], obs: r[3], visit: r[4], inst: r[5], tgt: r[6], its: fp[r[2] + ':' + r[3]] || null }; });
+    var M = g.mis[m], fp = {}; function key(p, o) { return m === 'jwst' ? p + ':' + o : String(o); }
+    if (m !== 'hst') M.items.forEach(function (it) { var k = key(it.prog, it.obs); (fp[k] = fp[k] || []).push(it); });
+    M.sched = rows.map(function (r) {
+      var its = m !== 'hst' && fp[key(r[2], r[3])] || null;
+      return { t: mjdMs(r[0]), dur: r[1], prog: r[2] || (its && its[0].prog) || 0, obs: r[3], visit: r[4], inst: r[5], tgt: r[6], cal: r[7] === 'CAL', ra: r[8], dec: r[9], its: its };
+    });
     M.sched.forEach(function (s) { if (s.its) s.its.forEach(function (it) { if (it.st === 2 && (isNaN(it.t) || s.t < it.t)) { it.t = s.t; it.st = 1; it.sched = true; } }); });
     M.schedEnd = M.sched.reduce(function (a, s) { return Math.max(a, s.t + s.dur * 1000); }, 0);
   };
@@ -1891,34 +1975,38 @@
     var M = g.mis[m]; if (!M || !M.sched) return null; var d = this._misDate(g), S = M.sched, cur = null;
     for (var i = 0; i < S.length; i++) { if (S[i].t <= d) cur = S[i]; else break; }
     if (!cur) return null;
-    var c = cur.its ? this._misCentre(cur.its) : null;
+    var c = cur.its ? this._misCentre(cur.its) : cur.ra != null ? [cur.ra, cur.dec] : null;
     return { s: cur, during: d < cur.t + cur.dur * 1000, ra: c && c[0], dec: c && c[1], d: d };
   };
   P._misNowText = function (g) {
     var self = this; if (!g.misNowTxt) return;
-    var lines = []; Object.keys(g.mis || {}).forEach(function (m) {
+    var n0 = 0; function put(m, t) { var b = g.misNowTxt.children[n0++] || el('div', '', g.misNowTxt); if (b.dataset.mis !== m) { b.dataset.mis = m; b.title = 'Center on the current observation of ' + g.mis[m].man.name; } if (b.textContent !== t) b.textContent = t; }
+    Object.keys(g.mis || {}).forEach(function (m) {
       var M = g.mis[m]; if (!M || !M.ok || !g.misOn[m] || !M.sched) return;
-      var n = self._misNow(g, m), d = self._misDate(g), real = Math.abs(d - Date.now()) < 120000, head = m.toUpperCase() + (real ? ' now: ' : ' at ' + new Date(d).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: ');
-      if (d > M.schedEnd) { lines.push(head + 'the published schedule ends ' + new Date(M.schedEnd).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'); return; }
-      if (!n) { lines.push(head + 'no schedule for this date (the schedule kept here starts ' + new Date(M.sched[0].t).toISOString().slice(0, 10) + ')'); return; }
-      var s = n.s; lines.push(head + (n.during ? '' : 'slewing after ') + 'program ' + s.prog + ', observation ' + s.obs + ' · ' + s.inst + ' · ' + s.tgt +
-        (n.ra != null ? ' · ' + n.ra.toFixed(3) + ', ' + (n.dec >= 0 ? '+' : '') + n.dec.toFixed(3) : ' · position not published yet') +
+      var n = self._misNow(g, m), d = self._misDate(g), real = Math.abs(d - Date.now()) < 120000, head = (m === 'jwst' ? 'JWST' : M.man.name) + (real ? ' now: ' : ' at ' + new Date(d).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: ');
+      if (d > M.schedEnd) { put(m, head + 'the published schedule ends ' + new Date(M.schedEnd).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'); return; }
+      if (!n) { put(m, head + 'no schedule for this date (the schedule kept here starts ' + new Date(M.sched[0].t).toISOString().slice(0, 10) + ')'); return; }
+      var s = n.s, jw = m === 'jwst'; put(m, head + (n.during ? '' : jw ? 'slewing after ' : 'between observations, after ') + (s.cal ? (m === 'hst' ? 'internal calibration' : 'calibration') : (s.prog ? (jw ? 'program ' : 'proposal ') + s.prog : '') +
+        (s.obs !== '' ? (s.prog ? ', ' : '') + 'observation ' + s.obs : s.visit ? ', visit ' + s.visit : '')) + ' · ' + s.inst + ' · ' + s.tgt +
+        (n.ra != null ? ' · ' + n.ra.toFixed(3) + ', ' + (n.dec >= 0 ? '+' : '') + n.dec.toFixed(3) : s.cal ? '' : jw ? ' · position not published yet' : ' · no fixed position') +
         ' · started ' + new Date(s.t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + (n.during ? Math.floor((d - s.t) / 1000) + ' s / ' : '') + s.dur + ' s');
     });
-    g.misNowTxt.textContent = lines.join('\n'); g.misNowTxt.style.display = lines.length ? '' : 'none';
+    while (g.misNowTxt.children.length > n0) g.misNowTxt.lastChild.remove(); g.misNowTxt.style.display = n0 ? '' : 'none';
   };
   P._misDate = function (g) { return g.rsd && g.rsdT != null ? g.rsd.t0 + g.rsdT * 1000 : Date.now(); };
   // footprints that are switched on: drawn filled (observed by the date) or as outlines (later or planned); sel: only the chosen field
   P._misInSel = function (s, it) {                                                 // in the selected programs and, for a field split by area, inside its cone
-    if (!s.ms[it.m] || !s.progs[it.prog]) return false; if (!s.cone) return true; var a = s.cone[0];
+    if (!s.ms[it.m]) return false; var b = s.by && s.by[it.m];
+    if (!s.progs[it.prog] && !(b && (it.prog ? b.p[it.prog] : b.o[it.obs]))) return false; if (!s.cone) return true; var a = s.cone[0];
     return it.c[0] * a[0] + it.c[1] * a[1] + it.c[2] * a[2] >= s.cone[1];
   };
   P._misItems = function (g, sel) {
     var self = this, out = [], d = this._misDate(g);
     Object.keys(g.mis || {}).forEach(function (m) {
       var M = g.mis[m]; if (!M || !M.ok || !g.misOn[m]) return;
+      var only = g.misSel && g.misSel.only && g.misSel.only[m];
       M.items.forEach(function (it) {
-        if (sel && !(g.misSel && self._misInSel(g.misSel, it))) return;
+        if ((sel || only) && !(g.misSel && self._misInSel(g.misSel, it))) return;
         if (!(it.t <= d) && !(g.misSel && (sel || self._misInSel(g.misSel, it)))) return;        // later or planned: only of the chosen survey or proposals
         out.push(it);
       });
@@ -1931,40 +2019,139 @@
     its.forEach(function (it) { r = Math.max(r, Math.acos(Math.max(-1, Math.min(1, it.c[0] * c[0] + it.c[1] * c[1] + it.c[2] * c[2]))) + it.rad); });
     return [(Math.atan2(c[1], c[0]) * R2D + 360) % 360, Math.asin(c[2]) * R2D, r * R2D];
   };
-  P._misDraw = function (g, ctx, proj, w, h, fov) {
-    if (!g.mis) return; var its = this._misItems(g, false); if (!its.length) return;
-    var PJ = g.P, v = PJ.cull.v, vmin = PJ.mode === 'globe' ? PJ.cull.cos : -2, d = this._misDate(g), pxr = PJ.R * 1, sel = g.misSel;
-    var by = {}, selF = new Path2D(), selL = new Path2D(), sdots = [], hs = g.hlSel, hF = new Path2D(), hL = new Path2D(), hdots = [];      // sel: the chosen field, hs: the one hovered in the menu
-    for (var i = 0; i < its.length; i++) {
-      var it = its[i], c = it.c, B = by[it.m] || (by[it.m] = { fillP: new Path2D(), lineP: new Path2D(), dots: [] }), fillP = B.fillP, lineP = B.lineP, dots = B.dots, dd = c[0] * v[0] + c[1] * v[1] + c[2] * v[2];
-      if (dd < vmin - it.rad) continue;
-      var hl = sel && this._misInSel(sel, it), done = it.t <= d, hv = hs && this._misInSel(hs, it);
-      if (it.rad * pxr < 1.2) {                                                                // smaller than a pixel or two: a dot
-        var q = proj((Math.atan2(c[1], c[0]) * R2D + 360) % 360, Math.asin(c[2]) * R2D); if (!q[2]) continue;
-        (hv ? hdots : hl ? sdots : dots).push(q[0], q[1], done ? 1 : 0); continue;
+  // what is switched on at the date, in drawing order, kept until something changes it (turning and zooming does not): the footprints, their centres and radii in one
+  // array, and per footprint its missions, state and group
+  P._misShown = function (g) {
+    var sel = g.misSel, hs = g.hlSel, d = this._misDate(g), on = Object.keys(g.mis).filter(function (m) { var M = g.mis[m]; return M && M.ok && g.misOn[m]; }), L = g.misL;
+    var key = on.map(function (m) { return m + g.mis[m].items.length + (g.mis[m].sched ? 's' : ''); }).join();
+    if (L && L.key === key && L.sel === sel && L.hs === hs && d >= L.d0 && d < L.d1) return L;
+    L = g.misL = { key: key, sel: sel, hs: hs, d0: -Infinity, d1: Infinity, ms: on, its: this._misItems(g, false) };
+    on.forEach(function (m) { g.mis[m].items.forEach(function (it) { if (it.t <= d) { if (it.t > L.d0) L.d0 = it.t; } else if (it.t < L.d1) L.d1 = it.t; }); });      // the next change of the date that matters
+    var its = L.its, n = its.length, C = L.C = new Float32Array(4 * n), F = L.F = new Uint8Array(n), B = L.B = new Uint8Array(n);
+    for (var i = 0; i < n; i++) {
+      var it = its[i], c = it.c; C[4 * i] = c[0]; C[4 * i + 1] = c[1]; C[4 * i + 2] = c[2]; C[4 * i + 3] = it.rad;
+      F[i] = (hs && this._misInSel(hs, it) ? 4 : sel && this._misInSel(sel, it) ? 2 : 0) + (it.t <= d ? 1 : 0); B[i] = on.indexOf(it.m);        // 4: hovered in the menu, 2: chosen, 1: observed
+    }
+    return L;
+  };
+  // many dots of one colour: painted as 2.2 px squares one over the other, like fillRect does, but in an image of our own that goes onto the canvas at once.
+  // a: x, y, observed (1 or 0), ...; alphas of observed and other ones
+  // rg, while the view moves: small footprints as ellipses, below the dots: x, y and the projected radii along two directions (x1, y1, x2, y2), ...; filled and outlined like
+  // the exact shapes (opacity 0.3 and 0.9 times ga), overlaps adding up in the same way
+  P._misDots = function (g, ctx, a, hex, a1, a0, rg, ga, keep) {                              // keep: collect only, the next call or _misFlush puts all of it onto the canvas
+    var n = a.length, nr = rg ? rg.length : 0, cv = ctx.canvas, W = cv.width, H = cv.height, k = W / g.view.w, i; if (!n && !nr) return;
+    if (n < 3 * 1500 && !nr && !keep) { var f1 = rgba(hex, a1), f0 = rgba(hex, a0), lf = null; for (i = 0; i < n; i += 3) { var f = a[i + 2] ? f1 : f0; if (f !== lf) ctx.fillStyle = lf = f; ctx.fillRect(a[i] - 1, a[i + 1] - 1, 2.2, 2.2); } return; }
+    var oc = g.misCv || (g.misCv = document.createElement('canvas')), o = g.misCx || (g.misCx = oc.getContext('2d'));
+    if (oc.width !== W || oc.height !== H || !g.misId) { oc.width = W; oc.height = H; g.misId = o.createImageData(W, H); g.misU = new Uint32Array(g.misId.data.buffer); g.misA = new Float32Array(W * H); g.misT = new Int32Array(W * H); g.misS = new Float32Array(W * H); g.misB = null; g.misQ = new Int32Array(W * H); g.misN = 0; }
+    var A = g.misA, U = g.misU, T = g.misT, S = g.misS, nt = 0, r = parseInt(hex.substr(1, 2), 16), gr = parseInt(hex.substr(3, 2), 16), b = parseInt(hex.substr(5, 2), 16), x0 = W, x1 = 0, y0 = H, y1 = 0;                                     // T: the pixels touched; only these are written, and wiped afterwards
+    for (i = 0; i < nr; i += 6) {                                                              // per pixel: distance to the ellipse -> share of the pixel in its area (A) and in its 1 px line (S)
+      var ex = rg[i] * k, ey = rg[i + 1] * k, ja = rg[i + 2] * k, jb = rg[i + 4] * k, jc = rg[i + 3] * k, jd = rg[i + 5] * k, D = ja * jd - jb * jc; if (Math.abs(D) < 0.3) D = D < 0 ? -0.3 : 0.3;
+      var bx = Math.hypot(ja, jb) + k / 2 + 1, bh = Math.hypot(jc, jd) + k / 2 + 1, hw = k / 2 + 0.5;
+      var ea = Math.max(0, Math.floor(ex - bx)), eb = Math.min(W, Math.ceil(ex + bx)), fa = Math.max(0, Math.floor(ey - bh)), fb = Math.min(H, Math.ceil(ey + bh)); if (ea >= eb || fa >= fb) continue;
+      if (ea < x0) x0 = ea; if (eb > x1) x1 = eb; if (fa < y0) y0 = fa; if (fb > y1) y1 = fb;
+      var ia = jd / D, ib = -jb / D, ic = -jc / D, idd = ja / D;
+      for (var yy = fa; yy < fb; yy++) for (var xx = ea, pp = yy * W + ea; xx < eb; xx++, pp++) {
+        var px = xx + 0.5 - ex, py = yy + 0.5 - ey, u1 = ia * px + ib * py, u2 = ic * px + idd * py, rr = Math.sqrt(u1 * u1 + u2 * u2), sd = -9;
+        if (rr > 1e-3) { var g1 = ia * u1 + ic * u2, g2 = ib * u1 + idd * u2; sd = (rr - 1) * rr / Math.sqrt(g1 * g1 + g2 * g2); }
+        var fc = 0.5 - sd, sc = hw - (sd < 0 ? -sd : sd); if (fc <= 0 && sc <= 0) continue;
+        if (A[pp] === 0 && S[pp] === 0) T[nt++] = pp; if (fc > 0) A[pp] += fc > 1 ? 1 : fc; if (sc > 0) S[pp] += sc > 1 ? 1 : sc;
       }
-      var P2 = hv ? (done ? hF : hL) : hl ? (done ? selF : selL) : (done ? fillP : lineP), poly = it.poly, n = poly.length / 2, pts = [], ok = true;
-      for (var k = 0; k < n; k++) { var p = proj(poly[2 * k], poly[2 * k + 1]); if (!p[2]) { ok = false; break; } pts.push(p); }
-      if (!ok || !PJ.quadOk(pts)) continue;
-      P2.moveTo(pts[0][0], pts[0][1]); for (k = 1; k < n; k++) P2.lineTo(pts[k][0], pts[k][1]); P2.lineTo(pts[0][0], pts[0][1]);
+    }
+    for (i = 0; i < nt; i++) { pp = T[i]; var fl = 0.3 * ga * Math.min(1, A[pp]), sl = 0.9 * ga * Math.min(1, S[pp]); A[pp] = fl + sl * (1 - fl); S[pp] = 0; }
+    for (i = 0; i < n; i += 3) {
+      var l = (a[i] - 1) * k, t = (a[i + 1] - 1) * k, e = l + 2.2 * k, m = t + 2.2 * k, al = a[i + 2] ? a1 : a0;
+      var xa = Math.max(0, Math.floor(l)), xb = Math.min(W, Math.ceil(e)), ya = Math.max(0, Math.floor(t)), yb = Math.min(H, Math.ceil(m)); if (xa >= xb || ya >= yb) continue;
+      if (xa < x0) x0 = xa; if (xb > x1) x1 = xb; if (ya < y0) y0 = ya; if (yb > y1) y1 = yb;
+      for (var y = ya; y < yb; y++) {
+        var cy = (m < y + 1 ? m : y + 1) - (t > y ? t : y), w = y * W;
+        for (var x = xa; x < xb; x++) { var q = al * cy * ((e < x + 1 ? e : x + 1) - (l > x ? l : x)), p = w + x, v = A[p]; if (v === 0) { if (q <= 0) continue; T[nt++] = p; } A[p] = v + q * (1 - v); }
+      }
+    }
+    if (x1 <= x0) return;
+    var rgb = LITTLE ? (b << 16 | gr << 8 | r) : (r << 24 | gr << 16 | b << 8), D8 = g.misId.data, Qq = g.misQ, Z = g.misB || (g.misB = [W, H, 0, 0]);
+    Z[0] = Math.min(Z[0], x0); Z[1] = Math.min(Z[1], y0); Z[2] = Math.max(Z[2], x1); Z[3] = Math.max(Z[3], y1);
+    for (i = 0; i < nt; i++) {                                                                 // over what an earlier mission left there
+      p = T[i]; q = A[p]; A[p] = 0; var o4 = 4 * p, old = D8[o4 + 3];
+      if (old) { var af = old / 255 * (1 - q), an = q + af; D8[o4] = (r * q + D8[o4] * af) / an; D8[o4 + 1] = (gr * q + D8[o4 + 1] * af) / an; D8[o4 + 2] = (b * q + D8[o4 + 2] * af) / an; D8[o4 + 3] = an * 255; }
+      else { Qq[g.misN++] = p; q = q * 255 + 0.5; if (q < 1) q = 1; U[p] = LITTLE ? (q << 24 | rgb) >>> 0 : (rgb | q) >>> 0; }
+    }
+    if (!keep) this._misFlush(g, ctx);
+  };
+  P._misFlush = function (g, ctx) {
+    var Z = g.misB, U = g.misU, Q = g.misQ; if (!Z) return; g.misB = null; var x = Z[0], y = Z[1], w = Z[2] - x, h = Z[3] - y;
+    g.misCx.putImageData(g.misId, 0, 0, x, y, w, h);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = false; ctx.drawImage(g.misCv, x, y, w, h, x, y, w, h); ctx.restore();
+    for (var i = 0; i < g.misN; i++) U[Q[i]] = 0; g.misN = 0;
+  };
+  var SAME = 16;
+  var LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+  var RING = 7;                                                                             // pixels: radius of the rings that mark the observations of typed proposals or PIs while their footprints are smaller
+  P._misDraw = function (g, ctx, proj, w, h, fov) {
+    if (!g.mis) return; var L = this._misShown(g), its = L.its, C = L.C, F = L.F, B = L.B;
+    if (!its.length) return;
+    var PJ = g.P, R = PJ.R, v = PJ.cull.v, vmin = PJ.mode === 'globe' ? PJ.cull.cos : -2, sel = g.misSel, hs = g.hlSel, ham = PJ.mode === 'hammer';
+    var E = PJ.basis[1], N = PJ.basis[2], V0 = PJ.basis[0], cx = PJ.cx, cy = PJ.cy, v0 = v[0], v1 = v[1], v2 = v[2], x0 = PJ.x0, x1 = PJ.x1;
+    // sel: the chosen survey or proposals, hs: the survey hovered in the menu
+    var by = L.ms.map(function () { return { fillP: new Path2D(), lineP: new Path2D(), dots: [], rings: [], nf: 0, nl: 0 }; }), selF = new Path2D(), selL = new Path2D(), sdots = [], hF = new Path2D(), hL = new Path2D(), hdots = [];
+    var marks = {}, simple = g.fast && fov > 20, cw = Math.ceil(w) + 8, ch = Math.ceil(h) + 8, cell = null;      // moving in a wide view: simpler, see below
+    if (simple) { cell = g.misCell && g.misCell.length === cw * ch * by.length ? g.misCell : (g.misCell = new Uint8Array(cw * ch * by.length)); cell.fill(0); }
+    var seen = new Map(), X = new Float64Array(64), Y = new Float64Array(64);
+    for (var i = 0, j = 0, ni = its.length; i < ni; i++, j += 4) {
+      var c0 = C[j], c1 = C[j + 1], c2 = C[j + 2], rad = C[j + 3]; if (c0 * v0 + c1 * v1 + c2 * v2 < vmin - rad) continue;
+      var f = F[i], b = by[B[i]], q, x, y;
+      if (ham) { q = PJ.pve(c0, c1, c2); x = q[0]; y = q[1]; } else { x = cx - R * (c0 * E[0] + c1 * E[1] + c2 * E[2]); y = cy - R * (c0 * N[0] + c1 * N[1] + c2 * N[2]); }
+      var m = rad * R * (ham ? 2 : 1) + 4; if (!ham && (x < x0 - m || x > x1 + m || y < -m || y > h + m)) continue;             // beside the canvas
+      if (f & 2 && sel.only && rad * R < RING) {                                               // once per place
+        if (!ham && !(c0 * V0[0] + c1 * V0[1] + c2 * V0[2] > 0)) continue; var mk = Math.round(x / 2) * 65536 + Math.round(y / 2); marks[mk] = marks[mk] || [x, y, 0]; if (f & 1) marks[mk][2] = 1; continue;
+      }
+      if (rad * R < 1.2) {                                                                     // smaller than a pixel or two: a dot
+        if (!ham && !(c0 * V0[0] + c1 * V0[1] + c2 * V0[2] > 0)) continue;
+        if (simple && f < 2 && x > -4 && y > -4 && x < w + 4 && y < h + 4) { var ci = (B[i] * ch + ((y + 4) | 0)) * cw + ((x + 4) | 0); if ((cell[ci] & 15) > 2) continue; cell[ci]++; }      // three dots on a pixel already: one more would not show
+        (f & 4 ? hdots : f & 2 ? sdots : b.dots).push(x, y, f & 1); continue;
+      }
+      var it = its[i], k;
+      if (simple && f === 1 && rad * R < 6 && it.req > 0.6 * rad) {                            // moving: small and not elongated: an ellipse of the same area (a circle on the sky, projected)
+        if (!ham && c0 * V0[0] + c1 * V0[1] + c2 * V0[2] <= rad) continue;                     // across the limb: left out, like the exact outlines
+        if (x > -4 && y > -4 && x < w + 4 && y < h + 4) { ci = (B[i] * ch + ((y + 4) | 0)) * cw + ((x + 4) | 0); if (cell[ci] >> 4 > 5) continue; cell[ci] += 16; }      // likewise after six
+        var h0 = Math.hypot(c0, c1) || 1e-9, t0 = -c1 / h0, t1 = c0 / h0, s0 = -c2 * t1, s1 = c2 * t0, s2 = h0, e = it.req * 0.99, qa, qb;      // east and north there
+        if (ham) { qa = PJ.pve(c0 + e * t0, c1 + e * t1, c2); qb = PJ.pve(c0 + e * s0, c1 + e * s1, c2 + e * s2); if (Math.abs(qa[3] - q[3]) < 1.5 && Math.abs(qb[3] - q[3]) < 1.5) { b.rings.push(x, y, qa[0] - x, qa[1] - y, qb[0] - x, qb[1] - y); continue; } }
+        else { e *= -R; b.rings.push(x, y, e * (t0 * E[0] + t1 * E[1]), e * (t0 * N[0] + t1 * N[1]), e * (s0 * E[0] + s1 * E[1] + s2 * E[2]), e * (s0 * N[0] + s1 * N[1] + s2 * N[2])); continue; }
+      }
+                                                                         // the same outline again (repeated observations of a target) makes the line bolder, up to a point: at most SAME times
+      if (it.ring) { k = (Math.round(x * 16) * 262144 + Math.round(y * 16)) * 64 + B[i] * 8 + f + it.ring / 2; } else k = -(it.key * 64 + B[i] * 8 + f + 0.75);
+      var c = seen.get(k) || 0; if (c >= SAME) continue; seen.set(k, c + 1);
+      var W = it.V, n = W.length / 3, ok = true; if (n > X.length) { X = new Float64Array(n); Y = new Float64Array(n); }
+      if (ham) { var pts = []; for (k = 0; k < n; k++) { q = PJ.pve(W[3 * k], W[3 * k + 1], W[3 * k + 2]); pts.push(q); X[k] = q[0]; Y[k] = q[1]; } ok = PJ.quadOk(pts); }
+      else for (k = 0; k < n; k++) {
+        var a0 = W[3 * k], a1 = W[3 * k + 1], a2 = W[3 * k + 2]; if (!(a0 * V0[0] + a1 * V0[1] + a2 * V0[2] > 0)) { ok = false; break; }
+        X[k] = cx - R * (a0 * E[0] + a1 * E[1] + a2 * E[2]); Y[k] = cy - R * (a0 * N[0] + a1 * N[1] + a2 * N[2]);
+      }
+      if (!ok) continue;
+      var P2 = f & 4 ? (f & 1 ? hF : hL) : f & 2 ? (f & 1 ? selF : selL) : f & 1 ? (b.nf++, b.fillP) : (b.nl++, b.lineP);
+      P2.moveTo(X[0], Y[0]); for (k = 1; k < n; k++) P2.lineTo(X[k], Y[k]); P2.lineTo(X[0], Y[0]);
     }
     ctx.save(); ctx.lineWidth = 1;
-    function dotsDraw(a, cf, cl) { for (var j = 0; j < a.length; j += 3) { ctx.fillStyle = a[j + 2] ? cf : cl; ctx.fillRect(a[j] - 1, a[j + 1] - 1, 2.2, 2.2); } }
-    Object.keys(by).forEach(function (m) {
-      var B = by[m], col = MIS_COL[m] || '#f2b84b';
-      ctx.globalAlpha = sel && sel.ms[m] ? 0.45 : 1; ctx.fillStyle = rgba(col, 0.3); ctx.strokeStyle = rgba(col, 0.9); ctx.fill(B.fillP); ctx.stroke(B.fillP);
-      ctx.setLineDash([3, 2]); ctx.strokeStyle = rgba(col, 0.75); ctx.stroke(B.lineP); ctx.setLineDash([]);
-      dotsDraw(B.dots, rgba(col, 0.9), rgba(col, 0.45));
-    });
+    for (var ps = simple ? 0 : 1; ps < 2; ps++) for (i = 0; i < by.length; i++) {                // moving: first the few exact outlines of all missions, then all the rest in one go
+      var o = by[i], mi = L.ms[i], col = MIS_COL[mi] || '#f2b84b', ga = sel && sel.ms[mi] ? 0.45 : 1; ctx.globalAlpha = ga;
+      if (o.nf && !(simple && ps)) { ctx.fillStyle = rgba(col, 0.3); ctx.strokeStyle = rgba(col, 0.9); ctx.fill(o.fillP); ctx.stroke(o.fillP); }
+      if (o.nl && !(simple && ps)) { ctx.setLineDash([3, 2]); ctx.strokeStyle = rgba(col, 0.75); ctx.stroke(o.lineP); ctx.setLineDash([]); }
+      ctx.globalAlpha = 1; if (ps) this._misDots(g, ctx, o.dots, col, 0.9 * ga, 0.45 * ga, o.rings, ga, simple);
+    }
+    if (simple) this._misFlush(g, ctx);
     ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(255,224,140,.55)'; ctx.strokeStyle = '#ffe08c'; ctx.lineWidth = 1.4; ctx.fill(selF); ctx.stroke(selF);
     ctx.setLineDash([3, 2]); ctx.stroke(selL); ctx.setLineDash([]);
-    dotsDraw(sdots, '#ffe08c', 'rgba(255,224,140,.6)');
+    this._misDots(g, ctx, sdots, '#ffe08c', 1, 0.6);
+    [1, 0].forEach(function (ob) {                                                           // dashed: still to be observed
+      var p = new Path2D(); Object.keys(marks).forEach(function (k) { var a = marks[k]; if (a[2] === ob) { p.moveTo(a[0] + RING, a[1]); p.arc(a[0], a[1], RING, 0, 6.2832); } });
+      ctx.setLineDash(ob ? [] : [3, 2.5]); ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 4; ctx.stroke(p); ctx.strokeStyle = '#ffe08c'; ctx.lineWidth = 1.8; ctx.stroke(p);
+    });
+    ctx.setLineDash([]);
     if (hs) { ctx.fillStyle = HL_FILL; ctx.strokeStyle = HL_LINE; ctx.fill(hF); ctx.stroke(hF); ctx.setLineDash([3, 2]); ctx.stroke(hL); ctx.setLineDash([]); for (i = 0; i < hdots.length; i += 3) { ctx.fillStyle = HL_LINE; ctx.fillRect(hdots[i] - 2, hdots[i + 1] - 2, 4, 4); } }
     ctx.restore();
     var self = this; Object.keys(g.mis).forEach(function (m) {                               // where the telescope points at the date: its icon
       if (!g.misOn[m]) return; var n = self._misNow(g, m); if (!n || n.ra == null) return;
       ctx.save(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.fillStyle = 'rgba(255,255,255,.25)';     // the footprints of the visit under way
-      n.s.its.forEach(function (it) { var pp = it.poly, pts = []; for (var k = 0; k < pp.length; k += 2) { var a = proj(pp[k], pp[k + 1]); if (!a[2]) return; pts.push(a); }
+      (n.s.its || []).forEach(function (it) { var pp = it.poly, pts = []; for (var k = 0; k < pp.length; k += 2) { var a = proj(pp[k], pp[k + 1]); if (!a[2]) return; pts.push(a); }
         if (!PJ.quadOk(pts)) return; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (a) { ctx.lineTo(a[0], a[1]); }); ctx.lineTo(pts[0][0], pts[0][1]); ctx.fill(); ctx.stroke(); });
       ctx.restore();
       var q = proj(n.ra, n.dec); if (!q[2]) return;
@@ -1974,7 +2161,9 @@
   };
   // footprints under the pointer -> tooltip text
   P._misAt = function (g, ra, dec, tol) {                                         // -> footprints there (observed first, newest first) or null; tol (radians): else the nearest one within it
-    if (!g.mis) return null; var p = vec(ra, dec), hits = [], its = this._misItems(g, false), d = this._misDate(g);
+    if (!g.mis) return null; var p = vec(ra, dec), hits = [], its = this._misShown(g).its, d = this._misDate(g), S = g.misSel, R = g.P.R, self = this;
+    if (S && S.only) its.forEach(function (it) { if (it.rad * R < RING && it.c[0] * p[0] + it.c[1] * p[1] + it.c[2] * p[2] > Math.cos((RING + 1) / R) && self._misInSel(S, it)) hits.push(it); });      // inside a ring: what it marks
+    if (!hits.length)
     for (var i = 0; i < its.length; i++) {
       var it = its[i], c = it.c; if (c[0] * p[0] + c[1] * p[1] + c[2] * p[2] < it.cos - 1e-9) continue;
       var poly = it.poly, n = poly.length / 2, kc = Math.cos(dec * D2R), ins = false;
@@ -1993,7 +2182,7 @@
   };
   function misWhen(it) { return isNaN(it.t) ? 'planned, not scheduled yet' : (it.t <= Date.now() ? (it.sched ? 'scheduled ' : 'observed ') : 'scheduled ') + new Date(it.t).toISOString().slice(0, 10); }
   P._misField = function (g, it) { return this._misFields(g).filter(function (f) { return f.mission === it.m && f.programs.indexOf(it.prog) >= 0; })[0]; };
-  // footprints -> one entry per program (NuSTAR: per observation) for the popup, with the link of its newest observation
+  // footprints -> one entry per program (per observation where there is no number) for the popup, with the link of its newest observation
   P._misProgs = function (g, hits) {
     var self = this, by = {}, out = [], known = hits.some(function (it) { return it.m === 'hst' && it.prog; });
     hits.forEach(function (it) {
@@ -2015,6 +2204,125 @@
     return (MM ? MM.man.name : it0.m) + (L.prog && it0.prog ? ' · ' + L.prog + ' ' + it0.prog : '') + (fl ? ' (' + fl.name + ')' : '') + (L.obs && it0.obs !== '' ? ' · ' + L.obs + ' ' + it0.obs : '') + ' · ' + it0.inst + (it0.tgt ? ' · ' + it0.tgt : '') + ' · ' + when +
       (it0.dur ? ' · ' + (it0.dur >= 3600 ? (it0.dur / 3600).toFixed(1) + ' h' : Math.round(it0.dur / 60) + ' min') : '') +
       (hits.length > 1 ? ' · ' + hits.length + ' footprints here' + (L.prog ? ' (' + Object.keys(progs).length + ' ' + L.prog + (Object.keys(progs).length > 1 ? 's' : '') + ')' : '') : '') + (MM && MM.man.note ? ' · ' + MM.man.note : '');
+  };
+  // ---------------------------------------------------------------------------------------------- stellar streams and Local Group dwarfs
+  // data/nearby/ (eusurvey nearby): streams.json, the tracks of galstreams with their typical widths (bands; only a line where there is no width; nobody publishes
+  // outlines), dwarfs.json, half-light ellipses from the Local Volume Database. Nothing is loaded before one of the two is ticked.
+  var NB = [['streams', 'Streams', '#c9f26b', 'Stellar streams of the Milky Way (galstreams, Mateu 2023): the track, as a band of the typical width where one is known, else as a line. The widths are only indicative', 'Stream'],
+    ['dwarfs', 'Local Group dwarfs', '#ffc9a3', 'Dwarf galaxies within the Local Group (Local Volume Database, Pace 2025): the ellipse that contains half of the light, or a small symbol where it would be too small to see. The galaxies reach further out', 'Dwarf']];
+  var NB_HOST = [['mw', 'Milky Way'], ['lmc', 'Magellanic Clouds'], ['m_031', 'Andromeda (M31)'], ['m_033', 'Triangulum (M33)'], ['', 'Isolated']];
+  function nbBase(self) { return self.opts.nearby || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'nearby/'; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function unit(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function along(a, n, r) { var c = Math.cos(r), s = Math.sin(r); return [a[0] * c + n[0] * s, a[1] * c + n[1] * s, a[2] * c + n[2] * s]; }        // from a towards n (perpendicular to a) by r
+  function bibLink(b) { return b ? ['Paper', /^10\./.test(b) ? 'https://doi.org/' + b : 'https://ui.adsabs.harvard.edu/abs/' + encodeURIComponent(b) + '/abstract'] : null; }
+  P._nbUI = function (g) {
+    var self = this; g.nb = {}; g.nbOn = {}; g.nbSel = {}; g.nbLab = {}; if (this.opts.nearby === false) return;
+    NB.forEach(function (L) {
+      var k = L[0], lb = el('label', 'eus-gp', g.tog), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = k; cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]); lb.title = L[3]; g.nbLab[k] = lb;
+      var w = el('label', 'eus-gsr1', g.sub), m = g.nbSel[k] = el('select', 'eus-gsel2', w); w.insertBefore(el('span', '', null, L[4]), m); w.style.display = 'none'; m.dataset.view = k; m.setAttribute('aria-label', L[1]); el('option', '', m, 'All').value = '';
+      cb.addEventListener('change', function () { g.nbOn[k] = cb.checked; w.style.display = cb.checked ? '' : 'none'; if (cb.checked) self._nbLoad(g, k); self._globeDraw(); });
+      m.addEventListener('change', function () {                                          // one of them: the globe turns to it, and it stands out
+        var x = m.value !== '' && g.nb[k] && g.nb[k].rows[+m.value]; if (x) { g.searched = true; self._globeGoTo(g, true, { ra: x.ra, dec: x.dec, fov: k === 'streams' ? Math.max(8, Math.min(170, 2.6 * x.rad * R2D)) : Math.max(0.5, Math.min(60, (x.a || 1) / 60 * 8)) }); }
+        self._globeDraw();
+      });
+    });
+  };
+  P._nbLoad = function (g, k) {
+    var self = this; if (g.nb[k]) return; var N = g.nb[k] = { ok: false, rows: [] };
+    fetch(nbBase(this) + k + '.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+      N.rows = j[k]; N.rows.forEach(k === 'streams' ? nbStream : nbDwarf); N.ok = true; g.nbLab[k].title += ' · data as of ' + j.updated.replace('T', ' ');
+      var S = g.nbSel[k], opt = function (p, x) { el('option', '', p, x.name).value = String(N.rows.indexOf(x)); };
+      if (k === 'streams') N.rows.forEach(function (x) { opt(S, x); });
+      else NB_HOST.forEach(function (H) { var og = el('optgroup', '', S); og.label = H[1]; N.rows.filter(function (x) { return x.host === H[0]; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'en', { numeric: true }); }).forEach(function (x) { opt(og, x); }); });
+      self._globeDraw();
+    }).catch(function (e) { delete g.nb[k]; g.hint.textContent = 'Not available: ' + k + ' (' + e.message + ')'; });
+  };
+  function nbStream(x) {                                                                    // unit vectors of the track (v) and of the edges of the band (L, R); centre and radius of it all
+    var n = x.p.length / 2, v = [], i, c = [0, 0, 0], h = (x.w || 0) / 2 * D2R; for (i = 0; i < n; i++) v.push(vec(x.p[2 * i], x.p[2 * i + 1]));
+    x.v = v; if (h) { x.L = []; x.R = []; v.forEach(function (a, k) { var b = v[Math.max(0, k - 1)], d = v[Math.min(n - 1, k + 1)], m = unit(cross(a, [d[0] - b[0], d[1] - b[1], d[2] - b[2]])); x.L.push(along(a, m, h)); x.R.push(along(a, m, -h)); }); }
+    v.forEach(function (a) { c[0] += a[0]; c[1] += a[1]; c[2] += a[2]; }); var mid = v[n >> 1]; if (x.len > 170) c = mid; x.c = c = unit(c); x.rad = h;                    // a stream around the sky: its middle
+    v.forEach(function (a) { x.rad = Math.max(x.rad, h + Math.acos(Math.max(-1, Math.min(1, a[0] * c[0] + a[1] * c[1] + a[2] * c[2])))); });
+    var q = lonlat(c); x.ra = (q[0] + 360) % 360; x.dec = q[1]; x.mid = mid; delete x.p;
+  }
+  function nbDwarf(x) {                                                                     // the half-light ellipse on the sky; x.o: as the other symbols (name, position, magnitude), for the tooltip, the popup and the copied position
+    x.c = vec(x.ra, x.dec); x.o = [x.name, x.ra, x.dec, x.V]; x.o.dw = x; if (!x.a) return;
+    var e = unit([-x.c[1], x.c[0], 0]), n = cross(x.c, e), pa = (x.pa || 0) * D2R, a = x.a / 60 * D2R, b = a * (1 - (x.e || 0)), k, t; x.ax = [e, n, pa, a, b]; x.el = [];
+    for (k = 0; k < 48; k++) {
+      t = k * Math.PI / 24; var u = a * Math.cos(t), w = b * Math.sin(t), X = u * Math.sin(pa) + w * Math.cos(pa), Y = u * Math.cos(pa) - w * Math.sin(pa), r = Math.hypot(X, Y);      // position angle from north to east
+      x.el.push(along(x.c, [(X * e[0] + Y * n[0]) / r, (X * e[1] + Y * n[1]) / r, (X * e[2] + Y * n[2]) / r], r));
+    }
+  }
+  P._nbShown = function (g, k) { return g.nb && g.nb[k] && g.nb[k].ok && g.nbOn[k] ? g.nb[k].rows : []; };
+  P._nbDraw = function (g, ctx, w, h, fov) {
+    var S = this._nbShown(g, 'streams'), D = this._nbShown(g, 'dwarfs'); if (!S.length && !D.length) return;
+    var PJ = g.P, R = PJ.R, cv = PJ.cull.v, crad = PJ.cull.cos < -1 ? 9 : Math.acos(Math.max(-1, PJ.cull.cos)), boxes = [], names = [];
+    function near(x, rad) { return crad + rad >= Math.PI || x.c[0] * cv[0] + x.c[1] * cv[1] + x.c[2] * cv[2] >= Math.cos(crad + rad); }
+    function pj(a) { return PJ.pve(a[0], a[1], a[2]); }
+    function line(q) { for (var i = 0; i < q.length; i++) if (q[i][2] && i && q[i - 1][2] && !PJ.jump(q[i - 1], q[i])) ctx.lineTo(q[i][0], q[i][1]); else if (q[i][2]) ctx.moveTo(q[i][0], q[i][1]); }
+    function name(txt, x, y, on) {                                                           // where there is room
+      var l = ctx.measureText(txt).width, b = [x, y - 8, x + l, y + 4]; if (x > w || y > h || b[2] < 0 || y < 0) return;
+      if (!on && boxes.some(function (o) { return b[0] < o[2] + 3 && b[2] > o[0] - 3 && b[1] < o[3] && b[3] > o[1]; })) return; boxes.push(b); ctx.fillText(txt, x, y);
+    }
+    ctx.save(); ctx.lineJoin = 'round'; ctx.setLineDash([]); ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+    var ss = g.nbSel.streams && g.nbSel.streams.value, sel = ss !== '' && S[+ss], sc = NB[0][2], list = sel ? S.filter(function (x) { return x !== sel; }).concat([sel]) : S;
+    list.forEach(function (x) {
+      if (!near(x, x.rad)) return; var on = x === sel, q = x.v.map(pj), dim = sel && !on ? 0.45 : 1, i;
+      if (x.L && x.w * D2R * R > 2) {                                                        // the band: pieces that are in front of the horizon and don't cross the seam of the all-sky map
+        var l = x.L.map(pj), r = x.R.map(pj), from = -1, n = q.length; ctx.beginPath();
+        for (i = 0; i <= n; i++) {
+          var ok = i < n && l[i][2] && r[i][2] && !PJ.jump(l[i], r[i]), cut = ok && from >= 0 && (PJ.jump(l[i - 1], l[i]) || PJ.jump(r[i - 1], r[i]));
+          if (from >= 0 && (!ok || cut)) { if (i - from > 1) { for (var k = from; k < i; k++) if (k === from) ctx.moveTo(l[k][0], l[k][1]); else ctx.lineTo(l[k][0], l[k][1]); for (k = i - 1; k >= from; k--) ctx.lineTo(r[k][0], r[k][1]); ctx.closePath(); } from = -1; }
+          if (ok && from < 0) from = i;
+        }
+        ctx.fillStyle = rgba(sc, (on ? 0.32 : 0.15) * dim); ctx.fill();
+      }
+      ctx.beginPath(); line(q); ctx.strokeStyle = rgba(sc, (on ? 1 : 0.75) * dim); ctx.lineWidth = on ? 2 : 1; ctx.stroke();
+      if (on || fov < 70) { var m = null, bd = 1e9; q.forEach(function (a) { var d = Math.hypot(a[0] - w / 2, a[1] - h / 2); if (a[2] && a[0] > 10 && a[0] < w - 40 && a[1] > 10 && a[1] < h - 10 && d < bd) { bd = d; m = a; } }); if (m) names.push([x.name, m[0] + 5, m[1] - 5, on, sc]); }
+    });
+    var ds = g.nbSel.dwarfs && g.nbSel.dwarfs.value, dsel = ds !== '' && D[+ds], dc = NB[1][2];
+    D.forEach(function (x) {
+      if (!near(x, (x.a || 0) / 60 * D2R)) return; var q = pj(x.c), px = x.ax ? x.ax[3] * R : 0, on = x === dsel; if (!q[2] && px < 4) return;
+      ctx.strokeStyle = dc; ctx.lineWidth = on ? 2 : 1.2; ctx.setLineDash(x.gal ? [] : [3, 2]); ctx.beginPath();
+      if (px >= 4) { var e = x.el.map(pj); line(e.concat([e[0]])); ctx.fillStyle = rgba(dc, on ? 0.3 : 0.14); if (e.every(function (a) { return a[2] && !PJ.jump(e[0], a); })) ctx.fill(); ctx.stroke(); }
+      else { ctx.ellipse(q[0], q[1], on ? 6 : 4, on ? 3.6 : 2.4, -0.7, 0, 6.2832); ctx.stroke(); }
+      if (!q[2] || q[0] < -8 || q[0] > w + 8 || q[1] < -8 || q[1] > h + 8) return;
+      ctx.setLineDash([]); ctx.beginPath(); ctx.arc(q[0], q[1], 1, 0, 6.2832); ctx.fillStyle = dc; ctx.fill(); (g.objs = g.objs || []).push([q[0], q[1], 1, x.o, 'dw']);
+      if (on || fov < 70) names.push([x.name, q[0] + 7, q[1] + 3, on, dc]);
+    });
+    ctx.setLineDash([]); names.sort(function (a, b) { return (b[3] ? 1 : 0) - (a[3] ? 1 : 0); }).forEach(function (n) { ctx.fillStyle = n[4]; name(n[0], n[1], n[2], n[3]); });
+    ctx.restore();
+  };
+  // streams and dwarfs at a position: inside the band (at least 4 px around the track), inside the ellipse; the narrowest first
+  P._nbAt = function (g, ra, dec) {
+    var out = [], p = vec(ra, dec), px = 4 / g.P.R;
+    this._nbShown(g, 'streams').forEach(function (x) {
+      var tol = Math.max(px, (x.w || 0) / 2 * D2R), v = x.v; if (p[0] * x.c[0] + p[1] * x.c[1] + p[2] * x.c[2] < Math.cos(Math.min(Math.PI, x.rad + tol))) return;
+      for (var i = 1; i < v.length; i++) {
+        var a = v[i - 1], b = v[i], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], t = (e[0] * d[0] + e[1] * d[1] + e[2] * d[2]) / l2, o = t < 0 ? -t : t > 1 ? t - 1 : 0;
+        if (o * Math.sqrt(l2) > px && (i === 1 && t < 0 || i === v.length - 1 && t > 1)) continue; t = Math.max(0, Math.min(1, t));                                           // not beyond the ends
+        if (Math.hypot(e[0] - t * d[0], e[1] - t * d[1], e[2] - t * d[2]) <= tol) { out.push({ s: x, size: tol }); return; }
+      }
+    });
+    this._nbShown(g, 'dwarfs').forEach(function (x) {
+      var A = x.ax; if (!A || p[0] * x.c[0] + p[1] * x.c[1] + p[2] * x.c[2] < Math.cos(A[3] * 1.1)) return;
+      var X = p[0] * A[0][0] + p[1] * A[0][1] + p[2] * A[0][2], Y = p[0] * A[1][0] + p[1] * A[1][1] + p[2] * A[1][2], u = X * Math.sin(A[2]) + Y * Math.cos(A[2]), w = X * Math.cos(A[2]) - Y * Math.sin(A[2]);
+      if (u * u / (A[3] * A[3]) + w * w / (A[4] * A[4]) <= 1) out.push({ d: x, size: A[3] });
+    });
+    return out.sort(function (a, b) { return a.size - b.size; });
+  };
+  function nbDist(d) { return d >= 1000 ? (d / 1000).toFixed(2) + ' Mpc' : (+d.toFixed(d < 100 ? 1 : 0)) + ' kpc'; }
+  function nbText(h) {
+    var x = h.s; if (!x) return dwText(h.d);
+    return x.len + '° long · ' + (x.w ? 'width about ' + x.w + '°' : 'no width known') + (x.d ? ' · ' + (x.d[0] === x.d[1] ? 'about ' + nbDist(x.d[0]) : nbDist(x.d[0]) + ' to ' + nbDist(x.d[1])) : ' · no distance in the library') + (x.gc ? ' · great circle by construction' : '') + ' · ' + x.ref;
+  }
+  function dwText(x) {
+    return (x.d ? nbDist(x.d) : 'no distance') + (x.MV != null ? ' · M_V ' + x.MV.toFixed(1) : '') + (x.a ? ' · half-light radius ' + (x.a >= 60 ? (x.a / 60).toFixed(1) + '°' : +x.a.toFixed(x.a < 10 ? 2 : 1) + '′') : '') + (x.gal ? '' : ' · not confirmed as a galaxy');
+  }
+  P._nbHit = function (g, ra, dec, short) {                                                  // for the tooltip; short: what stands behind something else
+    var H = this._nbAt(g, ra, dec); if (!H.length) return null;
+    if (short) return H.slice(0, 3).map(function (h) { return h.s ? h.s.name + ' stream' : h.d.name + ' dwarf'; }).join(', ') + (H.length > 3 ? ', …' : '');
+    var h = H[0]; return (h.s ? h.s.name + ' · stellar stream' : h.d.name + ' · dwarf galaxy') + ' · ' + nbText(h) + (H.length > 1 ? ' · also here: ' + H.slice(1, 4).map(function (o) { return o.s ? o.s.name : o.d.name; }).join(', ') + (H.length > 4 ? ', …' : '') : '');
   };
   // ---------------------------------------------------------------------------------------------- transients: GRBs and GW events
   // data/transients/ (eusurvey missions update --only transients, weekly): grb.json (positions to 10"), gw.json (50 / 90 % regions of the
@@ -2057,7 +2365,7 @@
     g.trP = Promise.all([get('grb.json'), get('gw.json')]).then(function (a) {
       var G = a[0], W = a[1], C = G.cols, ix = {}; C.forEach(function (c, i) { ix[c] = i; });
       var grb = G.rows.map(function (r) { return { name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: r[ix.err], src: r[ix.src], z: r[ix.z], sid: r[ix.sid], c: vec(r[ix.ra], r[ix.dec]) }; });
-      var gw = W.events.map(function (e) { e.tm = mjdMs(e.t); return e; });
+      var gw = W.events.map(function (e) { e.tm = mjdMs(e.t); ['c90', 'c50'].forEach(function (k) { if (e[k]) e[k] = e[k].map(ringFine); }); return e; });
       g.tr = { grb: grb, gw: gw, updG: G.updated, updW: W.updated, cosmo: W.cosmology, byName: {} };
       grb.forEach(function (x) { g.tr.byName[x.name] = x; });
       gw.slice().reverse().forEach(function (e) { var o = el('option', '', g.gwSel, e.id + ' · ' + new Date(e.tm).toISOString().slice(0, 10) + (e.cls ? ' · ' + self._gwClass(e) : '')); o.value = e.id; });
@@ -2085,27 +2393,76 @@
     if (v !== 'year' && v !== 'all') return g.tr.gw.filter(function (e) { return e.id === v; });
     return g.tr.gw.filter(function (e) { return e.tm <= d && (v === 'all' || e.tm > d - 365.25 * 86400000); });
   };
+  function ringFine(r) {                                        // long edges (great circles) in steps of at most 3 degrees, so that they bend as they should in every view
+    var n = r.length, o = [], i, j, k, a, b, l, m; for (i = 0; i < n; i += 2) {
+      j = (i + 2) % n; o.push(r[i], r[i + 1]); a = vec(r[i], r[i + 1]); b = vec(r[j], r[j + 1]); l = 2 * Math.asin(Math.min(1, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 2)) * R2D; m = Math.ceil(l / 3);
+      for (k = 1; k < m; k++) { var q = lonlat(unit([a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m, a[2] + (b[2] - a[2]) * k / m])); o.push(q[0], q[1]); }
+    }
+    return o;
+  }
   function ringPath(P2, ring, proj, w, close) {                 // a ring as segments: gaps where it goes behind the globe or wraps in the hammer view
     var prev = null, first = null;
     for (var k = 0; k <= ring.length; k += 2) {
       var kk = k % ring.length; if (k === ring.length && !close) break;
       var q = proj(ring[kk], ring[kk + 1]);
-      if (q[2] && prev && Math.abs(q[0] - prev[0]) < w / 3) P2.lineTo(q[0], q[1]); else if (q[2]) P2.moveTo(q[0], q[1]);
+      if (q[2] && prev && Math.abs(q[0] - prev[0]) < w / 3 && Math.abs(q[3] - prev[3]) < 1.5) P2.lineTo(q[0], q[1]); else if (q[2]) P2.moveTo(q[0], q[1]);
       prev = q[2] ? q : null; if (!first) first = q;
     }
   }
+  // the heat map of the chosen event, transients/gw/<id>.bin (format: heat_bytes in transients.py): the pixels that hold 99 % of the probability. Loaded when the
+  // event is chosen; the last few stay. H: a = 255 sqrt(probability / largest) per pixel, d, e = distance code and relative error, by face, row and column.
+  P._gwHeatLoad = function (g, e) {
+    var self = this, C = g.gwHeat || (g.gwHeat = {}), ids = Object.keys(C); if (C[e.id] || !e.heat || !root.DecompressionStream) return;
+    if (ids.length > 5) delete C[ids[0]]; var H = C[e.id] = { ok: false };
+    fetch(trBase(this) + 'gw/' + e.id + '.bin', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return new Response(r.body.pipeThrough(new root.DecompressionStream('gzip'))).arrayBuffer(); }).then(function (b) {
+      var v = new DataView(b), n = v.getUint32(16, true), m = v.getUint32(20, true), o = 24, i, p; if (v.getUint8(0) !== 1) throw new Error('unknown format');
+      function even(x) { x &= 0x55555555; x = (x | x >> 1) & 0x33333333; x = (x | x >> 2) & 0x0f0f0f0f; x = (x | x >> 4) & 0x00ff00ff; return (x | x >> 8) & 0xffff; }      // every second bit
+      function at(pix, K) { var q = pix % Math.pow(4, K), f = (pix - q) / Math.pow(4, K); return ((f << K | even(q >> 1)) << K) | even(q); }
+      H.K = v.getUint8(1); H.Kd = v.getUint8(2); H.peak = v.getFloat32(4, true); H.lo = v.getFloat32(8, true); H.hi = v.getFloat32(12, true);
+      H.a = new Uint8Array(12 << 2 * H.K); H.d = new Uint8Array(12 << 2 * H.Kd); H.e = new Uint8Array(12 << 2 * H.Kd); var Q = o + 4 * n + 4 * m;
+      for (i = p = 0; i < n; i++, o += 4) { p += v.getUint32(o, true); H.a[at(p, H.K)] = v.getUint8(Q + i); }
+      for (i = p = 0; i < m; i++, o += 4) { p += v.getUint32(o, true); var k = at(p, H.Kd); H.d[k] = v.getUint8(Q + n + i); H.e[k] = v.getUint8(Q + n + m + i); }
+      H.ok = true; self._globeDraw();
+    }).catch(function (x) { H.err = x.message; g.hint.textContent = 'No heat map for ' + e.id + ': ' + x.message; });
+  };
+  var hpF = 0, hpX = 0, hpY = 0;                                                            // HEALPix: face 0..11 and position on it (0..1) of a unit vector
+  function hpix(x, y, z) {
+    var t = Math.atan2(y, x) / (Math.PI / 2), a = Math.abs(z), p, m, i, j; if (t < 0) t += 4; if (t >= 4) t = 0;
+    if (a <= 2 / 3) { p = 0.5 + t - 0.75 * z; m = 0.5 + t + 0.75 * z; i = Math.floor(p); j = Math.floor(m); hpF = i === j ? (i & 3) + 4 : i < j ? i & 3 : (j & 3) + 8; hpX = m - j; hpY = 1 - (p - i); }
+    else { i = Math.min(3, Math.floor(t)); t -= i; var s = Math.sqrt(3 * (1 - a)); p = t * s; m = (1 - t) * s; if (z > 0) { hpF = i; hpX = 1 - m; hpY = 1 - p; } else { hpF = i + 8; hpX = p; hpY = m; } }
+  }
+  P._gwHeatAt = function (g, e, ra, dec) {                                                   // at a position: probability per square degree, distance range; null: outside or no map
+    var H = g.gwHeat && g.gwHeat[e.id], v = vec(ra, dec), N, k, q; if (!H || !H.ok) return null; hpix(v[0], v[1], v[2]);
+    N = 1 << H.K; q = H.a[(hpF * N + Math.min(N - 1, Math.floor(hpY * N))) * N + Math.min(N - 1, Math.floor(hpX * N))]; if (!q) return null; var o = { p: H.peak * q * q / 65025 };
+    N = 1 << H.Kd; k = (hpF * N + Math.min(N - 1, Math.floor(hpY * N))) * N + Math.min(N - 1, Math.floor(hpX * N));
+    if (H.d[k]) { var m = H.lo * Math.pow(H.hi / H.lo, (H.d[k] - 1) / 254), s = m * H.e[k] / 255; o.r = Math.max(0, Math.round(m - s)) + '\u2013' + Math.round(m + s) + ' Mpc'; } return o;
+  };
+  P._gwOne = function (g) { var v = g.tr && g.trOn.gw && g.gwSel.value; return v && v !== 'year' && v !== 'all' ? g.tr.gw.filter(function (e) { return e.id === v; })[0] : null; };
+  P._gwHeatDraw = function (g, ctx, e, w, h) {                                                // like the Milky Way: a coarse raster, enlarged smoothly; false: nothing to draw (yet)
+    var H = g.gwHeat && g.gwHeat[e.id]; if (!H || !H.ok) return false;
+    var PJ = g.P, st = g.fast ? 7 : 3, sw = Math.ceil(w / st), sh = Math.ceil(h / st), cv = g.gwCv || (g.gwCv = document.createElement('canvas')), N = 1 << H.K, A = H.a, r = parseInt(GW_COL.substr(1, 2), 16), gr = parseInt(GW_COL.substr(3, 2), 16), bl = parseInt(GW_COL.substr(5, 2), 16);
+    if (cv.width !== sw || cv.height !== sh || !g.gwId) { cv.width = sw; cv.height = sh; g.gwId = cv.getContext('2d').createImageData(sw, sh); }
+    var d = g.gwId.data; for (var i = 0, o = 0; i < sw * sh; i++, o += 4) { d[o] = r; d[o + 1] = gr; d[o + 2] = bl; d[o + 3] = 0; }
+    for (var j = 0; j < sh; j++) for (i = 0; i < sw; i++) {
+      var px = (i + 0.5) * st; if (px < PJ.x0 || px >= PJ.x1) continue; var v = PJ.unvec(px, (j + 0.5) * st); if (!v) continue; hpix(v[0], v[1], v[2]);
+      var X = hpX * N - 0.5, Y = hpY * N - 0.5, x0 = Math.floor(X), y0 = Math.floor(Y), fx = X - x0, fy = Y - y0, x1 = Math.min(N - 1, x0 + 1), y1 = Math.min(N - 1, y0 + 1), F = hpF * N; x0 = Math.max(0, x0); y0 = Math.max(0, y0);      // between the pixels of a face
+      var a = (A[(F + y0) * N + x0] * (1 - fx) + A[(F + y0) * N + x1] * fx) * (1 - fy) + (A[(F + y1) * N + x0] * (1 - fx) + A[(F + y1) * N + x1] * fx) * fy;
+      if (a > 0.5) d[(j * sw + i) * 4 + 3] = 0.8 * a;
+    }
+    cv.getContext('2d').putImageData(g.gwId, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st); return true;
+  };
   P._trDraw = function (g, ctx, proj, w, h) {
     if (!g.tr) return; var PJ = g.P, sel = g.gwSel.value, one = sel !== 'year' && sel !== 'all';
     var gws = this._trGws(g), grbs = this._trGrbs(g);
-    ctx.save(); var many = gws.length > 15;
+    ctx.save(); var many = gws.length > 15, heat = false; if (one && gws.length) { this._gwHeatLoad(g, gws[0]); heat = this._gwHeatDraw(g, ctx, gws[0], w, h); }
     gws.forEach(function (e) {
       var f = new Path2D(), o = new Path2D(), vis = true;
       (e.c50 || []).forEach(function (r) { var pts = []; for (var k = 0; k < r.length; k += 2) { var q = proj(r[k], r[k + 1]); if (!q[2]) { vis = false; return; } pts.push(q); }
         if (!vis || !pts.length) return; f.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (q) { f.lineTo(q[0], q[1]); }); f.closePath(); });
       (e.c90 || []).forEach(function (r) { ringPath(o, r, proj, w, true); });
-      ctx.globalAlpha = one ? 1 : 0.8; ctx.fillStyle = rgba(GW_COL, one ? 0.28 : 0.12); if (vis && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
+      ctx.globalAlpha = one ? 1 : 0.8; ctx.fillStyle = rgba(GW_COL, one ? 0.28 : 0.12); if (vis && !heat && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
       ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 1.6 : 1; ctx.stroke(o);
-      if (PJ.mode !== 'globe') { ctx.setLineDash([2, 2]); var o5 = new Path2D(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.stroke(o5); ctx.setLineDash([]); }
+      if (heat || PJ.mode !== 'globe') { ctx.setLineDash([2, 2]); var o5 = new Path2D(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.stroke(o5); ctx.setLineDash([]); }
     });
     ctx.globalAlpha = 1; ctx.fillStyle = GRB_COL; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 0.8; g.trPts = [];
     grbs.forEach(function (x) {
@@ -2132,23 +2489,42 @@
     if (best) return { grb: best };
     var gws = this._trGws(g); if (!gws.length) return null;
     var pp = this._globeUnproj(g, x, y); if (!pp) return null;
-    var hit = gws.filter(function (e) { return (e.c90 || []).some(function (r) { return ringHas(r, pp[0], pp[1]); }); });
+    var hit = gws.filter(function (e) { return gwIn(e, pp[0], pp[1]); });
     return hit.length ? { gws: hit.sort(function (a, b) { return b.tm - a.tm; }), pos: pp } : null;
   };
-  P._trHit = function (g, x, y) {
-    var at = this._trAt(g, x, y); if (!at) return null; if (at.grb) return this._trGrbText(g, at.grb);
-    var hit = at.gws, e = hit[0];
-    return e.id + ' · ' + utcMin(e.tm) + (e.cls ? ' · ' + this._gwClass(e) : '') + (e.dist ? ' · ' + Math.round(e.dist[0]) + ' ± ' + Math.round(e.dist[1]) + ' Mpc' : '') +
-      (e.z && e.z[0] ? ' · z ' + e.z[0].toFixed(3) + ' (' + (e.z[1] || 0).toFixed(3) + '–' + (e.z[2] || 0).toFixed(3) + ', Planck 2018)' : '') +
-      ' · 90 %: ' + Math.round(e.a90) + ' deg², 50 %: ' + Math.round(e.a50) + ' deg²' + (e.props && e.props.HasNS != null ? ' · NS ' + Math.round(e.props.HasNS * 100) + ' %' : '') + (hit.length > 1 ? ' · ' + hit.length + ' events here' : '');
+  P._gwText = function (hit, here) {                                                              // newest first
+    var e = hit[0];
+    return e.id + ' \u00b7 ' + utcMin(e.tm) + (e.cls ? ' \u00b7 ' + this._gwClass(e) : '') + (here && here.r ? ' \u00b7 here ' + here.r : gwRange(e)) + (hit.length > 1 ? ' \u00b7 ' + hit.length + ' events here' : '');
   };
-  function ringHas(r, ra, dec) {                                           // point in ring (tangent plane at the point; rings are small or the test is rough)
-    var n = r.length / 2, kc = Math.cos(dec * D2R), ins = false;
-    for (var a = 0, b = n - 1; a < n; b = a++) {
-      var xa = ((r[2 * a] - ra + 540) % 360 - 180) * kc, ya = r[2 * a + 1] - dec, xb = ((r[2 * b] - ra + 540) % 360 - 180) * kc, yb = r[2 * b + 1] - dec;
-      if ((ya > 0) !== (yb > 0) && 0 < (xb - xa) * (0 - ya) / (yb - ya) + xa) ins = !ins;
+  function gwProb(p) { p *= 100; return (p >= 1 ? p.toFixed(1) : p >= 0.001 ? p.toPrecision(2) : '< 0.001') + ' % per deg\u00b2'; }
+  function gwRange(e) {                                                                     // distance and redshift as ranges (mean \u00b1 1 sigma)
+    return (e.dist ? ' \u00b7 ' + Math.max(0, Math.round(e.dist[0] - e.dist[1])) + '\u2013' + Math.round(e.dist[0] + e.dist[1]) + ' Mpc' : '') + (e.z && e.z[2] ? ' \u00b7 z ' + (e.z[1] || 0).toFixed(2) + '\u2013' + e.z[2].toFixed(2) : '');
+  }
+  function gwDetails(e) {                                                                   // the lines of the popup
+    var L = [(e.gwtc ? e.id + ' \u00b7 ' : '') + utcMin(e.tm) + (e.instruments && e.instruments.length ? ' \u00b7 ' + e.instruments.join(', ') : '')], c = e.cls || {};
+    var k = Object.keys(c).filter(function (n) { return c[n] >= 0.01; }).sort(function (a, b) { return c[b] - c[a]; }).map(function (n) { return n + ' ' + Math.round(c[n] * 100) + ' %'; }); if (e.props && e.props.HasNS >= 0.01) k.push('with a neutron star ' + Math.round(e.props.HasNS * 100) + ' %');
+    if (k.length) L.push(k.join(' \u00b7 ')); var d = gwRange(e).slice(3); if (d) L.push(d); if (e.a90) L.push('90 % region ' + Math.round(e.a90) + ' deg\u00b2' + (e.a50 ? ', 50 % ' + Math.round(e.a50) + ' deg\u00b2' : '')); return L;
+  }
+  // inside the 90 % region? Crossings of its outlines (holes included) on the way along the meridian to a pole. Which pole, and whether it lies inside: what gives the
+  // known area best (an outline may run through one of the poles)
+  function gwIn(e, ra, dec) {
+    if (!e.c90 || !e.c90.length) return false;
+    if (!e.ref) {
+      var best = 1e9; [[-1, 0], [-1, 1], [1, 0], [1, 1]].forEach(function (R) {
+        var n = 0, m = 0; for (var z = -0.975; z < 1; z += 0.05) for (var l = 4; l < 360; l += 9) { m++; if (gwCross(e, l, Math.asin(z) * R2D, R[0]) !== R[1]) n++; }
+        var d = Math.abs(n / m * 41253 - e.a90); if (d < best) { best = d; e.ref = R; }
+      });
     }
-    return ins;
+    return gwCross(e, ra, dec, e.ref[0]) !== e.ref[1];
+  }
+  function gwCross(e, ra, dec, side) {                                     // 0 or 1: even or odd number of crossings
+    var c = 0; e.c90.forEach(function (r) {
+      for (var a = 0, b = r.length - 2; a < r.length; b = a, a += 2) {
+        var x = (r[b] - ra + 540) % 360 - 180, y = (r[a] - ra + 540) % 360 - 180; if ((x > 0) === (y > 0) || Math.abs(x - y) > 180) continue;
+        if ((r[b + 1] + (r[a + 1] - r[b + 1]) * x / (x - y) - dec) * side > 0) c ^= 1;
+      }
+    });
+    return c;
   }
   P._trObjs = function (g) {
     var self = this; if (!g.tr) { this._trLoad(g).then(function () { if (g.twRes && g.twRes.cls === 'grb') self._globeTilesList(g, 'grb'); }); return []; }
@@ -2368,7 +2744,7 @@
       var s = sk[0], k = sk[1], lb = el('label', 'eus-gp', g.rsdSv), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = R.son[k]; cb.dataset.layer = 'rsd-sv-' + s;
       if (/^DEEP_/.test(s)) (grp = grp || el('span', 'eus-rgrp', g.rsdSv)).appendChild(lb);        // the deep fields sit together in a group, right of EWS
       cb.style.setProperty('--c', RSD_COLORS[s] || '#9aa4ae'); el('span', '', lb, RSD_LABELS[s] || s); lb.title = s + ': ' + n[k] + ' fields';
-      self._hlOn(g, lb, 'rsd-sv-' + s);
+      self._hlHover(g, lb, cb, 'hlx', 'rsd-sv-' + s);
       cb.addEventListener('change', function () { R.son[k] = cb.checked; self._globeDraw(); });
     });
   };
@@ -2427,7 +2803,7 @@
     var R = g.rsd; if (!R || !(g.rsdOn.fields || g.rsdOn.depth)) return;
     var PJ = g.P, v0 = PJ.cull.v[0], v1 = PJ.cull.v[1], v2 = PJ.cull.v[2], t = g.rsdT;
     var vmin = PJ.mode === 'globe' ? Math.cos(Math.min(Math.PI / 2, Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R0)) + 1.2 * D2R)) : -2;
-    function quad(G, i, c) { var k = 8 * i, a = proj(G.cor[k], G.cor[k + 1]), b = proj(G.cor[k + 2], G.cor[k + 3]), d = proj(G.cor[k + 4], G.cor[k + 5]), e = proj(G.cor[k + 6], G.cor[k + 7]);
+    function quad(G, i, c) { var k = 12 * i, K = G.cvec, a = PJ.pve(K[k], K[k + 1], K[k + 2]), b = PJ.pve(K[k + 3], K[k + 4], K[k + 5]), d = PJ.pve(K[k + 6], K[k + 7], K[k + 8]), e = PJ.pve(K[k + 9], K[k + 10], K[k + 11]);
       if (!(a[2] && b[2] && d[2] && e[2]) || !PJ.quadOk([a, b, d, e])) return false; c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.lineTo(a[0], a[1]); return true; }
     function seen(G, i) { return G.vec[3 * i] * v0 + G.vec[3 * i + 1] * v1 + G.vec[3 * i + 2] * v2 >= vmin; }
     if (g.rsdOn.depth) {
@@ -2627,13 +3003,15 @@
     '.eus-dg-left{display:block;top:0;bottom:0;left:0;width:330px;max-width:40%}.eus-dg-right{display:block;top:0;bottom:0;right:0;width:330px;max-width:40%}' +
     '.eus-dock-left .eus-ctl{order:-1;border-left:0;border-right:1px solid #ffffff20}.eus-dock-top .eus-ctl{order:-1;border-top:0;border-bottom:1px solid #ffffff20}' +
     '.eus-cols,.eus-mcol,.eus-msec{display:contents}.eus-mcol>*{flex:0 0 auto}.eus-rsdt{order:1}.eus-msec .eus-sec{order:2}.eus-ctl>.eus-gleg{order:3}' +
-    '.eus-mc .eus-ctl{overflow:hidden}.eus-mc .eus-cols{display:grid;flex:0 1 auto;min-height:0;grid-template-rows:minmax(0,1fr)}.eus-mc .eus-mcol{display:block;min-width:0}' +
-    '.eus-mc3 .eus-cols{grid-template-columns:1fr 1fr 1.15fr}.eus-mc4 .eus-cols{grid-template-columns:1fr 1fr 1.15fr 1fr}.eus-mc4 .eus-mcol,.eus-mc3 .eus-cols>*{overflow-x:hidden;overflow-y:auto}.eus-mc3 .eus-msec{display:block}' +
-    '.eus-mc2 .eus-cols{grid-template-columns:1fr 1fr;grid-template-rows:auto auto;overflow-y:auto}.eus-mc2 .eus-msec{display:block;grid-column:2;grid-row:1/3;min-width:0}' +
-    '.eus-mc .eus-cols>*+*,.eus-mc4 .eus-msec>*{border-left:1px solid #ffffff20}.eus-mc2 .eus-cols>.eus-mcol{border-left:0}.eus-mc:not(.eus-mc2) .eus-mcol:not(.eus-msec *)>:first-child,.eus-mc .eus-msec>:first-child>:first-child,.eus-mc4 .eus-msec>.eus-mcol>:first-child{border-top:0}' +
-    '.eus-cols,.eus-mcol,.eus-msec{scrollbar-width:thin;scrollbar-color:#6b7785 #ffffff10}' +
+    '.eus-mopen,.eus-sech2{display:none}.eus-mc .eus-ctl{overflow:hidden}.eus-mc .eus-cols{display:grid;flex:0 1 auto;min-height:0;grid-template-rows:minmax(0,1fr)}.eus-mc .eus-mcol,.eus-mc .eus-msec{display:block;min-width:0;overflow-x:hidden;overflow-y:auto}' +
+    '.eus-mc3 .eus-cols{grid-template-columns:1fr 1fr 190px}.eus-mc3 .eus-some{grid-template-columns:minmax(230px,1fr) minmax(294px,1fr) 134px minmax(0,2.6fr)}' +
+    '.eus-mc2 .eus-cols{grid-template-columns:1fr 190px;grid-template-rows:auto minmax(0,1fr)}.eus-mc2 .eus-some{grid-template-columns:minmax(294px,1fr) 130px minmax(0,1.3fr)}.eus-mc2 .eus-msec{grid-column:2;grid-row:1/3}.eus-mc2 .eus-mopen{grid-column:3;grid-row:1/3}' +
+    '.eus-mc .eus-some>.eus-mopen{display:flex;min-width:0;overflow-x:auto;overflow-y:hidden}.eus-mopen>.eus-secb.eus-open{display:block;flex:1 1 205px;min-width:205px;box-sizing:border-box;overflow-x:hidden;overflow-y:auto}.eus-mopen>.eus-secb[data-section=euclid]{flex:1.4 1 280px;min-width:280px}' +
+    '.eus-mopen .eus-sech2{display:block;padding:5px 10px 2px;font-size:12px;font-weight:600}.eus-mopen>.eus-secb>.eus-gpar,.eus-mopen>.eus-secb>.eus-gtw{padding-left:10px}.eus-mopen>.eus-secb+.eus-secb{border-left:1px solid #ffffff20}' +
+    '.eus-mc .eus-cols>*+*{border-left:1px solid #ffffff20}.eus-mc2 .eus-cols>.eus-mcol{border-left:0}.eus-mc3 .eus-mcol>:first-child,.eus-mc .eus-msec>:first-child{border-top:0}' +
+    '.eus-cols,.eus-mcol,.eus-msec,.eus-mopen,.eus-mopen>.eus-secb{scrollbar-width:thin;scrollbar-color:#6b7785 #ffffff10}' +
     '.eus-wide .eus-ctl .eus-gsr{flex-wrap:wrap}.eus-ctl .eus-ghint{margin-left:0;white-space:normal}.eus-noctl .eus-ctl{display:none}.eus-dctl{font-size:17px!important}.eus-under{flex:0 0 auto}.eus-gtwe{display:inline-flex;align-items:center;gap:4px}.eus-gtwe input.eus-gfi{width:44px}.eus-rsv{display:contents}.eus-rsdt{align-items:center}.eus-rsds{flex:1 1 160px;min-width:100px;accent-color:#5fa8ff}.eus-rsdt input.eus-rsdd{width:auto;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}' +
-    '.eus-misnow{white-space:pre-line}.eus-trwin{width:52px;margin:0 3px}.eus-trnote{position:absolute;left:8px;top:24px;max-width:min(460px,80%);background:rgba(20,26,36,.94);border:1px solid #ffd34d;border-radius:6px;padding:6px 9px;color:#e6e9ef;font-size:12px;z-index:5}.eus-trh{font-weight:600;color:#ffd34d;display:flex;gap:8px;justify-content:space-between}.eus-trx{background:none;border:0;color:#9fb0c3;cursor:pointer;font-size:15px;line-height:1;padding:0}.eus-tri{cursor:pointer;padding:2px 0}.eus-tri:hover{color:#ffd34d;text-decoration:underline}.eus-trn{display:block;margin-top:4px;color:#9fb0c3;font-size:11px}.eus-stale span{color:#f0b040}.eus-misp{width:150px}.eus-misf{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eus-rsdn:hover{color:#fff}.eus-rsdn{cursor:pointer;padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.eus-misnow{white-space:pre-line}.eus-trwin{width:52px;margin:0 3px}.eus-trnote{position:absolute;left:8px;top:24px;max-width:min(460px,80%);background:rgba(20,26,36,.94);border:1px solid #ffd34d;border-radius:6px;padding:6px 9px;color:#e6e9ef;font-size:12px;z-index:5}.eus-trh{font-weight:600;color:#ffd34d;display:flex;gap:8px;justify-content:space-between}.eus-trx{background:none;border:0;color:#9fb0c3;cursor:pointer;font-size:15px;line-height:1;padding:0}.eus-tri{cursor:pointer;padding:2px 0}.eus-tri:hover{color:#ffd34d;text-decoration:underline}.eus-trn{display:block;margin-top:4px;color:#9fb0c3;font-size:11px}.eus-stale span{color:#f0b040}.eus-misp{flex:1 1 200px;min-width:150px}.eus-misf{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eus-rsdn:hover{color:#fff}.eus-rsdn{cursor:pointer;padding:3px 10px;border-top:1px solid #ffffff20;color:#e8eef5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.eus-panel .eus-dh{cursor:default}.eus-panel .eus-dt{font-weight:600}' +
     '.eus-globe .eus-db{padding:0;overflow:hidden;position:relative;background:#05070a}' +
     '.eus-gcv{display:block;width:100%;height:100%;cursor:default;touch-action:none}' +
@@ -2647,7 +3025,7 @@
     '.eus-gqb:hover{border-color:#28dcff}' +
     '.eus-gtw{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid #ffffff20;color:#b9c0c9}' +
     '.eus-gtw .eus-gtws{flex:1 1 130px;font-size:11px;padding:2px 4px}.eus-gtw{font-size:11px}.eus-gtw>span:first-child{font-weight:600;color:#8fa3b8}' +
-    '.eus-gtwm{flex:1 1 120px;color:#ff7ad9}' +
+    '.eus-gtwm{flex:1 1 120px;color:#ff7ad9}.eus-misf .eus-gtwm{flex:1 0 100%}.eus-misf .eus-gtwm:empty{display:none}' +
     '.eus-gtl{max-height:none;min-height:min(150px,30vh);flex:0 1 auto;overflow:auto;border-bottom:1px solid #ffffff20;font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#b9c0c9}' +
     '.eus-gtt{border-collapse:collapse;width:100%}' +
     '.eus-gtt th{position:sticky;top:0;background:#0e141b;text-align:left;font-weight:600;color:#8fa3b8;padding:1px 10px}' +
@@ -2678,7 +3056,7 @@
     '.eus-sec{border-top:1px solid #ffffff20}.eus-sech{display:flex;align-items:center;gap:6px;padding:5px 10px;cursor:pointer;font-size:12px;user-select:none;-webkit-user-select:none}.eus-sech:hover{background:#ffffff0c}.eus-seca{width:10px;color:#8fa3b8}' +
     '.eus-sect{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:600;color:#d0d6dd;cursor:pointer}.eus-secn{margin-left:auto;color:#8fa3b8;font-size:11px}.eus-secb{display:none;padding-bottom:4px}.eus-open>.eus-secb{display:block}.eus-open>.eus-sech{background:#ffffff08}' +
     '.eus-secb>.eus-gpar,.eus-secb>.eus-gtw{border-top:0;padding:4px 10px 4px 26px}.eus-secb>.eus-missay{color:#8fa3b8;padding-top:0}.eus-secb>.eus-missay:empty{display:none}.eus-secb>.eus-gtl{max-height:320px;border-top:1px solid #ffffff20}.eus-stale .eus-sect{color:#f0b040}' +
-    '.eus-misf .eus-misfb{flex:1 0 200px;min-width:0;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eus-misfl{flex-basis:100%;max-height:220px;overflow-y:auto;border:1px solid #ffffff30;border-radius:4px;background:#0b1118}' +
+    '.eus-misf .eus-misfb{flex:1 1 180px;min-width:0;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eus-misfl{flex-basis:100%;max-height:220px;overflow-y:auto;border:1px solid #ffffff30;border-radius:4px;background:#0b1118}' +
     '.eus-misfl button{display:block;width:100%;text-align:left;background:none;border:0;padding:3px 8px;color:#d0d6dd;font:11px sans-serif;cursor:pointer}.eus-misfl button:hover,.eus-misfl button:focus{background:#28dcff22;outline:none}.eus-misfl .eus-on{color:#ffe08c}' +
     '.eus-gview{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px 10px}.eus-gvf{display:flex;flex-direction:column;gap:2px;min-width:0}.eus-gvf select{width:100%}.eus-gview .eus-gtwin{grid-column:1/-1}' +
     '.eus-gov{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px}.eus-gov .eus-gmh{grid-column:1/-1}.eus-gsrc{display:block}.eus-gtog{column-gap:12px}.eus-gsrc .eus-gtog{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:3px 10px;margin-top:3px}' +

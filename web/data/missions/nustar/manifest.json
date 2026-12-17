@@ -2,12 +2,12 @@
  "mission": "nustar",
  "name": "NuSTAR",
  "color": "#7ee081",
- "updated": "2026-12-15T19:08Z",
+ "updated": "2026-12-16T22:56Z",
  "sources": [
   "HEASARC numaster, https://heasarc.gsfc.nasa.gov"
  ],
  "labels": {
-  "prog": "",
+  "prog": "proposal",
   "obs": "obs"
  },
  "chunks": [
@@ -23,98 +23,98 @@
    "n": 477,
    "t0": 56294.1813,
    "t1": 56657.9904,
-   "hash": "c682fbcc7afb"
+   "hash": "c2e5fe57d251"
   },
   {
    "file": "2014.json",
    "n": 415,
    "t0": 56658.9383,
    "t1": 57022.7681,
-   "hash": "3097359142d0"
+   "hash": "aa59367be5b9"
   },
   {
    "file": "2015.json",
    "n": 409,
    "t0": 57024.1397,
    "t1": 57387.8654,
-   "hash": "b06c4d0a666c"
+   "hash": "c9ee4aac7d12"
   },
   {
    "file": "2016.json",
    "n": 385,
    "t0": 57388.5355,
    "t1": 57753.7751,
-   "hash": "4588b5bd4423"
+   "hash": "01e0443b0c52"
   },
   {
    "file": "2017.json",
    "n": 637,
    "t0": 57754.2473,
    "t1": 58117.8793,
-   "hash": "8ae0421ff1ce"
+   "hash": "a970ebf66108"
   },
   {
    "file": "2018.json",
    "n": 447,
    "t0": 58120.348,
    "t1": 58483.9001,
-   "hash": "f20797878e87"
+   "hash": "45283cd19a90"
   },
   {
    "file": "2019.json",
    "n": 398,
    "t0": 58484.4348,
    "t1": 58847.348,
-   "hash": "102a820608ec"
+   "hash": "79c6d10cae28"
   },
   {
    "file": "2020.json",
    "n": 414,
    "t0": 58849.7855,
    "t1": 59211.9869,
-   "hash": "a5398c849837"
+   "hash": "aa8c6b8a8e87"
   },
   {
    "file": "2021.json",
    "n": 363,
    "t0": 59215.2057,
    "t1": 59578.7821,
-   "hash": "bb3882a60249"
+   "hash": "a24bcdc8073d"
   },
   {
    "file": "2022.json",
    "n": 416,
    "t0": 59580.4487,
    "t1": 59944.6848,
-   "hash": "42e34b724021"
+   "hash": "8829e440dea1"
   },
   {
    "file": "2023.json",
    "n": 505,
    "t0": 59945.1501,
    "t1": 60309.6119,
-   "hash": "738862744e36"
+   "hash": "dc8e83512688"
   },
   {
    "file": "2024.json",
    "n": 458,
    "t0": 60312.4696,
    "t1": 60674.6293,
-   "hash": "c5e8b54ae710"
+   "hash": "23e135b31867"
   },
   {
    "file": "2025.json",
    "n": 466,
    "t0": 60678.0876,
    "t1": 61040.6084,
-   "hash": "d7e8a44da6ea"
+   "hash": "32864ce7fa4f"
   },
   {
    "file": "2026.json",
    "n": 421,
    "t0": 61041.6119,
    "t1": 61379.8827,
-   "hash": "d2d5b174719f"
+   "hash": "8cc46a7393c5"
   },
   {
    "file": "planned.json",
@@ -123,5 +123,18 @@
    "hash": "57d3d58d6b6c"
   }
  ],
- "fields": []
+ "fields": [],
+ "pis": {
+  "file": "pis.json",
+  "hash": "313d05ba351e",
+  "n": 564
+ },
+ "schedule": {
+  "file": "schedule.json",
+  "hash": "73ea9f4780fb",
+  "n": 6,
+  "end": 61397.33333,
+  "end_iso": "2026-12-23 08:00",
+  "source": "https://nustarsoc.caltech.edu/NuSTAR_Public/NuSTAROperationSite/Schedule.php"
+ }
 }
