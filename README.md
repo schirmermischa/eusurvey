@@ -1,6 +1,6 @@
-# eusurvey
+# Space from space
 
-An embeddable sky globe for the Euclid survey: survey tiles on the sky, target selection,
+An embeddable sky globe (package and file name: `eusurvey`) for the Euclid survey: survey tiles on the sky, target selection,
 search and catalogue layers, and (planned) the Euclid reference survey, i.e. what Euclid observes when.
 
 Status: early. The first milestone (0.1) extracts the sky map ("globe") of
@@ -64,7 +64,7 @@ MIT
 
 ## Gaia DR4 background
 
-"Gaia DR4 sky" in the Maps row puts the Gaia DR4 all-sky image behind the map, in place of the shaded Milky Way and
+"Gaia DR4" in the Maps row puts the Gaia DR4 all-sky image behind the map, in place of the shaded Milky Way and
 Magellanic Clouds: `web/data/gaia_dr4.jpg` (4096 × 2048, 1.2 MB) when switched on, and `gaia_dr4_8k.jpg`
 (8192 × 4096, 4.9 MB) once the view is zoomed in further than the first one resolves (`gaiaHi: false` never loads it).
 Credit: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO (see `web/data/CREDITS.md`).
@@ -90,12 +90,23 @@ centre the view on the current pointing, which the map marks with a small Euclid
 
 ## Other missions
 
-The menu has one container per survey below the global settings, sources and the date ("Until", for all surveys): Euclid,
-Roman, JWST, X-ray (XMM-Newton, Chandra, NuSTAR) and HST. A click on the name unfolds it; several can be open, and the
+**Mouse.** Left: drag turns the globe, a click selects. Right, dragged: a ruler, the great circle between two points with its length (until the
+next left click); right click on a symbol copies its coordinates; the browser's own menu is switched off over the map. Middle: a lasso, freehand when
+dragged or a polygon by clicks. It collects the identifiers of everything drawn inside: Euclid tiles and observations, proposals and
+observations of the other missions (JWST as program:observation; HST has proposals only), the planned Roman surveys, GRBs, GW events, streams and the
+deep-sky sources, not the stars. Filters, the date and the checkboxes count. Tiles, observations and sources are in if their centre is, regions
+(Roman, GW, streams) if they overlap. All of it goes to the clipboard, one line per kind (only tiles: the bare numbers); the panel copies
+single kinds and saves a table (CSV). The `selection` event carries the same groups.
+
+The menu has one container per survey below the global settings, sources and the date ("From" and "Until", for all surveys): Euclid,
+Roman, JWST, XMM-Newton, Chandra, NuSTAR and HST. A click on the name unfolds it; several can be open, and the
 browser remembers which. The checkbox in the header switches all of the survey off and back on as it was; folded, the
 header shows how many parts are on. With the menu docked at the top or bottom, the containers unfold sideways, each into a
 column of its own to the right of the list (from 620 pixels of width on). The list is `SECTIONS` in `web/eusurvey.js`: order, names, colours, and the
 missions in each container.
+"Until" is the date shown: observed up to it, planned after it. "From" is where the slider and the animation start (they end four years
+from today; the Euclid reference survey ends on 2030-01-02); it hides nothing. Its default, 1993-12-18, is the first HST observation in our files, five days after the servicing mission
+that corrected the optics. Played from "now", the animation starts at "From"; paused, it goes on from the date shown.
 
 JWST, HST, XMM-Newton, Chandra and NuSTAR show their observations, Roman its planned coverage. Unfolding a container (or ticking it) loads its data; choosing a survey or a proposal switches its mission on. A checkbox's tooltip gives the date of its data; it turns amber
 when the data are more than two weeks old.
@@ -104,7 +115,7 @@ when the data are more than two weeks old.
 executed ones (from MAST), merged per observation and instrument, about 18,000 footprints in monthly files
 (3 MB, 1 MB compressed). Pointings up to the date of the time slider are filled; later and planned ones appear, as outlines,
 only for a chosen survey or proposal. The "Survey" menu picks named surveys (NEXUS, NEP Time-Domain Field, COSMOS-Web, PRIMER, JADES, ...; listed
-in `python/eusurvey/jwst_fields.py`; a survey spread over several areas gets one entry per area); the field below it takes any proposal numbers in the data and names of principal investigators (also for HST and X-ray; `1727, Casey` or `Casey, Caitlin`), and names those it does not have;
+in `python/eusurvey/jwst_fields.py`; a survey spread over several areas gets one entry per area); the field below it takes any proposal numbers in the data and names of principal investigators (every mission container has this field; `1727, Casey` or `Casey, Caitlin`), and names those it does not have;
 only their observations of the container's missions are then drawn, until the field is emptied (a named survey is highlighted among the others),
 each place marked by a ring of fixed size (dashed: still to be observed) as long as the footprint is smaller than the ring;
 a name is looked for as a whole word first, else anywhere in the names, without regard to case and accents (`pis.json` in each mission's folder; Chandra's table has last names only);
@@ -124,6 +135,10 @@ As for JWST, a line under the map says where each of them observes at the date, 
 drawings). That comes from the published schedules (`python/eusurvey/schedules.py`), not from telemetry: STScI's weekly
 timelines for Hubble (target positions from the public phase 2 files; none for moving targets and internal
 calibrations), ESA's short-term schedule for XMM-Newton, the CXC's for Chandra and the SOC's for NuSTAR.
+The field of view there is outlined in white, with the icon beside it when zoomed in: the archive's footprint where there is one, else
+the nominal field (`FOV` in `web/eusurvey.js`): XMM-Newton and Chandra as circles, NuSTAR and HST as squares turned by the direction to the
+Sun, which fixes their roll (NuSTAR to 0.5 degrees; HST within about 7 degrees for two visits in three). If an HST visit uses several
+instruments, the largest field is drawn, centred on the target.
 
 While the globe turns or zooms with more than 20 degrees in view, footprints smaller than a few pixels are drawn as
 dots or small ellipses (never those of Euclid and Roman, nor chosen or elongated ones); the exact outlines are back as soon as it rests.
