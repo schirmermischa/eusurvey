@@ -1,4 +1,4 @@
-# Space from space
+# The Universe from space
 
 An embeddable sky globe (package and file name: `eusurvey`) for the Euclid survey: survey tiles on the sky, target selection,
 search and catalogue layers, and (planned) the Euclid reference survey, i.e. what Euclid observes when.
@@ -63,7 +63,8 @@ the files the widget reads; run them from the repository after each new RSD:
     eusurvey depth -j 24             # -> web/data/depth.bin: per DR1 tile and field, the area with >= N exposures (N = 1..16)
 
 Footprints are 0.709 x 0.787 deg rectangles centred on the commanded attitude, the 0.709 deg side along the position
-angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" row (in the "Euclid" container) shows the fields
+angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" part of the "Euclid" container (its title gives the date shown, or "now";
+"EDS" is EDF-N, EDF-S and EDF-F together) shows the fields
 (observed at the chosen date; with "Planned", off by default, also the later ones), the exposure depth up to the date, a date slider with playback, and "Now":
 the pointing Euclid is executing at this moment. "Tiles with" > "Exposures" lists DR1 tiles with at least N exposures
 over a chosen fraction of their area. `rsd.bin` and `depth.bin` are not in git.
@@ -76,7 +77,7 @@ MIT
 
 ## Gaia DR4 background
 
-"Gaia DR4" in the Maps row puts the Gaia DR4 all-sky image behind the map, in place of the shaded Milky Way and
+"Gaia" under Overlays puts the Gaia DR4 all-sky image behind the map, in place of the shaded Milky Way and
 Magellanic Clouds: `web/data/gaia_dr4.jpg` (4096 × 2048, 1.2 MB) when switched on, and `gaia_dr4_8k.jpg`
 (8192 × 4096, 4.9 MB) once the view is zoomed in further than the first one resolves (`gaiaHi: false` never loads it).
 Credit: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO (see `web/data/CREDITS.md`).
@@ -103,7 +104,7 @@ centre the view on the current pointing, which the map marks with a small Euclid
 ## Other missions
 
 **Mouse.** Left: drag turns the globe, a click selects. Right, dragged: a ruler, the great circle between two points with its length (until the
-next left click); right click on a symbol copies its coordinates; the browser's own menu is switched off over the map. Middle: a lasso, freehand when
+next left click); right click copies the coordinates (RA, Dec in decimal degrees) of the symbol under the pointer, or of the position; the browser's own menu is switched off over the map. Middle: a lasso, freehand when
 dragged or a polygon by clicks. It collects the identifiers of everything drawn inside: Euclid tiles and observations, proposals and
 observations of the other missions (JWST as program:observation; HST has proposals only), the planned Roman surveys, GRBs, GW events, streams and the
 deep-sky sources, not the stars. Filters, the date and the checkboxes count. Tiles, observations and sources are in if their centre is, regions
@@ -113,12 +114,17 @@ single kinds and saves a table (CSV). The `selection` event carries the same gro
 The menu has one container per survey below the global settings, sources and the date ("From" and "Until", for all surveys): Euclid,
 Roman, JWST, XMM-Newton, Chandra, NuSTAR and HST. A click on the name unfolds it; several can be open, and the
 browser remembers which. The checkbox in the header switches all of the survey off and back on as it was; folded, the
-header shows how many parts are on. With the menu docked at the top or bottom, the containers unfold sideways, each into a
+header shows how many parts are on. Nothing of a mission is drawn or listed while it is off, also not its current pointing and its "now" line. With the menu docked at the top or bottom, the containers unfold sideways, each into a
 column of its own to the right of the list (from 620 pixels of width on). The list is `SECTIONS` in `web/eusurvey.js`: order, names, colours, and the
 missions in each container.
+In the Euclid container, "Data release tiles from" chooses the releases (each contains the earlier ones, so all DR1 tiles are also in DR2 and DR3) and, indented
+below, the sub-surveys. A release ticked while no sub-survey is ticked switches all of them on. SXDS and VVDS appear with DR2; no tiles are
+known for them yet, so their reference-survey fields are drawn.
+Deep tiles (numbers 101..., 17') lie on top of the wide ones (102..., 32'), when drawn, highlighted, hovered and clicked.
 "Until" is the date shown: observed up to it, planned after it. "From" is where the slider and the animation start (they end four years
 from today; the Euclid reference survey ends on 2030-01-02); it hides nothing. Its default, 1993-12-18, is the first HST observation in our files, five days after the servicing mission
-that corrected the optics. Played from "now", the animation starts at "From"; paused, it goes on from the date shown.
+that corrected the optics. Played from "now", the animation starts at "From"; paused, it goes on from the date shown. Its speed (1 hour to 3 years per second, default
+1 year) is chosen next to the play button and remembered.
 
 JWST, HST, XMM-Newton, Chandra and NuSTAR show their observations, Roman its planned coverage. Unfolding a container (or ticking it) loads its data; choosing a survey or a proposal switches its mission on. A checkbox's tooltip gives the date of its data; it turns amber
 when the data are more than two weeks old.

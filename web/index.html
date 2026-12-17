@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Space from space</title>
+<title>The Universe from space</title>
 <style>
   body { margin: 0; padding: 16px; background: #10151b; color: #d5dbe3; font: 14px/1.4 system-ui, sans-serif; }
   #log { font: 12px ui-monospace, monospace; color: #9fb0c3; margin-top: 8px; min-height: 1.4em; }
@@ -13,7 +13,7 @@
 
 <div id="sky" data-eusurvey data-skymap="data/skymap.json" style="height:calc(100vh - 40px);min-height:480px"></div>
 <div id="log"></div>
-<script src="eusurvey.js?v=125d220511"></script>
+<script src="eusurvey.js?v=a721048f19"></script>
 <script>
   var box = document.getElementById('sky'), log = document.getElementById('log');
   box.addEventListener('eusurvey:tileclick', function (e) { log.textContent = e.detail.tile ? 'tile ' + e.detail.tile + ' (' + e.detail.survey + ')' : ''; });
