@@ -65,7 +65,7 @@ the files the widget reads; run them from the repository after each new RSD:
 Footprints are 0.709 x 0.787 deg rectangles centred on the commanded attitude, the 0.709 deg side along the position
 angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" part of the "Euclid" container (its title gives the date shown, or "now";
 "EDS" is EDF-N, EDF-S and EDF-F together) shows the fields
-(EWS below, EDS on it, Calibration on top; observed at the chosen date; with "Planned", off by default, also the later ones; "Ice age", off by default: the observations between the two decontaminations, from 2024-03-21 to 2024-06-06, which are otherwise not shown; the 108 planned until 2024-06-12 that were never executed, `NOT_EXECUTED`, and calibration blocks with the shutter closed, `CLOSED` in `python/eusurvey/rsd.py`, are never shown or counted), the number of pointings at each position up to the date ("# pointings", all surveys whatever boxes are ticked; never with those of the ice age, `ICE_AGE` in `python/eusurvey/rsd.py`), a date slider with playback, and "Now":
+(EWS below, EDS on it, Calibration on top; observed at the chosen date; with "Planned", off by default, also the later ones; "Ice age", off by default: the observations between the two decontaminations, from 2024-03-21 to 2024-06-06, which are otherwise not shown; the 108 planned until 2024-06-12 that were never executed, `NOT_EXECUTED`, and calibration blocks with the shutter closed, `CLOSED` in `python/eusurvey/rsd.py`, are never shown or counted), the number of pointings at each position up to the date ("# pointings", all surveys whatever boxes are ticked, with the sources other than streams and GW on top of it in brighter colours; never with those of the ice age, `ICE_AGE` in `python/eusurvey/rsd.py`), a date slider with playback, and "Now":
 the pointing Euclid is executing at this moment. "Observations with" (below the
 spacecraft) lists the observations of every ticked telescope that contain an object of a class (planetary nebulae, galaxy clusters, GRBs, ...), as they
 are shown at the date: Euclid's tiles of the ticked sub-surveys and releases, by sub-survey (EWS, EDF-N, EDF-S, EDF-F, then the others) and tile
@@ -211,7 +211,8 @@ catalogue with PI, title and abstract. Hubble mosaics combined from several visi
 
 **Streams and Local Group dwarfs** (under Sources; `web/data/nearby/`, 90 kB; `eusurvey nearby` fetches both again):
 "Streams" draws 141 stellar streams of the Milky Way from galstreams (Mateu 2023): their tracks, as bands of the typical
-width. The library has no outlines, its widths come from different papers and definitions (or by eye), and eight streams have none: these are lines.
+width. A stream chosen in the menu is the only one shown; one that is clicked, or chosen, is blue along its whole length. In the menus of the streams, dwarfs and GW events the arrow keys
+show each entry on the sky at once; Enter keeps it, Esc goes back. The library has no outlines, its widths come from different papers and definitions (or by eye), and eight streams have none: these are lines.
 "Local Group dwarfs" draws 125 dwarf galaxies from the Local Volume Database (Pace 2025) as half-light ellipses, so the
 galaxies reach further out; dashed: not confirmed as a galaxy. Isolated dwarfs are included to 1.3 Mpc from the centre of the Local Group.
 The menus below turn the globe to one of them; a click gives distance, size and links to the paper and to NED.
