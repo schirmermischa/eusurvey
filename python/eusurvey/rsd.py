@@ -22,6 +22,22 @@ import numpy as np
 
 MAGIC = b'EUSRSD01'
 T0 = datetime(2024, 1, 1, tzinfo=timezone.utc)
+def _t(*d):
+    return (datetime(*d, tzinfo=timezone.utc) - T0).total_seconds()
+
+
+# "Ice age": what was observed between the two decontaminations of 2024 (observations 524 to 1927 of the plan). These do not count
+# for the exposure depth, and the viewer shows them only on request. The header of rsd.bin carries the limits: [from, to) in s
+# since T0, for the start of an observation
+ICE_AGE = [_t(2024, 3, 21, 6, 33), _t(2024, 6, 6, 11, 47)]
+# Planned, but never executed because of the second decontamination (observations 1928 to 2035): they are shown and counted nowhere
+NOT_EXECUTED = [_t(2024, 6, 6, 11, 47), _t(2024, 6, 12, 1, 20)]
+# Calibration blocks with the shutter closed: nothing of the sky is seen. The viewer does not show them, and they count nowhere
+# (depth, sky area, GRBs). The header of rsd.bin carries the list
+CLOSED = ['CALBLOCK-F-%03d' % n for n in (7, 9, 12, 15, 16, 17, 18)]
+
+# The blocks that count for the sky area: self-calibration, deep fields, auxiliary fields, wide survey
+AREA_BLOCKS = ['CALBLOCK-F-%03d' % n for n in range(1, 7)]
 
 
 def _local(tag):
@@ -131,6 +147,7 @@ def read_rsd(path, footprint=FOOTPRINT):
         'codes': {'survey': survey.names, 'otype': otype.names, 'grism': grism.names},
         'patches': patches,
         'footprint': {'dx': footprint[0], 'dy': footprint[1], 'centre': 'attitude', 'pa': 'deg east of ecliptic north, along dx'},
+        'ice_age': ICE_AGE, 'not_executed': NOT_EXECUTED, 'closed': CLOSED,
     }
     return header, fields, pointings
 
@@ -168,6 +185,28 @@ def write_columns(path, header, tables, magic=MAGIC):
 def write_rsd(path, header, fields, pointings):
     f, p = _shrink(fields, pointings)
     return write_columns(path, dict(header, nfields=int(f['id'].size), npointings=int(p['t'].size)), {'fields': f, 'pointings': p})
+
+
+def ice_age(header, tables):
+    """-> bool per field (observation): started in the ice age. An observation counts as a whole"""
+    return _started(tables, header.get('ice_age', ICE_AGE))
+
+
+def not_executed(header, tables):
+    """-> bool per field (observation): in the plan, but it was never executed"""
+    return _started(tables, header.get('not_executed', NOT_EXECUTED))
+
+
+def _started(tables, limits):
+    a, b = limits
+    t = tables['pointings']['t'][tables['fields']['first']]
+    return (t >= a) & (t < b)
+
+
+def closed(header, tables):
+    """-> bool per field (observation): the shutter is closed"""
+    names = header.get('closed', CLOSED)
+    return np.isin(tables['fields']['otype'], [i for i, n in enumerate(header['codes']['otype']) if n in names])
 
 
 def load_rsd(path, magic=MAGIC):

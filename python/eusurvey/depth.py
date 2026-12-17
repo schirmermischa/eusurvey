@@ -1,5 +1,6 @@
 """Exposure depth: for every DR1 tile and every reference-survey field, the fraction of its area covered by at
-least N exposures (pointings), N = 1 .. 16, for the whole survey plan.
+least N exposures (pointings), N = 1 .. 16, for the whole survey plan without the observations of the ice age (rsd.ICE_AGE),
+those that were never executed (rsd.NOT_EXECUTED) and those with the shutter closed (rsd.CLOSED).
 
 Each pointing covers a DX x DY rectangle (gnomonic, centred on the attitude, DX along the position angle east of
 ecliptic north; see rsd.py). Each tile / field is sampled on an S x S grid; a sample counts the pointings whose
@@ -15,7 +16,7 @@ from multiprocessing import Pool
 
 import numpy as np
 
-from .rsd import load_rsd, write_columns
+from .rsd import closed, ice_age, load_rsd, not_executed, write_columns
 
 MAGIC = b'EUSDEP01'
 NLEV = 16
@@ -118,7 +119,8 @@ def compute(rsd_path, skymap_path, out_path, samples=20, workers=None, chunk=200
     hd, d = load_rsd(rsd_path)
     p, f = d['pointings'], d['fields']
     fp = hd.get('footprint', {}); dx, dy = fp.get('dx', 0.709), fp.get('dy', 0.787)
-    c, ux, uy = pointing_frames(p['lon'].astype(float), p['lat'].astype(float), p['pa'].astype(float))
+    use = ~(ice_age(hd, d) | not_executed(hd, d) | closed(hd, d))[p['field']]
+    c, ux, uy = pointing_frames(*(p[k][use].astype(float) for k in ('lon', 'lat', 'pa')))
     hx, hy = np.radians(dx / 2), np.radians(dy / 2)
     sky = json.load(open(skymap_path))
     tid, tpar, tnames, tpoly = tile_polygons(sky)
@@ -130,13 +132,13 @@ def compute(rsd_path, skymap_path, out_path, samples=20, workers=None, chunk=200
     tasks = [(tpoly[i:i + chunk], samples, r_tile) for i in range(0, len(tpoly), chunk)]
     ntile = len(tasks)
     tasks += [(fpoly[i:i + chunk], samples, r_field) for i in range(0, len(fpoly), chunk)]
-    log('%d tiles, %d fields, %d pointings, %d x %d samples each, %d workers' % (len(tid), len(fpoly), len(c), samples, samples, workers))
+    log('%d tiles, %d fields, %d pointings (%d left out: ice age, not executed, shutter closed), %d x %d samples each, %d workers' % (len(tid), len(fpoly), len(c), int((~use).sum()), samples, samples, workers))
     with Pool(workers, _init, (c, ux, uy, hx, hy)) as pool:
         res = pool.map(_job, tasks, chunksize=1)
     tf = np.concatenate([r[0] for r in res[:ntile]]); tm = np.concatenate([r[1] for r in res[:ntile]])
     ff = np.concatenate([r[0] for r in res[ntile:]]); fm = np.concatenate([r[1] for r in res[ntile:]])
     header = {'format': 'eusurvey-depth', 'version': 1, 'levels': NLEV, 'samples': samples, 'frac_scale': 250,
-              'rsd': hd.get('source', ''), 'footprint': {'dx': dx, 'dy': dy}, 'parents': tnames,
+              'rsd': hd.get('source', ''), 'footprint': {'dx': dx, 'dy': dy}, 'left_out': int((~use).sum()), 'parents': tnames,
               'ntiles': int(len(tid)), 'nfields': int(len(fpoly))}
     write_columns(out_path, header, {'tiles': {'id': tid, 'parent': tpar, 'frac': tf.ravel(), 'nmax': tm},
                                      'fields': {'frac': ff.ravel(), 'nmax': fm}}, MAGIC)

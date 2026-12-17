@@ -42,11 +42,11 @@ def build_map(rsd_path, until=None, log=print):
     """-> (float32 map of NSIDE**2 * 12 pixels, number of observations used)"""
     from astropy_healpix import HEALPix
     import astropy.units as u
-    from .rsd import load_rsd, T0
+    from .rsd import load_rsd, not_executed, T0
     h, T = load_rsd(rsd_path)
     F, P = T['fields'], T['pointings']
     names = np.array(h['codes']['survey'])
-    use = np.isin(names[F['survey']], SURVEYS) & (F['npoint'] > 0)
+    use = np.isin(names[F['survey']], SURVEYS) & (F['npoint'] > 0) & ~not_executed(h, T)
     t0 = (T0 - DAY0).total_seconds() / 86400.0
     start = P['t'][F['first'].astype(np.int64)] / 86400.0 + t0                       # days since 2000-01-01
     if until:

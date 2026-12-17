@@ -487,7 +487,7 @@ def _tiles(web_dir):
 
 
 def euclid_matches(grbs, web_dir, log=print):
-    from .rsd import load_rsd
+    from .rsd import closed, load_rsd, not_executed
     hd, t = load_rsd(os.path.join(web_dir, 'rsd.bin'))
     f, p = t['fields'], t['pointings']
     t0 = (time.mktime(time.strptime(hd['t0'][:19], '%Y-%m-%dT%H:%M:%S')) - time.timezone) / 86400 + 40587
@@ -497,11 +497,12 @@ def euclid_matches(grbs, web_dir, log=print):
     pe = pt + p['dur'] / 86400.0
     lon, lat, pa = p['lon'].astype(float), p['lat'].astype(float), np.radians(p['pa'].astype(float))
     sv = hd['codes']['survey']
+    lit = ~(closed(hd, t) | not_executed(hd, t))[p['field']]               # executed, with the shutter open
     tid, tra, tde, trel, ts = _tiles(web_dir)
     now = time.time() / 86400 + 40587
     out = []
     for g in grbs:
-        sel = np.where((pe >= g['t']) & (pt - g['t'] <= MATCH_DAYS))[0]           # the pointing ends after the burst
+        sel = np.where(lit & (pe >= g['t']) & (pt - g['t'] <= MATCH_DAYS))[0]           # the pointing ends after the burst
         if not len(sel):
             continue
         L, B = _ecl(g['ra'], g['dec'])

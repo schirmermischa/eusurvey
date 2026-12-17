@@ -226,8 +226,8 @@ def mission(m, folder):
 
 
 def euclid(rsd):
-    """Survey plan -> [[t, deg2], ...], every 10 days; calibration fields included, slews and the like not"""
-    from .rsd import load_rsd
+    """Survey plan -> [[t, deg2], ...], every 10 days; of CALBLOCK-F-001 to F-006 (rsd.AREA_BLOCKS); overlaps count once"""
+    from .rsd import AREA_BLOCKS, load_rsd, not_executed
     hd, t = load_rsd(rsd)
     p = {k: np.asarray(v) for k, v in t['pointings'].items()}
     pa, l, b = (p[k].astype(float) * D for k in ('pa', 'lon', 'lat'))
@@ -244,8 +244,8 @@ def euclid(rsd):
         v = (c + x * ux + y * uy) @ rot
         q.append(np.c_[np.degrees(np.arctan2(v[:, 1], v[:, 0])), np.degrees(np.arctan2(v[:, 2], np.hypot(v[:, 0], v[:, 1])))])
     q = np.stack(q, 1)
-    names = hd['codes']['survey']
-    ok = np.asarray(t['fields']['survey'])[p['field']] != names.index('NONE')
+    ok = np.isin(np.asarray(t['fields']['otype']), [i for i, n in enumerate(hd['codes']['otype']) if n in AREA_BLOCKS])[p['field']]
+    ok &= ~not_executed(hd, t)[p['field']]
     t0 = time.strptime(hd['t0'], '%Y-%m-%dT%H:%M:%SZ')
     mjd = p['t'] / 86400.0 + (np.datetime64('%04d-%02d-%02d' % t0[:3]) - np.datetime64('1858-11-17')).astype(int)
     q, mjd = q[ok], mjd[ok]

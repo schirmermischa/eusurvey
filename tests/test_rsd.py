@@ -53,3 +53,23 @@ def test_depth(tmp_path):
     assert tf.shape == (1, 16) and tf[0, 0] == 250 and tf[0, 1] == 250 and tf[0, 2] == 0     # 100 % at >= 1 and >= 2, nothing at >= 3
     h2, d = load_rsd(str(tmp_path / 'depth.bin'), MAGIC)
     assert list(d['tiles']['id']) == [1] and d['tiles']['nmax'][0] == 2
+
+
+def test_ice_age(tmp_path):
+    """observations between the two decontaminations are flagged, and so are those that were not executed after it"""
+    from eusurvey.rsd import ice_age, not_executed
+    for start, want in (('2024-03-21T05:30', (False, False)), ('2024-03-21T06:33', (True, False)), ('2024-06-06T10:33', (True, False)),
+                        ('2024-06-06T11:47', (False, True)), ('2024-06-12T00:07', (False, True)), ('2024-06-12T01:23', (False, False))):
+        x = tmp_path / 'rsd.xml'; x.write_text(XML.replace('<StartTime>2024-02-14T00:30', '<StartTime>' + start))
+        h, f, p = read_rsd(str(x)); write_rsd(str(tmp_path / 'rsd.bin'), h, f, p)
+        t = load_rsd(str(tmp_path / 'rsd.bin'))
+        assert (ice_age(*t)[0], not_executed(*t)[0]) == want
+
+
+def test_closed(tmp_path):
+    """calibration blocks with the shutter closed are flagged by their type"""
+    from eusurvey.rsd import closed
+    for n, want in ((6, False), (7, True), (8, False), (18, True)):
+        x = tmp_path / 'rsd.xml'; x.write_text(XML.replace('CALBLOCK-F-006', 'CALBLOCK-F-%03d' % n))
+        h, f, p = read_rsd(str(x)); write_rsd(str(tmp_path / 'rsd.bin'), h, f, p)
+        assert list(closed(*load_rsd(str(tmp_path / 'rsd.bin')))) == [want]

@@ -60,14 +60,18 @@ the files the widget reads; run them from the repository after each new RSD:
 
     pip install -e .                 # once (numpy; scipy for the depth step)
     eusurvey rsd                     # newest data/RSD_*.xml -> web/data/rsd.bin (fields and pointings, ~6 MB, 2.4 MB gzipped)
-    eusurvey depth -j 24             # -> web/data/depth.bin: per DR1 tile and field, the area with >= N exposures (N = 1..16)
+    eusurvey depth -j 24             # -> web/data/depth.bin: per DR1 tile and field, the area with >= N exposures (N = 1..16), without the ice age and closed-shutter blocks
 
 Footprints are 0.709 x 0.787 deg rectangles centred on the commanded attitude, the 0.709 deg side along the position
 angle (east of ecliptic north); `--fov` changes the size. In the widget the "Reference survey" part of the "Euclid" container (its title gives the date shown, or "now";
 "EDS" is EDF-N, EDF-S and EDF-F together) shows the fields
-(observed at the chosen date; with "Planned", off by default, also the later ones), the number of pointings at each position up to the date ("# pointings"), a date slider with playback, and "Now":
-the pointing Euclid is executing at this moment. "Tiles with" lists the tiles of EWS and EDS, or of the one that is
-ticked under "Reference survey", in the ticked data releases; tiles of the calibration and other fields only are not listed. "Tiles with" > "Exposures" lists DR1 tiles with at least N exposures
+(EWS below, EDS on it, Calibration on top; observed at the chosen date; with "Planned", off by default, also the later ones; "Ice age", off by default: the observations between the two decontaminations, from 2024-03-21 to 2024-06-06, which are otherwise not shown; the 108 planned until 2024-06-12 that were never executed, `NOT_EXECUTED`, and calibration blocks with the shutter closed, `CLOSED` in `python/eusurvey/rsd.py`, are never shown or counted), the number of pointings at each position up to the date ("# pointings", all surveys whatever boxes are ticked; never with those of the ice age, `ICE_AGE` in `python/eusurvey/rsd.py`), a date slider with playback, and "Now":
+the pointing Euclid is executing at this moment. "Observations with" (below the
+spacecraft) lists the observations of every ticked telescope that contain an object of a class (planetary nebulae, galaxy clusters, GRBs, ...), as they
+are shown at the date: Euclid's tiles of the ticked sub-surveys and releases, by sub-survey (EWS, EDF-N, EDF-S, EDF-F, then the others) and tile
+number; then Roman (planned areas, a line per object), JWST, XMM-Newton, Chandra, NuSTAR, HST and Herschel, by proposal and observation (HST: by
+proposal, target and instrument), and the SPHEREx fields of the planning period. An open list follows the ticks and the date. A click on a line flies
+there; "Copy" and "CSV" give a line per object. Its entry "Minimum number of exposures" lists DR1 tiles with at least N exposures
 over a chosen fraction of their area. `rsd.bin` and `depth.bin` are not in git.
 The widget loads `rsd.bin` (next to `skymap.json`, or `opts.rsd`) when it opens and follows the clock: the current pointing is updated every 10 s.
 Pass `rsd: false` to leave the reference survey out.
@@ -147,7 +151,7 @@ each place marked by a ring of fixed size (dashed: still to be observed) as long
 a name is looked for as a whole word first, else anywhere in the names, without regard to case and accents (`pis.json` in each mission's folder; Chandra's table has last names only);
 hovering a survey in the open menu highlights it in the current view while JWST is ticked. In the same way the parts of Euclid and Roman are
 highlighted when the pointer moves onto them, if they are ticked (whole surveys and missions never are);
-"Tiles with: Other-mission footprints" lists the Euclid tiles they overlap. The line under the map says where JWST
+"Observations with: Other-mission footprints" lists the Euclid tiles they overlap. The line under the map says where JWST
 observes at the date ("JWST now: ..."), from the STScI weekly observing schedules, and the map marks it; a click centres
 on it. The page fetches only the manifests and the files whose hash changed since the last visit (browser cache).
 
@@ -161,7 +165,7 @@ period at the date, "Go to" lists the periods. No future plan is published; "Sca
 the date, near which SPHEREx observes (its fields are 82 to 128 degrees from the Sun). The whole sky is covered every half year.
 
 **Sky area** (`web/data/area.json`, `python/eusurvey/skyarea.py`, `eusurvey area`): each container shows the area that the spacecraft has
-observed by the date, in square degrees and percent of the sky, overlaps counted once (Roman: planned). The sky is cut into rows of
+observed by the date, in square degrees and percent of the sky, overlaps counted once (Euclid: CALBLOCK-F-001 to F-006; Roman: planned). The sky is cut into rows of
 declination 10" high, in which the right ascensions covered by the footprints are merged exactly; no pixels, so small fields keep their area.
 The numbers are monthly (Euclid: every 10 days), in between they are interpolated. HST and JWST use all MAST footprints as they are, not the
 simplified ones of the map; what they cover per month is kept in `cover-YYYY.npz`, so that the weekly job only adds new observations.
@@ -245,7 +249,7 @@ the distinct pointings of each survey and tier (`data/roman/roman_pointings.fits
 the outer rectangle of the Wide Field Instrument (0.80 x 0.42 degrees, Y axis at PA + 90) on a fine grid, bridges gaps
 up to 0.25 degree (`--close`), fills the holes and keeps the outlines (one survey per core, a few seconds). Against the
 STScI exposure maps the pointings agree to 86-99.6 % (the rest is mostly detector gaps). `eusurvey roman --fits` uses
-older pointing lists in data/ instead. The tooltip names the nearest field; "Tiles with" lists the Euclid tiles that
+older pointing lists in data/ instead. The tooltip names the nearest field; "Observations with" lists the observations that
 overlap each survey.
 
 **Galaxy clusters** (Sources): one checkbox; the menu below picks the catalogue: all, Abell (1-2712), ACO (2713-4076 and
