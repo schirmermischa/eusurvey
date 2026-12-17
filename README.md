@@ -16,6 +16,18 @@ Status: early. The first milestone (0.1) extracts the sky map ("globe") of
     tests/            pytest (pipeline) and Playwright (widget)
     docs/
 
+## Hosting and caches
+
+Any static host will do. `web/data/versions.json` lists a hash of every data file; the viewer reads it first and adds the hash to each address
+(`?v=...`), so a changed file is downloaded at once and an unchanged one comes from the browser cache, however long the host lets it be kept.
+`versions.json` itself is never taken from the cache unchecked. `index.html` loads `eusurvey.js` with its hash in the same way. `rsd.bin` and `depth.bin`
+are not listed; the browser asks the host whether they changed. All `eusurvey` commands and the GitHub update jobs renew the hashes; after
+editing `eusurvey.js` or a data file by hand run
+
+    eusurvey stamp
+
+A copy on another host shows new data once it has the new files: copy the data files first, `versions.json` and `index.html` last.
+
 ## Embedding
 
     <div data-eusurvey data-skymap="data/skymap.json" style="height:640px"></div>

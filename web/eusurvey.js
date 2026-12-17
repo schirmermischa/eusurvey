@@ -114,6 +114,21 @@
 
   // ---- sky globe: constellations + DR1 tiling (orthographic, east to the left, north up)
   var SKYMAP_URL = (function () { try { var s = document.currentScript && document.currentScript.src; return s ? s.replace(/[^\/]*$/, '') + 'skymap.json' : 'skymap.json'; } catch (e) { return 'skymap.json'; } })();
+  // data files: versions.json beside skymap.json (eusurvey stamp; the update jobs rewrite it) lists a hash of each file, which goes into the address (?v=...). So a changed
+  // file is fetched anew and an unchanged one comes from the browser cache. versions.json itself is always asked for again, with a new address every 10 minutes,
+  // also past caches between server and browser. A file without an entry (rsd.bin, depth.bin; a copy without versions.json) is revalidated with the server.
+  var VERS = {}, VSTEP = 600000;
+  function dataDir(self) { return (self.opts.skymap || SKYMAP_URL).replace(/[?#].*$/, '').replace(/[^\/]*$/, ''); }
+  function versions(dir) {
+    var t = Math.floor(Date.now() / VSTEP), V = VERS[dir]; if (V && V.t === t) return V.p;
+    var last = V ? V.p : Promise.resolve({});
+    VERS[dir] = V = { t: t }; return (V.p = fetch(dir + 'versions.json?t=' + t, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { return j.files || {}; }).catch(function () { return last; }));
+  }
+  function dataUrl(self, url) {                                                             // -> promise of [address, has a version]
+    var dir = dataDir(self), bare = url.replace(/[?#].*$/, ''); if (bare.slice(0, dir.length) !== dir) return Promise.resolve([url, url !== bare]);
+    return versions(dir).then(function (F) { var v = F[bare.slice(dir.length)]; return v ? [bare + '?v=' + v, true] : [url, url !== bare]; });
+  }
+  function dfetch(self, url) { return dataUrl(self, url).then(function (u) { return u[1] ? fetch(u[0]) : fetch(u[0], { cache: 'no-cache' }); }); }
   // tile numbers of a mosaic (info.json "tiles", read from the TIFF metadata by the tiler): several -> the sky map outlines each of them, no single "this tile"; one -> that tile
   P._mosaicIds = function () { var t = this.opts.tiles; return t && t.length ? t : null; };
   P._tileId = function () {
@@ -368,17 +383,17 @@
   function gaiaUrl(self) { return self.opts.gaia || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'gaia_dr4.jpg'; }
   // the 4096 x 2048 image first; the 8192 x 4096 one (gaia_dr4_8k.jpg, opts.gaiaHi; false: never) once the view is zoomed in beyond the first one's pixels
   function gaiaHiUrl(self) { return self.opts.gaiaHi != null ? self.opts.gaiaHi : gaiaUrl(self).replace(/(\.[a-z]+)$/i, '_8k$1'); }
-  function loadRGB(url) {
-    return new Promise(function (ok, bad) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { bad(new Error('cannot load ' + url)); }; im.src = url; })
+  function loadRGB(self, url0) {
+    return dataUrl(self, url0).then(function (u) { var url = u[0]; return new Promise(function (ok, bad) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { bad(new Error('cannot load ' + url)); }; im.src = url; }); })
       .then(function (im) { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0); return { a: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; });
   }
   P._gaiaHiLoad = function (g) {
     var self = this, url = gaiaHiUrl(this); if (g.gaiaHiP || !url) return;
-    g.gaiaHiP = loadRGB(url).then(function (I) { g.gaiaHiImg = I; self._globeDraw(); }).catch(function () { /* the 4k image stays */ });
+    g.gaiaHiP = loadRGB(this, url).then(function (I) { g.gaiaHiImg = I; self._globeDraw(); }).catch(function () { /* the 4k image stays */ });
   };
   P._gaiaLoad = function (g) {
     var self = this; if (g.gaiaP) return g.gaiaP;
-    g.gaiaP = loadRGB(gaiaUrl(self))
+    g.gaiaP = loadRGB(self, gaiaUrl(self))
       .then(function (I) { g.gaiaImg = I; self._globeDraw(); }).catch(function (e) {
         g.gaiaP = null; g.layers.gaia = false; var cb = g.togLb.gaia.querySelector('input'); cb.checked = false;
         g.hint.textContent = e.message; clearTimeout(g._hT); g._hT = setTimeout(function () { g.hint.textContent = g._hint0; }, 5000); self._globeDraw();
@@ -1211,7 +1226,7 @@
     if (g.sky) { this._globeDraw(); this._globeGoTo(g, true); return; }
     g.info.textContent = 'Loading sky map \u2026'; this._globeDraw();
     var url = this.opts.skymap || SKYMAP_URL;
-    fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+    dfetch(this, url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
       g.sky = j; g.info.textContent = ''; self._globeIndex(j.dso); self._globeParents(g); g.stars = j.stars ? self._globeStars(j.stars) : null;
       if (j.mw && j.mw.png) {
         var im = new Image(); im.onload = function () {
@@ -1259,7 +1274,7 @@
   P._globeExtra = function (g) {
     if (g.extraP) return g.extraP;
     var self = this;
-    return (g.extraP = fetch(skyExtraUrl(this)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+    return (g.extraP = dfetch(this, skyExtraUrl(this)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
       self._globeMerge(g, j); g.extraOk = true; self._globeDraw();
     }).catch(function () { g.extraOk = false; g.names = []; }));       // missing file: the d3-celestial objects of skymap.json still work
   };
@@ -1760,7 +1775,7 @@
   P._depthLoad = function (g) {
     if (g.depthP) return g.depthP;
     var url = this.opts.depth || (this.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'depth.bin';
-    g.depthP = fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
+    g.depthP = dfetch(this, url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
       var u8 = new Uint8Array(buf); if (String.fromCharCode.apply(null, u8.subarray(0, 8)) !== 'EUSDEP01') throw new Error('not an eusurvey depth file');
       var n = new DataView(buf).getUint32(8, true), hd = JSON.parse(new TextDecoder().decode(u8.subarray(12, 12 + n))), base = 12 + n, T = {};
       var C = { '<u4': Uint32Array, '|u1': Uint8Array, '<u1': Uint8Array };
@@ -2019,10 +2034,10 @@
   P._misLoad = function (g, m) {
     var self = this, M = g.mis[m]; if (M) return M.p;
     var base = misBase(this) + m + '/'; M = g.mis[m] = { items: [], ok: false };
-    function get(u, opt) { return fetch(u, opt).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
+    function get(u) { return dfetch(self, u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
     var say = g.misSay[m], sec = null, name = MISSIONS.filter(function (x) { return x[0] === m; })[0][1]; for (var sk in g.sec) if ((g.sec[sk].def.ms || []).indexOf(m) >= 0) sec = g.sec[sk];
     say.textContent = 'Loading ' + name + ' …'; if (sec) sec.err = false; this._secSync(g);
-    M.p = get(base + 'manifest.json', { cache: 'no-cache' }).then(function (man) {
+    M.p = get(base + 'manifest.json').then(function (man) {
       M.man = man; M.key = m;
       var age = (Date.now() - Date.parse(man.updated.replace('Z', ':00Z'))) / 86400000, lb = g.misLab && g.misLab[m];
       if (lb) { lb.title = lb.title.replace(/ · data as of.*$/, '') + ' · data as of ' + man.updated.replace('T', ' ') + (age > 14 ? ' (not updated for ' + Math.floor(age) + ' days)' : ''); lb.classList.toggle('eus-stale', age > 14); }
@@ -2365,7 +2380,7 @@
   };
   P._nbLoad = function (g, k) {
     var self = this; if (g.nb[k]) return; var N = g.nb[k] = { ok: false, rows: [] };
-    fetch(nbBase(this) + k + '.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+    dfetch(this, nbBase(this) + k + '.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
       N.rows = j[k]; N.rows.forEach(k === 'streams' ? nbStream : nbDwarf); N.ok = true; g.nbLab[k].title += ' · data as of ' + j.updated.replace('T', ' ');
       var S = g.nbSel[k], opt = function (p, x) { el('option', '', p, x.name).value = String(N.rows.indexOf(x)); };
       if (k === 'streams') N.rows.forEach(function (x) { opt(S, x); });
@@ -2496,7 +2511,7 @@
   P._trLoad = function (g) {
     var self = this; if (g.trP) return g.trP;
     var base = trBase(this);
-    function get(u) { return fetch(base + u, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
+    function get(u) { return dfetch(self, base + u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
     g.trP = Promise.all([get('grb.json'), get('gw.json')]).then(function (a) {
       var G = a[0], W = a[1], C = G.cols, ix = {}; C.forEach(function (c, i) { ix[c] = i; });
       var grb = G.rows.map(function (r) { return { name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: r[ix.err], src: r[ix.src], z: r[ix.z], sid: r[ix.sid], c: vec(r[ix.ra], r[ix.dec]) }; });
@@ -2549,7 +2564,7 @@
   P._gwHeatLoad = function (g, e) {
     var self = this, C = g.gwHeat || (g.gwHeat = {}), ids = Object.keys(C); if (C[e.id] || !e.heat || !root.DecompressionStream) return;
     if (ids.length > 5) delete C[ids[0]]; var H = C[e.id] = { ok: false };
-    fetch(trBase(this) + 'gw/' + e.id + '.bin', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return new Response(r.body.pipeThrough(new root.DecompressionStream('gzip'))).arrayBuffer(); }).then(function (b) {
+    dfetch(this, trBase(this) + 'gw/' + e.id + '.bin').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return new Response(r.body.pipeThrough(new root.DecompressionStream('gzip'))).arrayBuffer(); }).then(function (b) {
       var v = new DataView(b), n = v.getUint32(16, true), m = v.getUint32(20, true), o = 24, i, p; if (v.getUint8(0) !== 1) throw new Error('unknown format');
       function even(x) { x &= 0x55555555; x = (x | x >> 1) & 0x33333333; x = (x | x >> 2) & 0x0f0f0f0f; x = (x | x >> 4) & 0x00ff00ff; return (x | x >> 8) & 0xffff; }      // every second bit
       function at(pix, K) { var q = pix % Math.pow(4, K), f = (pix - q) / Math.pow(4, K); return ((f << K | even(q >> 1)) << K) | even(q); }
@@ -2668,7 +2683,7 @@
   // the note: matches within the window that Euclid observed by now, minus those dismissed for good
   P._trNote = function (g, force) {
     var self = this, N = g.trNote;
-    var p = g.trMatchP || (g.trMatchP = fetch(trBase(this) + 'euclid_grb.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    var p = g.trMatchP || (g.trMatchP = dfetch(this, trBase(this) + 'euclid_grb.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) { g.trMatch = d.matches || []; return g.trMatch; }).catch(function () { g.trMatch = []; return []; }));
     p.then(function (ms) {
       var win = +g.trWin.value || 30, seen = lsGet('eusurvey.grbseen', []), now = Date.now(), by = {};
@@ -2709,8 +2724,8 @@
   P._romanLoad = function (g) {
     var self = this; if (g.romanP) return g.romanP;
     var base = misBase(this) + 'roman/';
-    g.romanP = fetch(base + 'manifest.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (man) {
-      return fetch(base + 'outlines.json?v=' + encodeURIComponent(man.version || '')).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (O) {
+    g.romanP = dfetch(this, base + 'manifest.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (man) {
+      return dfetch(self, base + 'outlines.json?v=' + encodeURIComponent(man.version || '')).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (O) {
         man.surveys.forEach(function (s, i) {
           s.bit = i; s.rings = (O[s.key] || []).map(function (r) {                   // bounding box (RA unwrapped around the first vertex) and centre vectors for culling
             var r0 = r[0], lo = 1e9, hi = -1e9, dlo = 90, dhi = -90, x = 0, y = 0, z = 0;
@@ -2856,7 +2871,7 @@
   P._rsdLoad = function (g) {
     var self = this; if (g.rsdP) return g.rsdP;
     var url = rsdUrl(this); g.rsdTxt.style.display = ''; g.rsdTxt.textContent = 'Loading the reference survey …';
-    g.rsdP = fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
+    g.rsdP = dfetch(this, url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
       var d = parseRsd(buf), hd = d.hd, fp = hd.footprint || {}, DX = fp.dx || 0.709, DY = fp.dy || 0.787;
       var R = { hd: hd, f: d.f, p: d.p, t0: Date.parse(hd.t0), surveys: hd.codes.survey, otypes: hd.codes.otype, grisms: hd.codes.grism };
       R.fg = rsdGeom(d.f.lon, d.f.lat, d.f.pa, DX, DY); R.pg = rsdGeom(d.p.lon, d.p.lat, d.p.pa, DX, DY);

@@ -209,8 +209,16 @@ def main(argv=None):
     p.add_argument('--resume', action='store_true', help='reuse the MAST answers cached in data/raw/missions/ (after a failed run)')
     p.add_argument('--days', type=float, default=1.0, help='look-ahead the check requires, in days; default %(default)s')
     p.set_defaults(fn=cmd_missions)
+    p = sub.add_parser('stamp', help='version stamps of the data files and of eusurvey.js (web/data/versions.json, web/index.html); the other commands do this at the end')
+    p.set_defaults(fn=lambda a: None)
     a = ap.parse_args(argv)
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    finally:                                                                        # also after a partly failed update: the parts that worked are in place
+        if os.path.isfile(os.path.join('web', 'data', 'skymap.json')):
+            from .stamp import stamp
+            for f in stamp('web'):
+                print('%s: versions updated' % f)
 
 
 if __name__ == '__main__':

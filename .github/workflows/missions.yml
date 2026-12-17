@@ -7,6 +7,7 @@
 # Self-healing: each mission fetches from its newest committed data on, so a missed or failed run is caught up by the next
 # successful one; a mission is built in a scratch folder and swapped in only when complete, so a failing mission keeps its
 # old data and does not stop the others, and nothing partial is committed. Only changed files are committed.
+# The run also renews the version stamps (web/data/versions.json, web/index.html), by which browsers notice changed files.
 # When anything fails the run fails (GitHub e-mails the repository owner) and one issue is opened, or commented on if it
 # is still open.
 name: Update mission pointings
@@ -52,7 +53,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add web/data/missions web/data/transients
+          git add web/data/missions web/data/transients web/data/versions.json web/index.html
           git reset -q -- 'web/data/missions/.tmp-*' 'web/data/missions/*.old' 'web/data/.tmp-*' 'web/data/*.old' || true
           if git diff --cached --quiet; then echo 'no change'; exit 0; fi
           git commit -m "Mission pointings: update $(date -u +%Y-%m-%dT%H:%MZ)"
