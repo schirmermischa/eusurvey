@@ -2966,12 +2966,16 @@
   var GRB_COL = '#ffd34d', GW_COL = '#ff6bd6';
   // GRB detectors: key, name, colour, file in transients/ (another detector: one more entry and its grb_<key>.json). Swift is grb.json (the Euclid matches,
   // the lists); the others are drawn only
-  var GRB_DETS = [['swift', 'Swift', GRB_COL, 'grb.json'], ['gbm', 'Fermi GBM', '#ff8f3d', 'grb_gbm.json'], ['lat', 'Fermi LAT', '#7fe07a', 'grb_lat.json']];
+  // grb_web.json: the bursts of GRBweb (P. Coppin, IceCube) that the other files do not have, one detector each by the source of the position
+  var GRB_DETS = [['swift', 'Swift', GRB_COL, 'grb.json'], ['gbm', 'Fermi GBM', '#ff8f3d', 'grb_gbm.json'], ['lat', 'Fermi LAT', '#7fe07a', 'grb_lat.json'],
+    ['svom', 'SVOM (ECLAIRs)', '#5fd4ff', 'grb_web.json'], ['ep', 'Einstein Probe (WXT)', '#c79bff', 'grb_web.json'],
+    ['ipn', 'IPN / Greiner list', '#e0c090', 'grb_web.json'], ['other', 'Others (GCN)', '#b0d84a', 'grb_web.json'], ['hist', 'BATSE, BeppoSAX', '#9ab8ff', 'grb_web.json']];
+  var WEB_MAX = 3600, WEBD = { svom: 1, ep: 1, ipn: 1, other: 1, hist: 1 };                // GRBweb bursts: an error circle up to 1 degree (arcsec)
   function GBM_FILL(a) { return 'rgba(255,230,120,' + a + ')'; }
   var DET = {}; GRB_DETS.forEach(function (d) { DET[d[0]] = { k: d[0], name: d[1], col: d[2], file: d[3] }; });
-  function angTxt(a) { return a < 59.5 ? (+a.toPrecision(2)) + '"' : a < 3570 ? (+(a / 60).toPrecision(2)) + "'" : (+(a / 3600).toPrecision(2)) + '\u00b0'; }
+  function secTxt(a) { return a < 59.5 ? (+a.toPrecision(2)) + '"' : a < 3570 ? (+(a / 60).toPrecision(2)) + "'" : (+(a / 3600).toPrecision(2)) + '\u00b0'; }
   function pct(v, q) { var i = Math.min(v.length - 1, Math.max(0, Math.round(q * (v.length - 1)))); return v[i]; }
-  function spanTxt(v) { v = v.filter(function (x) { return x > 0; }).sort(function (a, b) { return a - b; }); return v.length ? angTxt(pct(v, 0.1)) + '\u2013' + angTxt(pct(v, 0.9)) : ''; }
+  function spanTxt(v) { v = v.filter(function (x) { return x > 0; }).sort(function (a, b) { return a - b; }); return v.length ? secTxt(pct(v, 0.1)) + '\u2013' + secTxt(pct(v, 0.9)) : ''; }
   function trBase(self) { return self.opts.transients || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'transients/'; }
   function lsGet(k, d) { try { var v = root.localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
   function lsSet(k, v) { try { root.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
@@ -3000,7 +3004,8 @@
     var db = g.trDetBox = el('div', 'eus-gsr1 eus-trdet', g.sub); db.style.display = 'none'; el('span', 'eus-trdh', db, 'GRB detectors'); g.trDetOn = lsGet('eusurvey.grbdet', { swift: true }); g.trDetT = {}; g.trX = {};
     GRB_DETS.forEach(function (d) {
       var k = d[0], lb = el('label', 'eus-trdl', db), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.style.setProperty('--c', d[2]); el('span', '', lb, d[1]); g.trDetT[k] = el('small', '', lb, '');
-      cb.checked = !!g.trDetOn[k]; lb.title = d[1] + ' \u00b7 typical error radius of the bursts in the data (10 to 90 % of them)';
+      (g.trDetCb = g.trDetCb || {})[k] = cb; cb.checked = !!g.trDetOn[k]; lb.title = d[1] + ' \u00b7 typical error radius of the bursts in the data (10 to 90 % of them)' +
+        (WEBD[k] ? '. From GRBweb (P. Coppin, IceCube; user-web.icecube.wisc.edu/~grbweb_public), the bursts not in the Swift, GBM and LAT tables; circles up to 1\u00b0' : '');
       cb.addEventListener('change', function () { g.trDetOn[k] = cb.checked; lsSet('eusurvey.grbdet', g.trDetOn); if (cb.checked) self._trDetLoad(g, k); self._globeDraw(); });
     });
     g.trErr.addEventListener('change', function () { lsSet('eusurvey.grberr', g.trErr.value); self._trErrSet(g); self._trNote(g, true); if (g.twRes && g.twRes.cls === 'grb') self._globeTilesList(g, 'grb'); self._globeDraw(); });
@@ -3193,7 +3198,7 @@
       ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 0.8 : 0.6; ctx.stroke(o);                                // 90 %: thin; 50 %, where it most likely was: thick
       { var o5 = path2d(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.lineWidth = one ? 1.8 : 1.2; ctx.stroke(o5); }
     });
-    var ov = onDepth(g); g.trPts = []; var ORD = { gbm: 0, lat: 1, swift: 9 };
+    var ov = onDepth(g); g.trPts = []; var ORD = { hist: 0, gbm: 0, lat: 1, swift: 9 };
     grbs = grbs.slice().sort(function (a, b) { return (ORD[a.det] == null ? 5 : ORD[a.det]) - (ORD[b.det] == null ? 5 : ORD[b.det]); });          // coarse below, Swift on top
     var vis = [], cpx = PJ.R / 206264.8 * (PJ.mode === 'hammer' ? 2 : 1);
     grbs.forEach(function (x) { var q = proj(x.ra, x.dec); if (q[2]) vis.push([x, q, self._trAlpha(g, x.t) * (x.src === 'BAT' ? 0.6 : 1)]); });   // BAT: paler (a coarse position)
@@ -3204,7 +3209,7 @@
     }
     ctx.lineWidth = 1; ctx.setLineDash([4, 3]);                                              // the error circles, dashed, where they are larger than the symbol
     vis.forEach(function (v) {
-      var x = v[0], q = v[1]; if (!x.rad || x.rad * cpx <= 6) return; ctx.globalAlpha = v[2]; ctx.strokeStyle = DET[x.det].col;
+      var x = v[0], q = v[1]; if (!x.rad || x.rad * cpx <= 6 || WEBD[x.det] && x.rad > WEB_MAX) return; ctx.globalAlpha = v[2]; ctx.strokeStyle = DET[x.det].col;
       if (x.rad < 1800) {                                                                    // small: a circle on the canvas
         var q2 = proj(x.ra, x.dec + (x.dec > 0 ? -1 : 1) * x.rad / 3600), rr = q2[2] ? Math.hypot(q2[0] - q[0], q2[1] - q[1]) : 0;
         if (rr <= 6 || q[0] < -rr || q[0] > w + rr || q[1] < -rr || q[1] > h + rr) return; ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.2832); ctx.stroke(); return;
@@ -3251,10 +3256,12 @@
   P._trDetTxt = function (g, k, t) { if (g.trDetT && g.trDetT[k]) g.trDetT[k].textContent = t; };
   P._trDetLoad = function (g, k) {                                                          // the bursts of one more detector (not Swift: that is _trLoad)
     var self = this, D = DET[k]; if (k === 'swift' || !D || !D.file || g.trX[k]) return; g.trX[k] = { all: [], loading: true }; this._trDetTxt(g, k, 'loading \u2026');
-    dfetch(this, trBase(this) + D.file).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (G) {
+    var P = g.trFile && g.trFile[D.file] || dfetch(this, trBase(this) + D.file).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    (g.trFile = g.trFile || {})[D.file] = P;                                                // one file for several detectors (grb_web.json): fetched once
+    P.then(function (G) {
       var ix = {}, sys = (G.sys_deg || 0) * 3600; G.cols.forEach(function (c, i) { ix[c] = i; });
-      var all = G.rows.map(function (r) { var e = r[ix.err]; return { det: k, name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: e, rad: e != null ? Math.sqrt(e * e + sys * sys) : null, src: r[ix.src], z: r[ix.z], t90: r[ix.t90], c: vec(r[ix.ra], r[ix.dec]) }; });
-      g.trX[k] = { all: all, src: G.source, note: G.note, sys: sys, upd: G.updated };
+      var all = G.rows.filter(function (r) { return ix.det == null || r[ix.det] === k; }).map(function (r) { var e = r[ix.err]; return { det: k, name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: e, rad: e != null ? Math.sqrt(e * e + sys * sys) : null, src: r[ix.src], z: r[ix.z], t90: r[ix.t90], c: vec(r[ix.ra], r[ix.dec]) }; });
+      g.trX[k] = { all: all, src: G.source, note: G.note, sys: sys, upd: G.updated, credit: G.credit };
       self._trDetTxt(g, k, spanTxt(all.map(function (x) { return x.rad; })) + (k === 'gbm' ? ' (stat. 1\u03c3 with ' + G.sys_deg + '\u00b0 syst.)' : ''));
       self._globeDraw();
     }).catch(function (e) { g.trX[k] = { all: [], err: e.message }; self._trDetTxt(g, k, 'not available'); });
@@ -3267,15 +3274,17 @@
   function errTxt(e) { return e == null ? '' : e < 120 ? (+e.toFixed(2)) + '"' : (+(e / 60).toFixed(1)) + "'"; }
   P._trGrbText = function (g, x) {
     var m = (g.trMatch || []).filter(function (a) { return a.grb === x.name && a.t_obs + (a.dur || 0) / 86400 >= a.t_grb; }).sort(function (a, b) { return Math.abs(a.dt) - Math.abs(b.dt); })[0];
-    var D = DET[x.det || 'swift'], et = x.err == null ? '' : x.det === 'gbm' ? ' \u00b1' + angTxt(x.err) + ' (statistical, 1\u03c3); circle: with the ' + (g.trX.gbm.sys / 3600) + '\u00b0 systematic error (Connaughton et al. 2015), about 68 %'
-      : x.det === 'lat' ? ' \u00b1' + angTxt(x.err) + ' (error radius as given by the HEASARC table fermilgrb)' : ' \u00b1' + errTxt(x.err) + ' (90 % confidence)';
+    var D = DET[x.det || 'swift'], et = x.err == null ? '' : x.det === 'gbm' ? ' \u00b1' + secTxt(x.err) + ' (statistical, 1\u03c3); circle: with the ' + (g.trX.gbm.sys / 3600) + '\u00b0 systematic error (Connaughton et al. 2015), about 68 %'
+      : x.det === 'lat' ? ' \u00b1' + secTxt(x.err) + ' (error radius as given by the HEASARC table fermilgrb)'
+      : x.det === 'ipn' ? ' \u00b1' + secTxt(x.err) + ' (radius as given by the IPN / Greiner list, confidence not stated) \u00b7 position from GRBweb'
+      : WEBD[x.det] ? ' \u00b1' + secTxt(x.err) + ' (about 90 %) \u00b7 position from GRBweb (source: ' + x.src + ')' : ' \u00b1' + errTxt(x.err) + ' (90 % confidence)';
     var also = []; [['swift', g.tr && g.tr.grbAll]].concat(Object.keys(g.trX || {}).map(function (k) { return [k, g.trX[k].all]; })).forEach(function (L) {      // the same burst, seen by others: within 5 minutes
       if (L[0] === (x.det || 'swift') || !L[1]) return; for (var i = 0; i < L[1].length; i++) if (Math.abs(L[1][i].t - x.t) < 3e5) { also.push(DET[L[0]].name); break; }
     });
-    if (x.det && x.det !== 'swift') return D.name + ' \u00b7 ' + x.name + ' \u00b7 ' + utcMin(x.t) + (et ? ' \u00b7' + et : '') + (x.z ? ' \u00b7 z ' + x.z : '') + (also.length ? ' \u00b7 also seen by ' + also.join(', ') : '');
-    return x.name + ' · ' + utcMin(x.t) + ' · Swift ' + x.src + et + (also.length ? ' \u00b7 also seen by ' + also.join(', ') : '') + (x.z ? ' · z ' + x.z : '') +
-      (m ? ' · Euclid ' + (m.observed ? 'observed it ' : 'observes it ') + (m.during ? 'during the burst' : m.dt.toFixed(1) + ' days after') + ' (field ' + m.field + (m.tiles.length ? ', tile ' + m.tiles[0] : '') +
-        (m.inside === false ? '; the error circle overlaps the field, ' + Math.round(m.overlap * 100) + ' %' : '') + ')' : '');
+    var eu = m ? ' · Euclid ' + (m.observed ? 'observed it ' : 'observes it ') + (m.during ? 'during the burst' : m.dt.toFixed(1) + ' days after') + ' (field ' + m.field + (m.tiles.length ? ', tile ' + m.tiles[0] : '') +
+        (m.inside === false ? '; the error circle overlaps the field, ' + Math.round(m.overlap * 100) + ' %' : '') + ')' : '';
+    if (x.det && x.det !== 'swift') return D.name + ' \u00b7 ' + x.name + ' \u00b7 ' + utcMin(x.t) + (et ? ' \u00b7' + et : '') + (x.z ? ' \u00b7 z ' + x.z : '') + (also.length ? ' \u00b7 also seen by ' + also.join(', ') : '') + eu;
+    return x.name + ' · ' + utcMin(x.t) + ' · Swift ' + x.src + et + (also.length ? ' \u00b7 also seen by ' + also.join(', ') : '') + (x.z ? ' · z ' + x.z : '') + eu;
   };
   P._trAt = function (g, x, y) {                                           // what is at the pointer: { grb } or { gws: newest first, pos } or null
     if (!g.tr) return null; var best = null, bd = 49;
@@ -3332,7 +3341,7 @@
     p.then(function (ms) {
       var win = +g.trWin.value || 30, now = Date.now(), by = {};
       ms.forEach(function (m) {
-        if (m.dt > win || m.t_obs + (m.dur || 0) / 86400 < m.t_grb || mjdMs(m.t_obs) > now || g.tr && g.tr.ok && !g.tr.ok[m.grb]) return;   // during the burst or after it
+        if (m.dt > win || m.t_obs + (m.dur || 0) / 86400 < m.t_grb || mjdMs(m.t_obs) > now || (m.det || 'swift') === 'swift' && g.tr && g.tr.ok && !g.tr.ok[m.grb]) return;   // the Swift error menu: Swift bursts only   // during the burst or after it
         if (!by[m.grb] || Math.abs(m.dt) < Math.abs(by[m.grb].dt)) by[m.grb] = m;
       });
       var list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t_grb - a.t_grb; });
@@ -3352,7 +3361,8 @@
   // a match: the error radius (Swift, 90 %), and where only the error circle reaches the field, how much of it
   function mErr(m) { return (m.err != null ? ' · ' + m.src + ' \u00b1' + errTxt(m.err) : '') + (m.inside === false ? ' · error circle overlaps the field (' + Math.round(m.overlap * 100) + ' %)' : ''); }
   P._trShow = function (g, m) {
-    var self = this; g.trCb.grb.checked = true; g.trOn.grb = true;
+    var self = this; g.trCb.grb.checked = true; g.trOn.grb = true; var k = m.det || 'swift';
+    if (!g.trDetOn[k]) { g.trDetOn[k] = true; lsSet('eusurvey.grbdet', g.trDetOn); if (g.trDetCb && g.trDetCb[k]) g.trDetCb[k].checked = true; this._trDetLoad(g, k); }   // its detector on
     this._trLoad(g).then(function () { g.searched = true; self._globeGoTo(g, true, { ra: m.ra, dec: m.dec, fov: 2 }); g.blink = { ra: m.ra, dec: m.dec, until: Date.now() + 2100 }; self._globeDraw(); });
   };
   // points of the chosen footprints (centre and corners) for the tile list

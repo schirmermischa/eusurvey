@@ -7,6 +7,9 @@
   grb_gbm.json      Fermi GBM bursts (HEASARC fermigbrst): err is the statistical 1-sigma radius (in arcsec); the circle
                     drawn adds GBM_SYS (Connaughton et al. 2015: systematic 3.7 deg, 68 %) in quadrature: about a 68 % region.
                     Bursts with error 0 (positioned by another instrument) or 50 (not determined) are left out.
+  grb_web.json      the other bursts of GRBweb (P. Coppin, IceCube; https://user-web.icecube.wisc.edu/~grbweb_public/), those not in
+                    grb.json, grb_gbm.json or grb_lat.json, with a position and an error: SVOM, Einstein Probe, the IPN / Greiner list,
+                    others from GCN Circulars, BATSE and BeppoSAX. err: about 90 % (GRBweb's 1-sigma x 2.15; IPN / Greiner list: as given)
   grb_lat.json      Fermi LAT bursts (HEASARC fermilgrb, the second LAT GRB catalogue, Ajello et al. 2019; to 2022):
                     err: the localisation error of the LAT transient factory, confidence not stated by the table.
   gw.json           significant, not retracted LIGO/Virgo/KAGRA superevents (public GraceDB, since 2019), and the events of
@@ -149,6 +152,116 @@ def grb_extra(out_dir, log=print):
         _dump(os.path.join(out_dir, 'grb_%s.json' % det), d)
         n[det] = len(g)
     return n
+
+
+# ---------------------------------------------------------------------------------------------- GRBweb
+GRBWEB = 'https://user-web.icecube.wisc.edu/~grbweb_public/GRBweb2.sqlite'
+GRBWEB_COLS = {'GRB_name', 'GRB_name_Fermi', 'ra', 'decl', 'pos_error', 'pos_error_source', 'ra_source', 'T90', 'redshift', 'GBM_located', 'mjd'}
+SIG90 = 2.146                                                    # 90 % radius / 1-sigma of a 2-d Gaussian
+WEB_MATCH = 480.0                                                # arcsec: GRBweb bursts matched with Euclid pointings up to this 90 % radius
+
+
+def web_det(src):
+    """GRBweb's source of a position -> (detector of the viewer, short source text)."""
+    s = (src or '').replace('GCN_circulars,', '').strip()
+    if s.startswith('SVOM'):
+        return 'svom', s.replace(' Det', '')
+    if s.startswith('EP-') or s.startswith('Einstein'):
+        return 'ep', s.replace(' Det', '')
+    if s == 'IPN':
+        return 'ipn', 'IPN / Greiner list'
+    if s in ('BATSE', 'BeppoSAX'):
+        return 'hist', s
+    if s == 'Fermi_GBM' or 'GBM' in s:
+        return None, s                                           # GBM: grb_gbm.json (with the systematic error)
+    return 'other', (s.replace('_', ' ').replace(' Det', '').replace(' Other', '') or 'GCN') + (' (GCN)' if src and src.startswith('GCN') else '')
+
+
+def parse_grbweb(path, known_names, known_t, log=print):
+    """Rows of GRBweb's Summary table that are not known yet (name, or time within 5 minutes), with a position and an error."""
+    import bisect
+    import sqlite3
+    c = sqlite3.connect('file:%s?mode=ro' % path, uri=True)
+    cols = [x[1] for x in c.execute('pragma table_info(Summary)')]
+    miss = GRBWEB_COLS - set(cols)
+    if miss:
+        raise ValueError('GRBweb: columns missing: %s' % ', '.join(sorted(miss)))
+    kt = sorted(known_t)
+    out, skip = [], {'known': 0, 'no error': 0, 'GBM': 0}
+    for x in c.execute('SELECT %s FROM Summary' % ', '.join(sorted(GRBWEB_COLS))):
+        r = dict(zip(sorted(GRBWEB_COLS), x))
+        nm = (r['GRB_name'] or '').rstrip('*')
+        if (r['GRB_name'] or '').endswith('*') and r['GRB_name_Fermi']:
+            nm = r['GRB_name_Fermi']
+        t = r['mjd']
+        if r['ra'] is None or r['decl'] is None or t is None:
+            continue
+        i = bisect.bisect_left(kt, t - 5 / 1440.0)
+        if nm.replace(' ', '') in known_names or (r['GRB_name_Fermi'] or '-') in known_names or i < len(kt) and kt[i] <= t + 5 / 1440.0:
+            skip['known'] += 1
+            continue
+        if not r['pos_error'] or r['pos_error'] <= 0:
+            skip['no error'] += 1
+            continue
+        det, src = web_det(r['pos_error_source'] or r['ra_source'])
+        if det is None or r['GBM_located']:
+            skip['GBM'] += 1
+            continue
+        err = r['pos_error'] * 3600 * (1 if det == 'ipn' else SIG90)
+        z = r['redshift']
+        out.append({'name': nm if nm.startswith('GRB ') else 'GRB ' + nm[3:] if nm.startswith('GRB') else nm, 't': round(t, 5),
+                    'ra': round(r['ra'], 5), 'dec': round(r['decl'], 5), 'err': round(err, 2), 'src': src, 'det': det,
+                    'z': ('%g' % z) if z and z > 0 else None, 't90': round(r['T90'], 3) if r['T90'] and r['T90'] > 0 else None, 'sid': None})
+    c.close()
+    out.sort(key=lambda g: g['t'])
+    log('  GRBweb: %d more bursts (%s); left out: %s' % (len(out), ', '.join('%s %d' % (k, sum(g['det'] == k for g in out)) for k in ('svom', 'ep', 'ipn', 'other', 'hist')),
+                                                         ', '.join('%s %d' % kv for kv in skip.items())))
+    return out
+
+
+def web_bursts(out_dir):
+    """The GRBweb bursts for the Euclid match: 90 % radius up to WEB_MATCH."""
+    fp = os.path.join(out_dir, 'grb_web.json')
+    if not os.path.exists(fp):
+        return []
+    d = json.load(open(fp))
+    return [g for g in (dict(zip(d['cols'], r)) for r in d['rows']) if g['err'] is not None and g['err'] <= WEB_MATCH]
+
+
+def grb_web(out_dir, log=print, path=None):
+    """grb_web.json: GRBweb's bursts that the other files do not have (path: a copy of GRBweb2.sqlite already here).
+    A failure (network, a changed table) keeps the old file."""
+    import tempfile
+    known_names, known_t = set(), []
+    for fn in ('grb.json', 'grb_gbm.json', 'grb_lat.json'):
+        fp = os.path.join(out_dir, fn)
+        if not os.path.exists(fp):
+            continue
+        d = json.load(open(fp))
+        ix = d['cols'].index('name'), d['cols'].index('t')
+        for r in d['rows']:
+            known_names.add(r[ix[0]].replace(' ', ''))
+            known_t.append(r[ix[1]])
+    fd, tmp = tempfile.mkstemp(suffix='.sqlite')
+    try:
+        if path is None:
+            os.write(fd, _get(GRBWEB, timeout=600))
+        os.close(fd)
+        g = parse_grbweb(path or tmp, known_names, known_t, log)
+    except Exception as e:                                           # noqa: BLE001 (keep the old file)
+        log('  GRBweb: %s' % e)
+        return None
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    cols = GRB_COLS + ['det']
+    _dump(os.path.join(out_dir, 'grb_web.json'), {
+        'updated': _stamp(), 'source': 'GRBweb (P. Coppin, IceCube), ' + GRBWEB,
+        'credit': 'GRBweb, P. Coppin (IceCube), https://user-web.icecube.wisc.edu/~grbweb_public/, a catalogue compiled from GCN Circulars, Swift, Fermi GBM/LAT, '
+                  "IPN (J. Greiner's list, https://www.mpe.mpg.de/~jcg/grbgen.html), BATSE and BeppoSAX",
+        'note': 'err: about 90 %% (GRBweb 1-sigma x %g); IPN / Greiner list: the radius as given (1-sigma or 90 %% not stated)' % SIG90,
+        'cols': cols, 'rows': [[x[k] for k in cols] for x in g]})
+    return len(g)
 
 
 # ---------------------------------------------------------------------------------------------- GW events
@@ -617,7 +730,7 @@ def euclid_matches(grbs, web_dir, log=print):
             if int(tid[j]) not in seen:
                 seen.add(int(tid[j])); tiles.append((int(tid[j]), str(trel[j])))
         for fi, i in best.items():
-            out.append({'grb': g['name'], 't_grb': g['t'], 'ra': g['ra'], 'dec': g['dec'], 'err': g['err'], 'src': g['src'],
+            out.append({'grb': g['name'], 't_grb': g['t'], 'ra': g['ra'], 'dec': g['dec'], 'err': g['err'], 'src': g['src'], 'det': g.get('det', 'swift'),
                         'field': int(f['id'][fi]), 'dither': int(p['dither'][i]), 'survey': sv[int(f['survey'][fi])],
                         't_obs': round(float(pt[i]), 5), 'dur': int(p['dur'][i]), 'dt': round(float(pt[i] - g['t']), 3), 'during': bool(pt[i] <= g['t']),
                         'observed': bool(pt[i] <= now), 'tiles': [x[0] for x in tiles], 'tile_rel': [x[1] for x in tiles],
@@ -663,11 +776,14 @@ def update_transients(out_dir, web_dir, log=print):
                'events': sorted(gws.values(), key=lambda e: e['t'])})
     mp = os.path.join(out_dir, 'euclid_grb.json')
     oldm = json.load(open(mp))['matches'] if os.path.exists(mp) else []
-    new, plan = euclid_matches([g for g in grbs if GRB_MATCH_ERR is None or g['err'] is not None and g['err'] <= GRB_MATCH_ERR], web_dir, log)
+    extra = grb_extra(out_dir, log)
+    nweb = grb_web(out_dir, log)
+    if nweb is not None:
+        extra['web'] = nweb
+    new, plan = euclid_matches([g for g in grbs if GRB_MATCH_ERR is None or g['err'] is not None and g['err'] <= GRB_MATCH_ERR] + web_bursts(out_dir), web_dir, log)
     keys = {(m['grb'], m['field']) for m in new}
     merged = new + [m for m in oldm if (m['grb'], m['field']) not in keys and m['t_obs'] + m.get('dur', 0) / 86400 >= m['t_grb']]
     merged.sort(key=lambda m: abs(m['dt']))
     _dump(mp, {'updated': _stamp(), 'plan': plan, 'days': MATCH_DAYS, 'matches': merged})
-    extra = grb_extra(out_dir, log)
     _dump(os.path.join(out_dir, 'manifest.json'), dict({'updated': _stamp(), 'grb': len(grbs), 'gw': len(gws), 'matches': len(merged)}, **{'grb_' + k: v for k, v in extra.items()}))
     return len(grbs), len(gws), len(merged)

@@ -76,7 +76,11 @@ Swift is a NASA mission with participation of the UK Space Agency and the Italia
 von Kienlin et al. 2014, Paciesas et al. 2011, ApJS 199, 18, as cited by HEASARC), with the systematic error of the GBM positions
 from Connaughton et al. 2015, ApJS 216, 32; Fermi LAT bursts (`grb_lat.json`) from the Fermi LAT Second Gamma-Ray Burst
 Catalog at HEASARC (fermilgrb; Ajello et al. 2019, ApJ 878, 52). Fermi is a NASA mission with contributions from
-France, Germany, Italy, Japan and Sweden. Gravitational-wave
+France, Germany, Italy, Japan and Sweden. The other bursts (`grb_web.json`: SVOM, Einstein Probe, the IPN, others from
+GCN Circulars, BATSE and BeppoSAX) from GRBweb, P. Coppin (IceCube), https://user-web.icecube.wisc.edu/~grbweb_public/, a catalogue
+compiled from GCN Circulars, Swift, Fermi GBM/LAT, IPN (J. Greiner's list, https://www.mpe.mpg.de/~jcg/grbgen.html), BATSE and
+BeppoSAX; its 1-sigma errors are shown as 90 % radii (x 2.15), those from J. Greiner's list as given (nominal: 1-sigma or 90 % is
+not stated). Gravitational-wave
 events and sky maps from the public Gravitational-Wave Candidate Event Database (GraceDB, https://gracedb.ligo.org)
 of the LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration; for the events of 2015 to 2017 the parameters
 from GWOSC and the sky maps of GWTC-1 (https://dcc.ligo.org/LIGO-P1800381/public); `gw/` holds coarser

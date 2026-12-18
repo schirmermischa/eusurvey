@@ -1,5 +1,5 @@
 # Weekly update of the "Other missions" data: JWST (MAST + STScI weekly schedules), Hubble (MAST), XMM-Newton,
-# Chandra and NuSTAR (HEASARC; outlines from the Chandra and XMM-Newton archives), SPHEREx (IRSA), and the transients: GRBs (HEASARC Swift table), GW events (GraceDB) and the GRBs that
+# Chandra and NuSTAR (HEASARC; outlines from the Chandra and XMM-Newton archives), SPHEREx (IRSA), and the transients: GRBs (HEASARC Swift, Fermi GBM and LAT tables; GRBweb), GW events (GraceDB) and the GRBs that
 # Euclid observed (survey plan in web/data/rsd.bin). All public, no account. Runs on Fridays: STScI posts the next week's JWST schedule a few days ahead, so after the
 # run the committed schedule reaches 7-10 days past the current moment.
 # Every day, a short run (a few minutes) reads only the observing schedules of JWST, Hubble, XMM-Newton, Chandra and NuSTAR,
