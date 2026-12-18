@@ -31,7 +31,8 @@ A copy on another host shows new data once it has the new files: copy the data f
 ## Security notes
 
 - `web/index.html` carries a Content-Security-Policy (`<meta>`): scripts only from the same origin (the demo's own code is in `web/demo.js`, there is no inline script),
-  connections only to the same origin, CDS Sesame and NED. A page that embeds the viewer needs `connect-src` for those two hosts as well, and `img-src data: blob:`.
+  connections to the same origin and to https addresses (CDS Sesame and NED for the name search; Sesame redirects to its mirrors, so a list of hosts
+  would break the search). A page that embeds the viewer needs `connect-src https:` (or at least those hosts and the Sesame mirrors) and `img-src data: blob:`.
 - The weekly job is split: `build` (read-only token, no credentials left in `.git/config`) downloads and parses the catalogues; `commit` (write token) runs none of that
   code, it only checks that the build produced plain files below `web/data/missions`, `web/data/transients`, `area.json`, `versions.json` and the version stamp in `index.html`,
   and commits them. Actions are pinned to commit hashes; the Python packages to hashes in `ci/requirements.txt` (renew: the `uv pip compile` command in that file).
