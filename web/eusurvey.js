@@ -2471,7 +2471,7 @@
     return { i: a, p: X.per[a], ra: X.ra[a], dec: X.dec[a], during: d < T[a] + 114000 };
   };
   P._sphNowText = function (g) {
-    var X = g.sph; if (!X || !(g.misOn['spherex-period'] || g.misOn['spherex-circle'])) return null; var d = this._sphDate(g), n = this._sphNow(g), real = Math.abs(d - Date.now()) < 120000;
+    var X = g.sph; if (!X || !(g.misOn['spherex-period'] || g.misOn['spherex-circle']) || !misAlive('spherex', this._sphDate(g))) return null; var d = this._sphDate(g), n = this._sphNow(g), real = Math.abs(d - Date.now()) < 120000;
     var v = g.sphSel, w = n ? String(n.p) : ''; if (v.value !== w && document.activeElement !== v) v.value = w;
     var head = 'SPHEREx' + (real ? ' now: ' : ' at ' + new Date(d).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: ');
     if (!n) return head + (d < X.t[0] ? 'before the start of the survey' : 'no exposures published yet (archive to ' + new Date(X.t[X.n - 1]).toISOString().slice(0, 10) + '); it scans near the great circle 90\u00b0 from the Sun');
@@ -2576,6 +2576,10 @@
     ctx.drawImage(ic, x - iw / 2, y - ih / 2, iw, ih); return [x - iw / 2, y - ih / 2, x + iw / 2, y + ih / 2];
   }
   // a line 'Euclid now: ...' or 'HST at 2020-01-01 00:00 UTC: ...': the label bolder and as wide in all lines, so that the texts line up
+  // when each spacecraft was active (launch, end of science operations; null: still operating), for the 'now' lines: none outside these dates
+  var MIS_LIFE = { euclid: ['2023-07-01T15:12Z', null], hst: ['1990-04-24T12:33Z', null], jwst: ['2021-12-25T12:20Z', null], chandra: ['1999-07-23T04:31Z', null], xmm: ['1999-12-10T14:32Z', null],
+    nustar: ['2012-06-13T16:00Z', null], herschel: ['2009-05-14T13:12Z', '2013-04-29T15:20Z'], spherex: ['2025-03-12T03:10Z', null] };
+  function misAlive(m, d) { var L = MIS_LIFE[m]; return !L || d >= Date.parse(L[0]) && (!L[1] || d <= Date.parse(L[1])); }
   function nowLine(e, t) {
     if (e.textContent === t) return; var i = t.indexOf(': ') + 2, a = e.firstElementChild, b = e.lastElementChild; if (!a || a === b) { e.textContent = ''; a = el('span', 'eus-nowl', e); b = el('span', '', e); }
     a.textContent = t.substr(0, i); b.textContent = t.substr(i); a.classList.toggle('eus-nowat', / UTC: $/.test(a.textContent));
@@ -2584,7 +2588,7 @@
     var self = this; if (!g.misNowTxt) return;
     var n0 = 0; function put(m, t) { var b = g.misNowTxt.children[n0++] || el('div', '', g.misNowTxt); if (b.dataset.mis !== m) { b.dataset.mis = m; b.title = 'Center on the current observation of ' + (m === 'spherex' ? 'SPHEREx' : g.mis[m].man.name); } nowLine(b, t); }
     Object.keys(g.mis || {}).forEach(function (m) {
-      var M = g.mis[m]; if (!M || !M.ok || !g.misOn[m] || !M.sched) return;
+      var M = g.mis[m]; if (!M || !M.ok || !g.misOn[m] || !M.sched || !misAlive(m, self._misDate(g))) return;
       var n = self._misNow(g, m), d = self._misDate(g), real = Math.abs(d - Date.now()) < 120000, head = (m === 'jwst' ? 'JWST' : M.man.name) + (real ? ' now: ' : ' at ' + new Date(d).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: ');
       if (M.man.end && d > M.schedEnd) { put(m, head + 'the mission ended on ' + new Date(M.schedEnd).toISOString().slice(0, 10)); return; }
       if (d > M.schedEnd) { put(m, head + 'the published schedule ends ' + new Date(M.schedEnd).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'); return; }
@@ -3496,6 +3500,7 @@
   };
   P._rsdNowText = function (g) {
     var R = g.rsd, t = g.rsdT, c = this._rsdPointingAt(g, t), p = R.p, f = R.f; g.rsdCur = c; g.rsdTxt.style.display = this._euclidOn(g) ? '' : 'none';
+    if (!misAlive('euclid', R.t0 + t * 1000)) { g.rsdCur = null; g.rsdTxt.style.display = 'none'; return; }
     var real = Math.abs(t - (Date.now() - R.t0) / 1000) < 120, head = (real ? 'Euclid now' : 'Euclid at ' + isoMin(R.t0, t)) + ': ';
     if (!c) { nowLine(g.rsdTxt, head + 'before the start of the survey (' + R.hd.start.slice(0, 10) + ')'); return; }
     if (t >= R.t1s) { g.rsdCur = null; nowLine(g.rsdTxt, head + 'after the end of the reference survey (' + isoDay(R.t0, R.t1s) + ')'); return; }
