@@ -128,7 +128,15 @@
     var dir = dataDir(self), bare = url.replace(/[?#].*$/, ''); if (bare.slice(0, dir.length) !== dir) return Promise.resolve([url, url !== bare]);
     return versions(dir).then(function (F) { var v = F[bare.slice(dir.length)]; return v ? [bare + '?v=' + v, true] : [url, url !== bare]; });
   }
-  function dfetch(self, url) { return dataUrl(self, url).then(function (u) { return u[1] ? fetch(u[0]) : fetch(u[0], { cache: 'no-cache' }); }); }
+  function dfetch(self, url) {                                                             // counted in PEND until the body is read (an offline frame waits for it)
+    var done = false; PEND++; function fin() { if (!done) { done = true; PEND--; } }
+    return dataUrl(self, url).then(function (u) { return u[1] ? fetch(u[0]) : fetch(u[0], { cache: 'no-cache' }); }).then(function (r) {
+      if (!r.ok) { fin(); return r; }
+      ['json', 'arrayBuffer', 'text', 'blob'].forEach(function (k) { var f = r[k]; r[k] = function () { var q = f.apply(r, arguments); q.then(fin, fin); return q; }; });
+      var bd = Object.getOwnPropertyDescriptor(Response.prototype, 'body'); if (bd && bd.get) Object.defineProperty(r, 'body', { get: function () { fin(); return bd.get.call(r); } });      // a stream: whoever reads it counts it
+      setTimeout(fin, 30000); return r;
+    }, function (e) { fin(); throw e; });
+  }
   // tile numbers of a mosaic (info.json "tiles", read from the TIFF metadata by the tiler): several -> the sky map outlines each of them, no single "this tile"; one -> that tile
   P._mosaicIds = function () { var t = this.opts.tiles; return t && t.length ? t : null; };
   P._tileId = function () {
@@ -157,7 +165,7 @@
     g.layers = { con: true, grid: true, stars: true, mc: true, ecl: true, ebv: false, gaia: false, sphir: false, gal: false, gc: false, pn: false, cl: false, nb: false, hcg: false, arp: false, std: false, sz: false };
     g.togLb = {};
     g.maps = el('div', 'eus-gpar eus-gov', g.root); g.root.insertBefore(g.maps, g.leg); el('b', 'eus-gmh', g.maps, 'Overlays');
-    g.src = el('div', 'eus-gpar eus-gsrc', g.root); g.root.insertBefore(g.src, g.leg); el('b', 'eus-gmh', g.src, 'Sources');
+    g.src = el('div', 'eus-gpar eus-gsrc', g.root); g.root.insertBefore(g.src, g.leg); el('b', 'eus-gmh', g.src, 'Sources'); this._lockUI(g);
     g.tog = el('div', 'eus-gtog', g.src); g.sub = el('div', 'eus-gsub', g.src);              // the sources; below them the menus of those that are ticked
     function mkToggle(parent, L) {
       var lb = el('label', 'eus-gp', parent), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = g.layers[L[0]]; cb.dataset.layer = L[0];
@@ -262,7 +270,7 @@
     this._viewUI(g);
     this._rsdUI(g);
     this._misUI(g);
-    this._nbUI(g); this._trUI(g);
+    this._nbUI(g); this._trUI(g); this._mvUI(g);
     var close0 = g.close;
     g.close = function () { (g.win || root).cancelAnimationFrame(g._raf); if (g.win) self._globeDock(g); close0(); };
     // pop-out: the sky map can live in a separate browser window (move it to another screen); the button docks it back
@@ -270,7 +278,16 @@
     [['+', 'Zoom in', 1.4], ['\u2212', 'Zoom out', 1 / 1.4]].forEach(function (z) {
       var zb = el('button', 'eus-dx eus-dzoom', bx, z[0]); zb.type = 'button'; zb.title = z[1]; zb.setAttribute('aria-label', z[1]); zb.addEventListener('click', function () { g._zoomBy(z[2]); });
     });
-    g.popBtn = el('button', 'eus-dx eus-dpop', bx, '\u2197'); g.popBtn.type = 'button'; g.popBtn.title = 'Open in a separate window'; bx.appendChild(xb);
+    g.popBtn = el('button', 'eus-dx eus-dpop', bx, '\u2197'); g.popBtn.type = 'button'; g.popBtn.title = 'Open in a separate window';
+    var pb = g.prBtn = el('button', 'eus-dx eus-dprint', bx); pb.type = 'button'; pb.title = 'PDF of the view: overlays as vectors, maps as images'; pb.setAttribute('aria-label', 'Save the view as PDF');
+    pb.innerHTML = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6V1.8h8V6"/><rect x="1.5" y="6" width="13" height="6" rx="1.2"/><path d="M4 10h8v4.2H4z" fill="#0e141b"/></svg>';
+    var pm = g.prMenu = el('div', 'eus-prm', g.root); pm.style.display = 'none';
+    [[false, 'PDF, screen colours'], [true, 'PDF, print colours (white background)']].forEach(function (o) {
+      var b = el('button', 'eus-prmi', pm, o[1]); b.type = 'button'; b.addEventListener('click', function () { pm.style.display = 'none'; self._pdf(o[0]); });
+    });
+    pb.addEventListener('click', function (e) { e.stopPropagation(); var r = pb.getBoundingClientRect(), r0 = g.root.getBoundingClientRect(); pm.style.top = (r.bottom - r0.top + 2) + 'px'; pm.style.right = Math.max(4, r0.right - r.right) + 'px'; pm.style.display = pm.style.display === 'none' ? '' : 'none'; });
+    g.root.addEventListener('pointerdown', function (e) { if (pm.style.display !== 'none' && !pm.contains(e.target) && e.target !== pb && !pb.contains(e.target)) pm.style.display = 'none'; });
+    bx.appendChild(xb);
     if (coarse) g.popBtn.style.display = 'none';
     g.popBtn.addEventListener('click', function () { if (g.win) self._globeDock(g); else self._globePop(g); });
     root.addEventListener('pagehide', function () { if (g.win) try { g.win.close(); } catch (e) {} });
@@ -395,8 +412,8 @@
   function bgHiUrl(self, k) { return self.opts[k + 'Hi'] != null ? self.opts[k + 'Hi'] : bgUrl(self, k).replace(/(\.[a-z]+)$/i, '_8k$1'); }
   function bgOn(g) { return g.layers.gaia ? 'gaia' : g.layers.sphir ? 'sphir' : null; }
   function loadRGB(self, url0) {
-    return dataUrl(self, url0).then(function (u) { var url = u[0]; return new Promise(function (ok, bad) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { bad(new Error('cannot load ' + url)); }; im.src = url; }); })
-      .then(function (im) { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0); return { a: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; });
+    return track(dataUrl(self, url0).then(function (u) { var url = u[0]; return new Promise(function (ok, bad) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { bad(new Error('cannot load ' + url)); }; im.src = url; }); })
+      .then(function (im) { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0); return { a: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; }));
   }
   P._bgHiLoad = function (g, k) {
     var self = this, B = g.bg[k], url = bgHiUrl(this, k); if (B.hiP || !url) return;
@@ -413,9 +430,11 @@
   };
   P._globeMW = function (g, ctx, w, h, cx, cy, R) {
     var bk = bgOn(g), B = bk && g.bg && g.bg[bk], GI = B && (B.hi || B.img);
-    if (GI && !B.hi && 360 / GI.w * D2R * R > 1.6) this._bgHiLoad(g, bk);
+    var rk = g.ro ? g.ro.rk : 1; if (GI && !B.hi && 360 / GI.w * D2R * R * rk > 1.6) this._bgHiLoad(g, bk);
     var m = GI ? null : g.mwImg, E = g.ebvImg, useEcl = g.layers.ecl, useMc = g.layers.mc && !GI, useEbv = g.layers.ebv && E; if (!m && !useEcl && !useMc && !useEbv && !GI) return;
-    var PJ = g.P, st = GI ? Math.max(g.fast ? 4 : 2, Math.min(4, Math.round(360 / GI.w * D2R * R))) : (g.fast ? 6 : 3), sw = Math.ceil(w / st), sh = Math.ceil(h / st);
+    var PJ = g.P, st = g.ro ? (GI ? Math.max(1, Math.min(2, 360 / GI.w * D2R * R * rk)) : 2) / rk : GI ? Math.max(g.fast ? 4 : 2, Math.min(4, Math.round(360 / GI.w * D2R * R))) : (g.fast ? 6 : 3), sw = Math.ceil(w / st), sh = Math.ceil(h / st);      // offline: a sample per pixel of the frame (smooth maps: per 2)
+    var BC = g.ro && g.ro.bgc, CK = BC && JSON.stringify([g.st, g.st2, g.mode, g.frame, g.link, PJ.x0, w, h, st, bk, GI && GI.w, !!m, useEcl, useMc, !!useEbv]);   // movie: the same view in every frame
+    if (BC && BC[CK]) { ctx.imageSmoothingEnabled = true; ctx.drawImage(BC[CK], 0, 0, sw * st, sh * st); return; }
     var cv = g.mwCv || (g.mwCv = document.createElement('canvas'));
     if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; g.mwId = cv.getContext('2d').createImageData(sw, sh); }
     var id = g.mwId, d = id.data; d.fill(0); var W = m ? m.w : 0, H = m ? m.h : 0, bmax = m ? m.bmax * D2R : 0;
@@ -467,6 +486,7 @@
       d[o] = br; d[o + 1] = bg; d[o + 2] = bb; d[o + 3] = Math.round(ba * 255);
     }
     cv.getContext('2d').putImageData(id, 0, 0);
+    if (BC) { var cc = document.createElement('canvas'); cc.width = sw; cc.height = sh; cc.getContext('2d').drawImage(cv, 0, 0); BC[CK] = cc; }   // BC, not C: the loop of the Magellanic Clouds has a C of its own
     ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st);
   };
   // later data releases (skyextra.json "releases", scripts/filter_releases.py): EWS tiles of DR2 / DR3 as extra tile layers g.sky.tiles.DR2 / DR3 (centres only, drawn as default squares)
@@ -686,6 +706,22 @@
     if (g.fcl) { g.fcl.style.display = g.layers.cl ? '' : 'none'; g.fst.style.display = g.layers.std ? '' : 'none'; }
     if (g.twRes && FILT[g.twRes.cls]) this._globeTilesList(g, g.twRes.cls);
   };
+  // the lock of the sources: closed, a choice in their menus (a stream, a dwarf, a GW event) does not turn or zoom the globe; by hand it moves as always
+  P._lockUI = function (g) {
+    var self = this, b = g.lockBt = el('button', 'eus-lock', g.src), NS = 'http://www.w3.org/2000/svg', d = g.src.ownerDocument, sv = d.createElementNS(NS, 'svg'), sh = d.createElementNS(NS, 'path'), bd = d.createElementNS(NS, 'rect');
+    b.type = 'button'; sv.setAttribute('viewBox', '0 0 12 14'); sv.setAttribute('width', '11'); sv.setAttribute('height', '13');
+    bd.setAttribute('x', 1); bd.setAttribute('y', 6); bd.setAttribute('width', 10); bd.setAttribute('height', 7.5); bd.setAttribute('rx', 1.5); bd.setAttribute('fill', 'currentColor');
+    sh.setAttribute('fill', 'none'); sh.setAttribute('stroke', 'currentColor'); sh.setAttribute('stroke-width', '1.6'); sv.appendChild(sh); sv.appendChild(bd); b.appendChild(sv);
+    function set(on) {
+      g.lock = on; lsSet('eus-src-lock', on); b.classList.toggle('eus-on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      sh.setAttribute('d', on ? 'M3.2 6V4.2a2.8 2.8 0 0 1 5.6 0V6' : 'M3.2 6V4.2a2.8 2.8 0 0 1 5.6 0V3.6');
+      sh.setAttribute('transform', on ? '' : 'translate(4.6 -1.2)');
+      b.title = on ? 'Locked: choosing a stream, dwarf or GW event in the menus leaves the view as it is. Click to unlock' : 'Unlocked: choosing a stream, dwarf or GW event in the menus turns the globe to it. Click to lock the view';
+      b.setAttribute('aria-label', on ? 'View locked for the source menus' : 'View follows the source menus');
+    }
+    b.addEventListener('click', function (e) { e.preventDefault(); set(!g.lock); });
+    set(!!lsGet('eus-src-lock', false));
+  };
   P._srcPick = function (g) { this._globeDraw(); if (g.twRes && FILT[g.twRes.cls]) this._globeTilesList(g, g.twRes.cls); };
   function propsTxt(g, o) {                                                                                // ' · z 0.52 · M500 6.0e14 Msun · SPT-SZ, PSZ2'
     var p = []; if (o.dw) p.push(dwText(o.dw));
@@ -808,8 +844,8 @@
   function fitR(mode, w, h) { return mode === 'hammer' ? 0.97 * Math.min(w / (4 * SQ2), h / (2 * SQ2)) : mode === 'twin' ? Math.min(w / 4.12, h / 2.06) : 0.48 * Math.min(w, h); }
   // ---- survey containers, in this order, folded except those with open: true (remembered per browser). ms: missions of MISSIONS shown in it; a container with
   // one mission has that mission's checkbox in its header, the others a checkbox for all they contain. A new survey needs an entry here and its checkboxes in g.sec[key].body.
-  var SECTIONS = [{ key: 'euclid', name: 'Euclid', col: '#33b89f', open: true }, { key: 'roman', name: 'Roman', col: '#ff8a5c' }, { key: 'jwst', name: 'JWST', col: '#f2b84b', ms: ['jwst'] },
-    { key: 'xmm', name: 'XMM-Newton', col: '#ff6b6b', ms: ['xmm'] }, { key: 'chandra', name: 'Chandra', col: '#b48cff', ms: ['chandra'] }, { key: 'nustar', name: 'NuSTAR', col: '#7ee081', ms: ['nustar'] }, { key: 'hst', name: 'HST', col: '#6fa8ff', ms: ['hst'] },
+  var SECTIONS = [{ key: 'euclid', name: 'Euclid', col: '#33b89f', open: true }, { key: 'roman', name: 'Roman', col: '#ff8a5c' }, { key: 'jwst', name: 'JWST', col: '#f2b84b', ms: ['jwst'] }, { key: 'hst', name: 'HST', col: '#6fa8ff', ms: ['hst'] },
+    { key: 'xmm', name: 'XMM-Newton', col: '#ff6b6b', ms: ['xmm'] }, { key: 'chandra', name: 'Chandra', col: '#b48cff', ms: ['chandra'] }, { key: 'nustar', name: 'NuSTAR', col: '#7ee081', ms: ['nustar'] },
     { key: 'herschel', name: 'Herschel', col: '#ff9ecb', ms: ['herschel'] }, { key: 'spherex', name: 'SPHEREx', col: '#ffd84d' }];
   P._secUI = function (g) {
     var self = this, st = lsGet('eusurvey.sections', {}); g.sec = {};
@@ -1575,7 +1611,7 @@
     [g.twCopy, g.twCsv, g.twClr].forEach(function (b) { b.style.display = 'none'; }); this._globeDraw();
   };
   // ---- observations with objects of one class, for every telescope that is ticked: what is shown of it on the sky at the date
-  var TW_TEL = ['roman', 'jwst', 'xmm', 'chandra', 'nustar', 'hst', 'herschel', 'spherex'];      // after Euclid, in the order of the menu
+  var TW_TEL = ['roman', 'jwst', 'hst', 'xmm', 'chandra', 'nustar', 'herschel', 'spherex'];      // after Euclid, in the order of the menu
   P._twOn = function (g) {
     var self = this, on = g.misOn || {}; return (this._euclidOn(g) ? ['euclid'] : []).concat(TW_TEL.filter(function (m) { return m === 'roman' ? ROMAN_SV.some(function (L) { return on['roman-' + L[0]]; }) : m === 'spherex' ? on['spherex-period'] : on[m]; }));
   };
@@ -1784,11 +1820,11 @@
   P._globePaint = function () {
     var g = this._gd; if (!g || g.hold || !g.visible()) return; this._secSync(g); if (g.selObj && g.selObj.live && !g.selObj.live() || g.sel && g.sel.click && g.off[g.sel.k]) this._selDrop(g);
     // while the view changes quickly (drag, zoom, slew, playback) the raster layers are drawn coarser and small footprints of the other missions simpler; one full-quality frame follows when it stops
-    var self0 = this, tnow = performance.now(); g.fast = tnow - (g.lastDraw || 0) < 90;
+    var O = g.ro, self0 = this, tnow = performance.now(); g.fast = !O && tnow - (g.lastDraw || 0) < 90;        // O: offline (movie frame, PDF): always full quality
     clearTimeout(g.refT); if (g.fast) g.refT = setTimeout(function () { g.lastDraw = 0; self0._globeDraw(); }, 140);
-    var cv = g.cv, dpr = (g.win || root).devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return; g.nowAt = [];        // nowAt: the current fields and icons on the canvas, for the tooltip
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-    var ctx = g.ctx, s = g.st, cx = w / 2, cy = h / 2, R = s.R, sp = Math.sin(s.phi), cp = Math.cos(s.phi), sky = g.sky;
+    var cv = g.cv, dpr = O ? O.k : (g.win || root).devicePixelRatio || 1, w = O ? O.w : cv.clientWidth, h = O ? O.h : cv.clientHeight; if (!w || !h) return; g.nowAt = [];        // nowAt: the current fields and icons on the canvas, for the tooltip
+    if (!O && (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr))) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    var ctx = O ? O.ctx : g.ctx, s = g.st, cx = w / 2, cy = h / 2, R = s.R, sp = Math.sin(s.phi), cp = Math.cos(s.phi), sky = g.sky;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, w, h);
     var passes = g.Ps = this._globePasses(g, w, h);
     g.view = { w: w, h: h }; g.objs = []; if (g.lsPan && !(g.ls && g.ls.done)) g.lsPan.style.display = 'none';
@@ -1892,11 +1928,11 @@
     ['DR1'].concat(Object.keys(REL)).forEach(function (r) {
       var L = []; Object.keys(sky.tiles).forEach(function (k) { if (!g.off[k] && (REL[k] ? k : 'DR1') === r) L.push(sky.tiles[k]); }); if (!L.length) return;
       var c = REL[r] ? REL[r][1] : 'rgba(0,204,170', W = tilePath(L, false), D = tilePath(L, true);
-      if (W) lay.unshift([W, c, big ? ',.22)' : ',.6)']); if (D) { lay.push([D, c, big ? ',.32)' : ',.8)']); (deepP = deepP || new Path2D()).addPath(D); D.deep = true; }
+      if (W) lay.unshift([W, c, big ? ',.22)' : ',.6)']); if (D) { lay.push([D, c, big ? ',.32)' : ',.8)']); (deepP = deepP || path2d()).addPath(D); D.deep = true; }
     });
     function skipT(t) { return t === skip || t[0] === id || mid[t[0]]; }
     function tilePath(lists, deep, all) {                                                    // deep: true, false or null (both) -> Path2D, null when nothing is in view
-      var P = new Path2D(), n = 0;
+      var P = path2d(), n = 0;
       lists.forEach(function (L) { L.forEach(function (t) {
         if (deep !== null && isDeep(t) !== deep || !all && skipT(t)) return;
         var q = proj(t[1], t[2]); if (!q[2] || q[0] < -90 || q[0] > w + 90 || q[1] < -90 || q[1] > h + 90) return;
@@ -1908,13 +1944,14 @@
     }
     function onLayer(cut, draw) {                                                            // cut: draw on a canvas of its own first, where parts can be erased
       if (!cut) { draw(ctx); return; }
-      var c = g.tileCv || (g.tileCv = document.createElement('canvas')); if (c.width !== g.cv.width || c.height !== g.cv.height) { c.width = g.cv.width; c.height = g.cv.height; }
+      if (ctx.vec) { ctx.beginLayer(); draw(ctx); ctx.endLayer(); return; }
+      var c = g.tileCv || (g.tileCv = document.createElement('canvas')); if (c.width !== ctx.canvas.width || c.height !== ctx.canvas.height) { c.width = ctx.canvas.width; c.height = ctx.canvas.height; }
       var T = c.getContext('2d'), k = c.width / w; T.setTransform(k, 0, 0, k, 0, 0); T.clearRect(0, 0, w, h); T.lineWidth = 1; draw(T); ctx.drawImage(c, 0, 0, w, h);
     }
     function erase(T, P) { T.globalCompositeOperation = 'destination-out'; T.fillStyle = '#000'; T.fill(P); T.globalCompositeOperation = 'source-over'; }
     ctx.lineWidth = 1;
     onLayer(deepP && lay.some(function (l) { return !l[0].deep; }), function (T) {
-      var cut = T === ctx; lay.forEach(function (l) {
+      var cut = T === ctx && !T.layer; lay.forEach(function (l) {
         if (l[0].deep && !cut) { erase(T, deepP); cut = true; }
         T.fillStyle = l[1] + l[2]; T.strokeStyle = l[1] + ',.85)'; T.fill(l[0]); if (big) T.stroke(l[0]);
       });
@@ -1923,7 +1960,7 @@
       if (!g.hl || !sky.tiles[g.hl]) return; var T0 = self._hlTiles(g), W = T0.length && tilePath([T0], false, true), D = T0.length && tilePath([T0], true, true); if (!W && !D) return;
       onLayer(W && deepP, function (T) {
         [W, D].forEach(function (P) {
-          if (P === D && T !== ctx) erase(T, deepP); if (!P) return;
+          if (P === D && (T !== ctx || T.layer)) erase(T, deepP); if (!P) return;
           T.lineWidth = 1; T.fillStyle = big ? 'rgba(40,220,255,.35)' : '#28dcff'; T.strokeStyle = '#28dcff'; T.fill(P); if (big) T.stroke(P);
         });
       });
@@ -1938,7 +1975,7 @@
       var so = proj(g.selObj.ra, g.selObj.dec); g.selPos = so;
       if (so[2]) { ctx.beginPath(); ctx.arc(so[0], so[1], 9, 0, 6.2832); ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1.5; ctx.stroke(); }
     } else g.selPos = null;
-    this._globePopPlace(g);
+    if (!O) this._globePopPlace(g);
     this._rsdDraw(g, ctx, proj, w, h, R, fov);
     this._specDraw(g, ctx, proj, fov);
     drawHl(); if (overD) drawDso();
@@ -1947,7 +1984,7 @@
     this._sphDraw(g, ctx, w, h);
     this._misDraw(g, ctx, proj, w, h, fov);
     if (g.twSet && g.twSet.length) {                                                // the observations listed under 'Observations with:'
-      var tp = new Path2D(), dots = new Set(), PT = g.P, tc = PT.cull;
+      var tp = path2d(), dots = new Set(), PT = g.P, tc = PT.cull;
       var dot = function (x, y) { var dk = Math.round(x / 2) * 65536 + Math.round(y / 2); if (dots.has(dk)) return; dots.add(dk); if (g.fast) { tp.rect(x - 3, y - 3, 6, 6); return; } tp.moveTo(x + 3.5, y); tp.arc(x, y, 3.5, 0, 6.2832); };      // once per place
       g.twSet.forEach(function (r) {
         if (r.V) {
@@ -1968,7 +2005,7 @@
       if (!g.P.quadOk(pts)) return; P2.moveTo(pts[0][0], pts[0][1]); for (i = 1; i < pts.length; i++) P2.lineTo(pts[i][0], pts[i][1]); P2.closePath();
     }
     if (g.twMark && g.twMark.row) {                                                 // the one that was clicked in the list
-      var mp = new Path2D(); g.twMark.row.V.forEach(function (V) { outline(mp, V); }); ctx.fillStyle = 'rgba(40,220,255,.25)'; ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1.5; ctx.fill(mp); ctx.stroke(mp);
+      var mp = path2d(); g.twMark.row.V.forEach(function (V) { outline(mp, V); }); ctx.fillStyle = 'rgba(40,220,255,.25)'; ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1.5; ctx.fill(mp); ctx.stroke(mp);
     }
     if (g.twMark) {                                                                 // the targets of the tile that was clicked in the list: ringed and named, whatever layers are on; hover and click work on them
       ctx.strokeStyle = '#ff7ad9'; ctx.fillStyle = '#ff7ad9'; ctx.lineWidth = 1.5; ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
@@ -2007,6 +2044,8 @@
     }
     g.P = passes[0]; g.proj = g.P.proj; PJ = g.P; s = g.st;
     var FR = FRAMES[PJ.frame], ra0 = (s.lam * R2D + 360) % 360, de0 = s.phi * R2D;
+    if (O ? O.date : g.rsd && !g.rsdLive) this._dateDraw(g, ctx, w, h, O);                   // the date: in the movie, and on the screen while it is not now
+    if (O) { this._credDraw(g, ctx, w, h); return; }
     this._globeReadout(g);
     var bk = bgOn(g), BI = bk ? g.bg && g.bg[bk] && g.bg[bk].img && bk : g.layers.ebv && g.ebvImg && 'ebv'; g.cred.style.display = BI ? '' : 'none';      // the credit of the map shown
     if (BI && g.cred.dataset.of !== BI) { var cr = BG[BI] || EBV_CREDIT, lic; g.cred.dataset.of = BI; g.cred.textContent = cr.credit + ', '; lic = el('a', '', g.cred, cr.lic[0]); lic.href = cr.lic[1]; lic.target = '_blank'; lic.rel = 'noopener'; }
@@ -2058,7 +2097,7 @@
     herschel: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii00IC00IDEwOCAxMDgiPjxnIHRyYW5zZm9ybT0icm90YXRlKDMwIDUwIDUwKSI+PGcgc3Ryb2tlPSIjZjRkM2UyIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBvbHlnb24gcG9pbnRzPSI3Niw4IDg4LDE0IDg4LDgyIDc2LDg4IiBmaWxsPSIjMmY0ZmE4Ii8+PHBhdGggZD0iTTc2IDI1SDg4TTc2IDQySDg4TTc2IDU5SDg4TTc2IDc0SDg4IiBzdHJva2Utd2lkdGg9Ii44Ii8+PHBhdGggZD0iTTY4IDQ0SDc3TTY4IDY2SDc3IiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSIyNiIgeT0iNDAiIHdpZHRoPSI0MiIgaGVpZ2h0PSIzNCIgcng9IjciIGZpbGw9IiNjOWEyM2MiLz48cGF0aCBkPSJNMjcgNTFINjdNMjcgNjNINjciIHN0cm9rZT0iIzhhNmExYyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBvbHlnb24gcG9pbnRzPSIyNCw3NCA3MCw3NCA2NCw5MiAzMCw5MiIgZmlsbD0iIzhkOTRhMyIvPjxwYXRoIGQ9Ik0xMiAyMlE0NyA1MCA4MiAyMlE0NyAzNCAxMiAyMloiIGZpbGw9IiNlOWVkZjQiLz48cGF0aCBkPSJNMTQgMjJMNDcgM0w4MCAyMk00NyAzVjI5IiBmaWxsPSJub25lIiBzdHJva2Utd2lkdGg9IjEuOCIvPjxjaXJjbGUgY3g9IjQ3IiBjeT0iNCIgcj0iMy42IiBmaWxsPSIjZTllZGY0Ii8+PC9nPjwvZz48L3N2Zz4=',
     spherex: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii02IC00IDExMiAxMTIiPjxnIHRyYW5zZm9ybT0icm90YXRlKDI4IDUwIDUyKSIgc3Ryb2tlPSIjZmZmMGI4IiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBvbHlnb24gcG9pbnRzPSI0LDE0IDk2LDE0IDY2LDY2IDM0LDY2IiBmaWxsPSIjYjU4YTFjIi8+PHBvbHlnb24gcG9pbnRzPSIxNiwyMCA4NCwyMCA2Miw2MiAzOCw2MiIgZmlsbD0iIzhhNjcxMCIvPjxwb2x5Z29uIHBvaW50cz0iMjgsMjYgNzIsMjYgNTgsNTggNDIsNTgiIGZpbGw9IiM1ZjQ3MGEiLz48cmVjdCB4PSI0MyIgeT0iMjIiIHdpZHRoPSIxNCIgaGVpZ2h0PSIzNiIgZmlsbD0iI2U5ZWVmNSIvPjxyZWN0IHg9IjM0IiB5PSI2NiIgd2lkdGg9IjMyIiBoZWlnaHQ9IjE4IiBmaWxsPSIjYzdhNTQ0Ii8+PHJlY3QgeD0iMjYiIHk9Ijg2IiB3aWR0aD0iNDgiIGhlaWdodD0iNiIgZmlsbD0iIzJmNGZhOCIvPjwvZz48L3N2Zz4=',
     nustar: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgLTYgMTE0IDExNCI+PGcgdHJhbnNmb3JtPSJyb3RhdGUoLTQwIDUwIDUwKSI+PGcgc3Ryb2tlPSIjZThlYmYyIiBzdHJva2Utd2lkdGg9IjEuNyIgZmlsbD0ibm9uZSI+PHBhdGggZD0iTTQ1IDI2Vjc0TTU1IDI2Vjc0Ii8+PHBhdGggZD0iTTQ1IDI2TDU1IDM2TDQ1IDQ2TDU1IDU2TDQ1IDY2TDU1IDc0TTU1IDI2TDQ1IDM2TDU1IDQ2TDQ1IDU2TDU1IDY2TDQ1IDc0IiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlPSIjYjljMGNkIi8+PC9nPgo8cmVjdCB4PSIyOCIgeT0iMTMiIHdpZHRoPSI0NCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiNkZmUzZWEiIHN0cm9rZT0iIzZkNzI4MCIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48ZyBmaWxsPSIjZDhhZDQ1IiBzdHJva2U9IiM3YTVkMWMiIHN0cm9rZS13aWR0aD0iMS40Ij48cmVjdCB4PSIzMSIgeT0iMyIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE4IiByeD0iMyIvPjxyZWN0IHg9IjU1IiB5PSIzIiB3aWR0aD0iMTQiIGhlaWdodD0iMTgiIHJ4PSIzIi8+PC9nPjxnIGZpbGw9IiMyYTJmM2EiPjxlbGxpcHNlIGN4PSIzOCIgY3k9IjUuNSIgcng9IjUiIHJ5PSIyIi8+PGVsbGlwc2UgY3g9IjYyIiBjeT0iNS41IiByeD0iNSIgcnk9IjIiLz48L2c+CjxyZWN0IHg9IjM4IiB5PSI3MyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjIwIiByeD0iMiIgZmlsbD0iI2Q4YWQ0NSIgc3Ryb2tlPSIjN2E1ZDFjIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxnIGZpbGw9IiMxZjdhNGEiIHN0cm9rZT0iI2JmZjVjZiIgc3Ryb2tlLXdpZHRoPSIxLjQiPjxyZWN0IHg9IjY0IiB5PSI3MiIgd2lkdGg9IjM0IiBoZWlnaHQ9IjIxIi8+PC9nPjxwYXRoIGQ9Ik03NS4zMDAgNzJ2MjFNODYuNjAwIDcydjIxTTY0IDgyLjUwMGgzNCIgc3Ryb2tlPSIjN2VlMGEwIiBzdHJva2Utd2lkdGg9IjEuMSIvPjxyZWN0IHg9IjI2IiB5PSI3OCIgd2lkdGg9IjEwIiBoZWlnaHQ9IjkiIGZpbGw9IiNjOWNjZDYiIHN0cm9rZT0iIzZkNzI4MCIgc3Ryb2tlLXdpZHRoPSIxLjIiLz48L2c+PC9zdmc+' }, iconImg = {};
-  function icon(name, onload) { var im = iconImg[name]; if (!im && ICONS[name] && typeof Image !== 'undefined') { im = iconImg[name] = new Image(); im.onload = onload; im.src = ICONS[name]; } return im && im.complete && im.naturalWidth ? im : null; }
+  function icon(name, onload) { var im = iconImg[name]; if (!im && ICONS[name] && typeof Image !== 'undefined') { im = iconImg[name] = new Image(); track(new Promise(function (ok, bad) { im.onload = function () { ok(); onload(); }; im.onerror = bad; })); im.src = ICONS[name]; } return im && im.complete && im.naturalWidth ? im : null; }
   function euclidIcon(onload) { return icon('euclid', onload); }
   var RSD_COLORS = { WIDE_SURVEY: '#5fa8ff', DEEP_SURVEY_N: '#ff7a5c', DEEP_SURVEY_S: '#ff7a5c', DEEP_SURVEY_FORNAX: '#ff7a5c', CALIBRATION: '#7bd88f', NONE: '#9aa4ae', ICE: '#dff3ff' };
   var RSD_LABELS = { WIDE_SURVEY: 'EWS', DEEP_SURVEY_N: 'EDF-N', DEEP_SURVEY_S: 'EDF-S', DEEP_SURVEY_FORNAX: 'EDF-F', CALIBRATION: 'Calibration', NONE: 'Other', ICE: 'Ice age' };
@@ -2452,19 +2491,19 @@
     }
     ctx.save(); ctx.lineJoin = 'round';
     if (g.misOn['spherex-circle']) {
-      var n = d / 86400000 - 10957.5, m = (357.528 + 0.9856003 * n) * D2R, l = (280.46 + 0.9856474 * n + 1.915 * Math.sin(m) + 0.02 * Math.sin(2 * m)) * D2R, e1 = [-Math.sin(l), Math.cos(l) * CEPS, Math.cos(l) * SEPS], e2 = [0, -SEPS, CEPS], path = new Path2D(), last = null;
+      var n = d / 86400000 - 10957.5, m = (357.528 + 0.9856003 * n) * D2R, l = (280.46 + 0.9856474 * n + 1.915 * Math.sin(m) + 0.02 * Math.sin(2 * m)) * D2R, e1 = [-Math.sin(l), Math.cos(l) * CEPS, Math.cos(l) * SEPS], e2 = [0, -SEPS, CEPS], path = path2d(), last = null;
       for (var k = 0; k <= 180; k++) { var t = k * 2 * D2R, c = Math.cos(t), s = Math.sin(t), q = PJ.pve(e1[0] * c + e2[0] * s, e1[1] * c + e2[1] * s, e1[2] * c + e2[2] * s); if (q[2] && last && last[2] && Math.hypot(q[0] - last[0], q[1] - last[1]) < PJ.R * 0.7) path.lineTo(q[0], q[1]); else if (q[2]) path.moveTo(q[0], q[1]); last = q; }
       ctx.setLineDash([8, 5]); ctx.lineWidth = 2; ctx.strokeStyle = rgba(SPH, 0.9); ctx.stroke(path); ctx.setLineDash([]);
     }
     var now = this._sphNow(g);
     if (now && g.misOn['spherex-period']) {
-      var A = X.at[now.p], F = new Path2D(), L = new Path2D(), lim = ham ? -2 : Math.cos(Math.min(Math.PI, Math.acos(Math.max(-1, PJ.cull.cos)) + 6 * D2R)), cv = PJ.cull.v;
+      var A = X.at[now.p], F = path2d(), L = path2d(), lim = ham ? -2 : Math.cos(Math.min(Math.PI, Math.acos(Math.max(-1, PJ.cull.cos)) + 6 * D2R)), cv = PJ.cull.v;
       for (var i = A[0]; i <= A[1]; i++) {
         if (X.per[i] !== now.p) continue; var a = X.ra[i] * D2R, b = X.dec[i] * D2R, cb = Math.cos(b); if (cb * Math.cos(a) * cv[0] + cb * Math.sin(a) * cv[1] + Math.sin(b) * cv[2] < lim) continue;
         trace(sphField(X, i), i <= now.i ? F : L);
       }
       ctx.lineWidth = 0.7; ctx.strokeStyle = rgba(SPH, 0.22); ctx.stroke(L); ctx.fillStyle = rgba(SPH, 0.22); ctx.fill(F); ctx.strokeStyle = rgba(SPH, 0.4); ctx.stroke(F);
-      var one = new Path2D(), fld = trace(sphField(X, now.i), one); ctx.lineWidth = 1.6; ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.strokeStyle = '#ffffff'; ctx.fill(one); ctx.stroke(one);
+      var one = path2d(), fld = trace(sphField(X, now.i), one); ctx.lineWidth = 1.6; ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.strokeStyle = '#ffffff'; ctx.fill(one); ctx.stroke(one);
       var z = PJ.proj(now.ra, now.dec);
       if (z[2]) { var ic = icon('spherex', function () { self._globeDraw(); }), iw = Math.max(26, Math.min(60, 2 * D2R * PJ.R)); g.nowAt.push({ m: 'spherex', box: ic && besideField(ctx, ic, z, null, iw, iw, w, h), polys: fld ? [fld] : [] }); }
     }
@@ -2606,6 +2645,7 @@
   // the exact shapes (opacity 0.3 and 0.9 times ga), overlaps adding up in the same way
   P._misDots = function (g, ctx, a, hex, a1, a0, rg, ga, keep) {                              // keep: collect only, the next call or _misFlush puts all of it onto the canvas
     var n = a.length, nr = rg ? rg.length : 0, cv = ctx.canvas, W = cv.width, H = cv.height, k = W / g.view.w, i; if (!n && !nr) return;
+    if (ctx.vec) { [1, 0].forEach(function (ob) { ctx.beginPath(); for (var j = 0; j < n; j += 3) if (!a[j + 2] === !ob) ctx.rect(a[j] - 1, a[j + 1] - 1, 2.2, 2.2); ctx.fillStyle = rgba(hex, ob ? a1 : a0); ctx.fill(); }); return; }
     if (n < 3 * 1500 && !nr && !keep) { var f1 = rgba(hex, a1), f0 = rgba(hex, a0), lf = null; for (i = 0; i < n; i += 3) { var f = a[i + 2] ? f1 : f0; if (f !== lf) ctx.fillStyle = lf = f; ctx.fillRect(a[i] - 1, a[i + 1] - 1, 2.2, 2.2); } return; }
     var oc = g.misCv || (g.misCv = document.createElement('canvas')), o = g.misCx || (g.misCx = oc.getContext('2d'));
     if (oc.width !== W || oc.height !== H || !g.misId) { oc.width = W; oc.height = H; g.misId = o.createImageData(W, H); g.misU = new Uint32Array(g.misId.data.buffer); g.misA = new Float32Array(W * H); g.misT = new Int32Array(W * H); g.misS = new Float32Array(W * H); g.misB = null; g.misQ = new Int32Array(W * H); g.misN = 0; }
@@ -2657,7 +2697,7 @@
     var PJ = g.P, R = PJ.R, v = PJ.cull.v, vmin = PJ.mode === 'globe' ? PJ.cull.cos : -2, sel = g.misSel, hs = g.hlSel, ham = PJ.mode === 'hammer';
     var E = PJ.basis[1], N = PJ.basis[2], V0 = PJ.basis[0], cx = PJ.cx, cy = PJ.cy, v0 = v[0], v1 = v[1], v2 = v[2], x0 = PJ.x0, x1 = PJ.x1;
     // sel: the chosen survey or proposals, hs: the survey hovered in the menu
-    var by = L.ms.map(function () { return { fillP: new Path2D(), lineP: new Path2D(), dots: [], rings: [], nf: 0, nl: 0 }; }), selF = new Path2D(), selL = new Path2D(), sdots = [], hF = new Path2D(), hL = new Path2D(), hdots = [];
+    var by = L.ms.map(function () { return { fillP: path2d(), lineP: path2d(), dots: [], rings: [], nf: 0, nl: 0 }; }), selF = path2d(), selL = path2d(), sdots = [], hF = path2d(), hL = path2d(), hdots = [];
     var marks = {}, simple = g.fast && fov > 20, cw = Math.ceil(w) + 8, ch = Math.ceil(h) + 8, cell = null;      // moving in a wide view: simpler, see below
     if (simple) { cell = g.misCell && g.misCell.length === cw * ch * by.length ? g.misCell : (g.misCell = new Uint8Array(cw * ch * by.length)); cell.fill(0); }
     var seen = new Map(), X = new Float64Array(64), Y = new Float64Array(64), real = this._misReal(g), far = L.ms.map(function (m) { return real && real[m] ? REAL_MAX : 0; });
@@ -2714,7 +2754,7 @@
     ctx.setLineDash([3, 2]); ctx.stroke(selL); ctx.setLineDash([]);
     this._misDots(g, ctx, sdots, '#ffe08c', 1, 0.6);
     [1, 0].forEach(function (ob) {                                                           // dashed: still to be observed
-      var p = new Path2D(); Object.keys(marks).forEach(function (k) { var a = marks[k]; if (a[2] === ob) { p.moveTo(a[0] + RING, a[1]); p.arc(a[0], a[1], RING, 0, 6.2832); } });
+      var p = path2d(); Object.keys(marks).forEach(function (k) { var a = marks[k]; if (a[2] === ob) { p.moveTo(a[0] + RING, a[1]); p.arc(a[0], a[1], RING, 0, 6.2832); } });
       ctx.setLineDash(ob ? [] : [3, 2.5]); ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 4; ctx.stroke(p); ctx.strokeStyle = '#ffe08c'; ctx.lineWidth = 1.8; ctx.stroke(p);
     });
     ctx.setLineDash([]);
@@ -2807,7 +2847,7 @@
       cb.addEventListener('change', function () { g.nbOn[k] = cb.checked; w.style.display = cb.checked ? '' : 'none'; if (cb.checked) self._nbLoad(g, k); self._globeDraw(); });
       m.addEventListener('change', function () {                                          // one of them: the globe turns to it, and it stands out
         if (g.selObj && (g.selObj.dw || g.selObj.nb && g.selObj.nb.length)) self._selDrop(g);                // the popup of another one
-        var x = m.value !== '' && g.nb[k] && g.nb[k].rows[+m.value]; if (x) { g.searched = true; self._globeGoTo(g, true, { ra: x.ra, dec: x.dec, fov: k === 'streams' ? Math.max(8, Math.min(170, 2.6 * x.rad * R2D)) : Math.max(0.5, Math.min(60, (x.a || 1) / 60 * 8)) }); }
+        var x = m.value !== '' && g.nb[k] && g.nb[k].rows[+m.value]; if (x && !g.lock) { g.searched = true; self._globeGoTo(g, true, { ra: x.ra, dec: x.dec, fov: k === 'streams' ? Math.max(8, Math.min(170, 2.6 * x.rad * R2D)) : Math.max(0.5, Math.min(60, (x.a || 1) / 60 * 8)) }); }
         self._globeDraw();
       });
       self._liveMenu(g, m, function () { var v = m.value; return function () { m.value = v; }; }, k === 'streams' ? function (v) { var x = v !== '' && g.nb[k] ? g.nb[k].rows[+v] : null; if (x !== (g.nbHov || null)) { g.nbHov = x; self._globeDraw(); } } : null);
@@ -2933,12 +2973,20 @@
      ['gw', 'GW', GW_COL, 'Gravitational-wave events (LIGO / Virgo / KAGRA, significant). Thin line: the source is inside with 90 % probability; thick line: with 50 %, the most likely part']].forEach(function (L) {
       var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'tr-' + L[0]; cb.style.setProperty('--c', L[2]);
       el('span', '', lb, L[1]); lb.title = L[3]; g.trLab[L[0]] = lb; g.trCb = g.trCb || {}; g.trCb[L[0]] = cb;
-      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { if (L[0] === 'gw' && g.trOn.gw) self._gwLatest(g); self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; self._globeDraw(); });
+      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { if (L[0] === 'gw' && g.trOn.gw) self._gwLatest(g); self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; fl.style.display = g.trOn.grb || g.trOn.gw ? '' : 'none'; self._globeDraw(); });
     });
     var wl = el('label', 'eus-gsr1 eus-trw', g.sub); wl.style.display = 'none'; el('span', '', wl, 'Euclid × GRB within'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
     g.trWin.value = lsGet('eusurvey.grbwin', 30); el('span', '', wl, 'd'); wl.title = 'Note GRBs that Euclid observed during the burst or within this many days after it';
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.trWin.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     g.trWin.addEventListener('change', function () { var v = Math.max(1, Math.min(365, +g.trWin.value || 30)); g.trWin.value = v; lsSet('eusurvey.grbwin', v); self._trNote(g, true); });
+    var fl = g.trFadeRow = el('label', 'eus-gsr1 eus-trw', g.sub); fl.style.display = 'none'; el('span', '', fl, 'GRB, GW flash'); g.trHold = el('input', 'eus-gfi eus-trwin', fl); el('span', '', fl, 'frames, fade');
+    g.trFade = el('input', 'eus-gfi eus-trwin', fl); el('span', '', fl, 's');
+    fl.title = 'While the date is not now (slider, animation, movie): each GRB and GW event appears at its date at full brightness for this many frames, then fades out over this many seconds of the movie (at its speed; on the screen 30 frames per second). Fade 0: they stay (GW: as chosen in the menu)';
+    [[g.trHold, 'eusurvey.trhold', 10, 0, 300, 1], [g.trFade, 'eusurvey.trfades', 1, 0, 60, 0.1]].forEach(function (c) {
+      var i = c[0]; i.type = 'number'; i.min = c[3]; i.max = c[4]; i.step = c[5]; i.value = lsGet(c[1], c[2]);
+      ['keydown', 'keyup', 'keypress'].forEach(function (ev) { i.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+      i.addEventListener('change', function () { var v = Math.max(c[3], Math.min(c[4], +i.value)); if (!isFinite(v)) v = c[2]; v = Math.round(v / c[5]) * c[5]; i.value = +v.toFixed(1); lsSet(c[1], +i.value); g.gwKey = null; self._globeDraw(); });
+    });
     var gr = g.gwRow = el('label', 'eus-gsr1', g.sub); gr.style.display = 'none';
     el('span', 'eus-gwl', gr, 'GW'); g.gwYear = el('select', 'eus-gsel2 eus-gwy', gr); g.gwYear.dataset.view = 'gw-year'; g.gwYear.setAttribute('aria-label', 'Gravitational-wave events of'); g.gwYear.title = 'Last 12 months and all years: up to the date. One year: all its events';
     g.gwSel = el('select', 'eus-gsel2', gr); g.gwSel.dataset.view = 'gw-event'; g.gwSel.setAttribute('aria-label', 'Gravitational-wave event'); g.gwSel.title = 'One event: its sky map, centred';
@@ -2946,7 +2994,7 @@
     g.gwYear.addEventListener('change', function () { g.gwSel.value = ''; self._gwFill(g); self._globeDraw(); });
     g.gwSel.addEventListener('change', function () {
       var v = g.gwSel.value, E = g.tr && g.tr.gw.filter(function (e) { return e.id === v; })[0];
-      if (E && E.c90 && E.c90.length) self._gwGoTo(g, E);
+      if (E && E.c90 && E.c90.length && !g.lock) self._gwGoTo(g, E);
       self._globeDraw();
     });
     function keepGw() { var y = g.gwYear.value, v = g.gwSel.value; return function () { g.gwYear.value = y; g.gwSel.value = ''; self._gwFill(g); g.gwSel.value = v; }; }
@@ -2976,7 +3024,7 @@
   };
   P._gwLatest = function (g) {                                                              // GW switched on: the latest event with a sky map (at the date shown)
     var d = this._misDate(g), E = g.tr ? g.tr.gw.filter(function (e) { return e.c90 && e.c90.length; }) : [], L = E.filter(function (e) { return e.tm <= d; }), e = (L.length ? L : E).slice(-1)[0]; if (!e) return;
-    g.gwYear.value = e.yr; g.gwSel.value = ''; this._gwFill(g); g.gwSel.value = e.id; this._gwGoTo(g, e);
+    g.gwYear.value = e.yr; g.gwSel.value = ''; this._gwFill(g); g.gwSel.value = e.id; if (!g.lock) this._gwGoTo(g, e);
   };
   // the whole 90 % region in view, at least 70 degrees wide. One that reaches around the sky (75 degrees or more from its middle) does not fit on one side of the globe:
   // the whole globe then, with its most likely part in the middle (the rings are sorted: the largest piece first)
@@ -2994,7 +3042,8 @@
     all.sort(function (a, b) { return b.tm - a.tm; }).forEach(function (e) { var o = el('option', '', s, e.id + ' \u00b7 ' + new Date(e.tm).toISOString().slice(0, 10) + (e.cls ? ' \u00b7 ' + self._gwClass(e) : '')); o.value = e.id; }); s.value = v || '';
   };
   P._gwSet = function (g) {
-    var d = this._misDate(g), y = g.gwYear.value;
+    var d = this._misDate(g), y = g.gwYear.value, F = this._trFade(g);
+    if (F && (y === 'year' || y === 'all')) return g.tr.gw.filter(function (e) { return e.tm <= d && e.tm > d - F.all; });
     return g.tr.gw.filter(function (e) { return y === 'year' ? e.tm <= d && e.tm > d - 365.25 * 86400000 : y === 'all' ? e.tm <= d : e.yr === y; });
   };
   P._gwClass = function (e) {
@@ -3013,9 +3062,21 @@
     c = best[0]; rad = best[1];
     return [(Math.atan2(c[1], c[0]) * R2D + 360) % 360, Math.asin(c[2]) * R2D, rad * R2D];
   };
-  P._trGrbs = function (g) { var d = this._misDate(g); return g.tr && g.trOn.grb ? g.tr.grb.filter(function (x) { return x.t <= d; }) : []; };
+  // flash and fade, in time of the movie: full brightness for trHold frames, then fading over trFade seconds; in sky time (ms) at the speed of the movie
+  // (offline: its speed and frame rate; on the screen: the speed chosen, 30 frames per second) -> { hold, fade, all } or null (the date is now, or fade 0)
+  P._trFade = function (g) {
+    if (!g.rsd || g.rsdLive || !g.trFade || !(+g.trFade.value > 0)) return null;
+    var O = g.ro, sp = (O && O.speed != null ? O.speed : +g.rsdSpd.value) * 864e5, fps = O && O.fps || 30, ho = Math.max(0, +g.trHold.value || 0) / fps * sp, fa = +g.trFade.value * sp;
+    return { hold: ho, fade: fa, all: ho + fa };
+  };
+  P._trAlpha = function (g, t) { var F = this._trFade(g); if (!F) return 1; var a = this._misDate(g) - t - F.hold; return a <= 0 ? 1 : Math.max(0, 1 - a / F.fade); };
+  P._trGrbs = function (g) { var d = this._misDate(g), F = this._trFade(g), lo = g.ro && g.ro.fps ? d - movieWin(this, g) : F ? d - F.all : -Infinity; return g.tr && g.trOn.grb ? g.tr.grb.filter(function (x) { return x.t <= d && x.t > lo; }) : []; };
+  function isMovie(g) { return !!(g.ro && g.ro.fps); }
+  function movieWin(self, g) { var F = self._trFade(g); return F ? F.all : (g.ro.speed || 1) * 864e5; }   // ms an event stays in a movie frame (no fading set: one second of the movie)                                  // a frame of the movie: only the events of its own time (the GW menus do not count)
   P._trGws = function (g) {
-    if (!g.tr || !g.trOn.gw) return []; var v = g.gwSel.value;
+    if (!g.tr || !g.trOn.gw) return [];
+    if (isMovie(g)) { var d = this._misDate(g), lo = d - movieWin(this, g); return g.tr.gw.filter(function (e) { return e.tm <= d && e.tm > lo; }); }
+    var v = g.gwSel.value;
     return v ? g.tr.gw.filter(function (e) { return e.id === v; }) : this._gwSet(g);
   };
   function ringFine(r) {                                        // long edges (great circles) in steps of at most 3 degrees, so that they bend as they should in every view
@@ -3039,7 +3100,7 @@
   P._gwHeatLoad = function (g, e) {
     var self = this, C = g.gwHeat || (g.gwHeat = {}), ids = Object.keys(C); if (C[e.id] || !e.heat || !root.DecompressionStream) return;
     if (ids.length > 5) delete C[ids[0]]; var H = C[e.id] = { ok: false };
-    dfetch(this, trBase(this) + 'gw/' + e.id + '.bin').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return new Response(r.body.pipeThrough(new root.DecompressionStream('gzip'))).arrayBuffer(); }).then(function (b) {
+    track(dfetch(this, trBase(this) + 'gw/' + e.id + '.bin').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return new Response(r.body.pipeThrough(new root.DecompressionStream('gzip'))).arrayBuffer(); }).then(function (b) {
       var v = new DataView(b), n = v.getUint32(16, true), m = v.getUint32(20, true), o = 24, i, p; if (v.getUint8(0) !== 1) throw new Error('unknown format');
       function even(x) { x &= 0x55555555; x = (x | x >> 1) & 0x33333333; x = (x | x >> 2) & 0x0f0f0f0f; x = (x | x >> 4) & 0x00ff00ff; return (x | x >> 8) & 0xffff; }      // every second bit
       function at(pix, K) { var q = pix % Math.pow(4, K), f = (pix - q) / Math.pow(4, K); return ((f << K | even(q >> 1)) << K) | even(q); }
@@ -3048,7 +3109,7 @@
       for (i = p = 0; i < n; i++, o += 4) { p += v.getUint32(o, true); H.a[at(p, H.K)] = v.getUint8(Q + i); }
       for (i = p = 0; i < m; i++, o += 4) { p += v.getUint32(o, true); var k = at(p, H.Kd); H.d[k] = v.getUint8(Q + n + i); H.e[k] = v.getUint8(Q + n + m + i); }
       H.ok = true; self._globeDraw();
-    }).catch(function (x) { H.err = x.message; g.hint.textContent = 'No heat map for ' + e.id + ': ' + x.message; });
+    })).catch(function (x) { H.err = x.message; g.hint.textContent = 'No heat map for ' + e.id + ': ' + x.message; });
   };
   var hpF = 0, hpX = 0, hpY = 0;                                                            // HEALPix: face 0..11 and position on it (0..1) of a unit vector
   function hpix(x, y, z) {
@@ -3065,7 +3126,7 @@
   P._gwOne = function (g) { var v = g.tr && g.trOn.gw && g.gwSel.value; return v ? g.tr.gw.filter(function (e) { return e.id === v; })[0] : null; };
   P._gwHeatDraw = function (g, ctx, e, w, h) {                                                // like the Milky Way: a coarse raster, enlarged smoothly; false: nothing to draw (yet)
     var H = g.gwHeat && g.gwHeat[e.id]; if (!H || !H.ok) return false;
-    var PJ = g.P, st = g.fast ? 7 : 3, sw = Math.ceil(w / st), sh = Math.ceil(h / st), cv = g.gwCv || (g.gwCv = document.createElement('canvas')), N = 1 << H.K, A = H.a, r = parseInt(GW_COL.substr(1, 2), 16), gr = parseInt(GW_COL.substr(3, 2), 16), bl = parseInt(GW_COL.substr(5, 2), 16);
+    var PJ = g.P, st = g.ro ? 2 / g.ro.rk : g.fast ? 7 : 3, sw = Math.ceil(w / st), sh = Math.ceil(h / st), cv = g.gwCv || (g.gwCv = document.createElement('canvas')), N = 1 << H.K, A = H.a, r = parseInt(GW_COL.substr(1, 2), 16), gr = parseInt(GW_COL.substr(3, 2), 16), bl = parseInt(GW_COL.substr(5, 2), 16);
     if (cv.width !== sw || cv.height !== sh || !g.gwId) { cv.width = sw; cv.height = sh; g.gwId = cv.getContext('2d').createImageData(sw, sh); }
     var d = g.gwId.data; for (var i = 0, o = 0; i < sw * sh; i++, o += 4) { d[o] = r; d[o + 1] = gr; d[o + 2] = bl; d[o + 3] = 0; }
     for (var j = 0; j < sh; j++) for (i = 0; i < sw; i++) {
@@ -3077,29 +3138,29 @@
     cv.getContext('2d').putImageData(g.gwId, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st); return true;
   };
   P._trDraw = function (g, ctx, proj, w, h) {
-    if (!g.tr) return; var PJ = g.P, one; if (g.trOn.gw) this._gwFill(g); one = !!g.gwSel.value;
+    if (!g.tr) return; var PJ = g.P, one; if (g.trOn.gw) this._gwFill(g); one = !!g.gwSel.value && !isMovie(g);
     var gws = this._trGws(g), grbs = this._trGrbs(g);
-    ctx.save(); var many = gws.length > 15, heat = false; if (one && gws.length) { this._gwHeatLoad(g, gws[0]); heat = this._gwHeatDraw(g, ctx, gws[0], w, h); }
+    ctx.save(); var many = gws.length > 15, heat = false, self = this; if (one && gws.length) { this._gwHeatLoad(g, gws[0]); heat = this._gwHeatDraw(g, ctx, gws[0], w, h); }
     gws.forEach(function (e) {
-      var f = new Path2D(), o = new Path2D(), vis = true;
+      var f = path2d(), o = path2d(), vis = true;
       (e.c50 || []).forEach(function (r) { var pts = []; for (var k = 0; k < r.length; k += 2) { var q = proj(r[k], r[k + 1]); if (!q[2]) { vis = false; return; } pts.push(q); }
         if (!vis || !pts.length) return; f.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (q) { f.lineTo(q[0], q[1]); }); f.closePath(); });
       (e.c90 || []).forEach(function (r) { ringPath(o, r, proj, w, true); });
-      ctx.globalAlpha = one ? 1 : 0.8; ctx.fillStyle = rgba(GW_COL, one ? 0.28 : 0.12); if (vis && !heat && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
+      ctx.globalAlpha = (one ? 1 : 0.8) * (one ? 1 : self._trAlpha(g, e.tm)); ctx.fillStyle = rgba(GW_COL, one ? 0.28 : 0.12); if (vis && !heat && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
       ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 0.8 : 0.6; ctx.stroke(o);                                // 90 %: thin; 50 %, where it most likely was: thick
-      { var o5 = new Path2D(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.lineWidth = one ? 1.8 : 1.2; ctx.stroke(o5); }
+      { var o5 = path2d(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.lineWidth = one ? 1.8 : 1.2; ctx.stroke(o5); }
     });
     var ov = onDepth(g); ctx.globalAlpha = 1; ctx.fillStyle = ov ? bright(GRB_COL) : GRB_COL; ctx.strokeStyle = ov ? HALO : 'rgba(0,0,0,.6)'; ctx.lineWidth = ov ? 1.5 : 0.8; g.trPts = [];
     grbs.forEach(function (x) {
-      var q = proj(x.ra, x.dec); if (!q[2] || q[0] < -8 || q[0] > w + 8 || q[1] < -8 || q[1] > h + 8) return;
-      var s = ov ? 6 : 4.5; ctx.beginPath(); ctx.moveTo(q[0], q[1] - s); ctx.lineTo(q[0] + 1.3, q[1] - 1.3); ctx.lineTo(q[0] + s, q[1]); ctx.lineTo(q[0] + 1.3, q[1] + 1.3);
-      ctx.lineTo(q[0], q[1] + s); ctx.lineTo(q[0] - 1.3, q[1] + 1.3); ctx.lineTo(q[0] - s, q[1]); ctx.lineTo(q[0] - 1.3, q[1] - 1.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+      var q = proj(x.ra, x.dec); if (!q[2] || q[0] < -10 || q[0] > w + 10 || q[1] < -10 || q[1] > h + 10) return;
+      ctx.globalAlpha = self._trAlpha(g, x.t); var s = (ov ? 9 : 8) / (isMovie(g) ? 1 : 2), u = 0.29 * s; ctx.beginPath(); ctx.moveTo(q[0], q[1] - s); ctx.lineTo(q[0] + u, q[1] - u); ctx.lineTo(q[0] + s, q[1]); ctx.lineTo(q[0] + u, q[1] + u);      // 16 px across in the movie, 8 on the screen
+      ctx.lineTo(q[0], q[1] + s); ctx.lineTo(q[0] - u, q[1] + u); ctx.lineTo(q[0] - s, q[1]); ctx.lineTo(q[0] - u, q[1] - u); ctx.closePath(); ctx.fill(); ctx.stroke();
       g.trPts.push([q[0], q[1], x]);
     });
     if (g.blink && Date.now() < g.blink.until) {                                             // a GRB that was picked: rings pulse three times
       var bq = proj(g.blink.ra, g.blink.dec), ph = ((g.blink.until - Date.now()) % 700) / 700;
       if (bq[2]) { ctx.strokeStyle = GRB_COL; ctx.lineWidth = 2; ctx.globalAlpha = ph; ctx.beginPath(); ctx.arc(bq[0], bq[1], 6 + 18 * (1 - ph), 0, 6.2832); ctx.stroke(); }
-      var self = this; (g.win || root).requestAnimationFrame(function () { self._globeDraw(); });
+      if (!g.ro) (g.win || root).requestAnimationFrame(function () { self._globeDraw(); });
     }
     ctx.restore();
   };
@@ -3237,7 +3298,7 @@
     ctx.save(); ctx.lineWidth = 1.3; ctx.lineJoin = 'round'; var L = [];
     g.roman.man.surveys.forEach(function (s) {
       if (!(on & (1 << s.bit))) return;
-      var fill = new Path2D(), line = new Path2D();
+      var fill = path2d(), line = path2d();
       s.rings.forEach(function (R) {
         if (glob && R.c[0] * v[0] + R.c[1] * v[1] + R.c[2] * v[2] < Math.cos(Math.min(Math.PI, Math.acos(Math.max(-1, Math.min(1, vmin))) + R.rad))) return;   // wholly outside the view
         var p = R.p, n = p.length / 2, pts = [], seam = false;
@@ -3274,7 +3335,7 @@
       });
       L.push({ k: s.key, c: s.color, a: ROMAN_FILL[s.key] || 0.16, fill: fill, line: line });
     });
-    function outside(A) { L.forEach(function (B) { if (B.a <= A.a) return; var out = new Path2D(); out.rect(-w, -h, 3 * w, 3 * h); out.addPath(B.fill); ctx.clip(out, 'evenodd'); }); }   // clip to where no deeper survey (of those shown) lies
+    function outside(A) { L.forEach(function (B) { if (B.a <= A.a) return; var out = path2d(); out.rect(-w, -h, 3 * w, 3 * h); out.addPath(B.fill); ctx.clip(out, 'evenodd'); }); }   // clip to where no deeper survey (of those shown) lies
     L.forEach(function (A) { ctx.save(); outside(A); ctx.fillStyle = rgba(A.c, A.a); ctx.fill(A.fill, 'evenodd'); ctx.restore(); });   // fills do not add up among the Roman surveys: the deeper one replaces the shallower
     L.forEach(function (A) { ctx.strokeStyle = rgba(A.c, 0.3); ctx.stroke(A.line); });            // outlines: faint inside a deeper survey ...
     L.forEach(function (A) { ctx.save(); outside(A); ctx.strokeStyle = rgba(A.c, 0.95); ctx.stroke(A.line); ctx.restore(); });          // ... full elsewhere
@@ -3337,6 +3398,8 @@
     SPEEDS.forEach(function (v) { var o = el('option', '', g.rsdSpd, v[0] + '/s'); o.value = v[1]; });
     g.rsdSpd.value = lsGet('eusurvey.speed', 365.25); if (!g.rsdSpd.value) g.rsdSpd.value = 365.25; g.rsdSpd.addEventListener('change', function () { lsSet('eusurvey.speed', +g.rsdSpd.value); });
     g.rsdNow = el('button', 'eus-gqb', pr, 'Now'); g.rsdNow.type = 'button'; g.rsdNow.title = 'Set the date to now and show where Euclid observes';
+    g.rsdMv = el('button', 'eus-gqb eus-mvbtn', pr, 'Movie'); g.rsdMv.type = 'button'; g.rsdMv.title = 'Render the animation as a movie (MP4) or as PNG frames, frame by frame, at the size and bit rate you choose';
+    g.rsdMv.addEventListener('click', function () { self._mvOpen(g); });
     g.rsdTxt = el('div', 'eus-rsdn', g.root); g.root.insertBefore(g.rsdTxt, g.leg); g.rsdTxt.style.display = 'none'; g.rsdTxt.title = 'Center on current Euclid observation';
     g.rsdTxt.addEventListener('click', function () { var R = g.rsd, c = g.rsdCur; if (!R || !c) return; g.searched = true; self._globeGoTo(g, true, { ra: R.pg.cen[2 * c.i], dec: R.pg.cen[2 * c.i + 1], fov: 12 }); });
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { [g.rsdFrom, g.rsdDate].forEach(function (i) { i.addEventListener(ev, function (e) { e.stopPropagation(); }); }); });
@@ -3462,7 +3525,7 @@
       if (!(a[2] && b[2] && d[2] && e[2]) || !PJ.quadOk([a, b, d, e])) return false; c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.lineTo(a[0], a[1]); return [Math.min(a[0], b[0], d[0], e[0]), Math.min(a[1], b[1], d[1], e[1]), Math.max(a[0], b[0], d[0], e[0]), Math.max(a[1], b[1], d[1], e[1])]; }
     function seen(G, i) { return G.vec[3 * i] * v0 + G.vec[3 * i + 1] * v1 + G.vec[3 * i + 2] * v2 >= vmin; }
     if (g.rsdOn.depth) {
-      var sc = (fov > 60 ? 0.5 : 1) * (g.fast ? 0.5 : 1), W = Math.max(1, Math.round(w * sc)), H = Math.max(1, Math.round(h * sc));
+      var sc = g.ro ? g.ro.rk : (fov > 60 ? 0.5 : 1) * (g.fast ? 0.5 : 1), W = Math.max(1, Math.round(w * sc)), H = Math.max(1, Math.round(h * sc));
       var oc = g.rsdCv || (g.rsdCv = document.createElement('canvas')); if (oc.width !== W || oc.height !== H) { oc.width = W; oc.height = H; }
       var o = oc.getContext('2d'); o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, W, H); o.setTransform(sc, 0, 0, sc, 0, 0);
       o.globalCompositeOperation = 'lighter'; o.fillStyle = 'rgb(15,0,0)';
@@ -3496,20 +3559,22 @@
       }
       // EWS below, EDS on it, Calibration on top; what is on top replaces what is below (no mixed colours), so this is drawn on a canvas of its own
       var keys = Object.keys(groups).sort(function (a, b) { return rsdRank(R.surveys[a >> 1]) - rsdRank(R.surveys[b >> 1]) || (a & 1) - (b & 1); }), dep = g.rsdOn.depth;
-      if (keys.length > 1 && !dep) {
+      var lyr = keys.length > 1 && !dep;
+      if (lyr && ctx.vec) ctx.beginLayer();
+      else if (lyr) {
         oc2 = g.rsdCv2 || (g.rsdCv2 = document.createElement('canvas')); var W2 = Math.round(w * dk), H2 = Math.round(h * dk); if (oc2.width !== W2 || oc2.height !== H2) { oc2.width = W2; oc2.height = H2; }
         ctx = oc2.getContext('2d'); ctx.setTransform(dk, 0, 0, dk, 0, 0); ctx.clearRect(0, 0, w, h); ctx.lineJoin = ctx0.lineJoin;
       }
       keys.forEach(function (key, nk) {
         var sv = key >> 1, done = key & 1, col = RSD_COLORS[R.surveys[sv]] || '#9aa4ae';
         ctx.beginPath(); groups[key].forEach(function (j) { quad(R.fg, j, ctx); });
-        if (oc2 && nk && done) { ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
+        if (lyr && nk && done) { ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
         if (done && !dep) { ctx.globalAlpha = (big ? 0.28 : 0.45) + (R.surveys[sv] === 'WIDE_SURVEY' ? 0 : big ? 0.1 : 0.2); ctx.fillStyle = col; ctx.fill(); }
         if (done && dep && sv === R.ice) { ctx.globalAlpha = big ? 0.3 : 0.45; ctx.fillStyle = col; ctx.fill(); }      // not in the depth map: a veil over it
         ctx.globalAlpha = done ? (dep ? (big ? 0.6 : 0) : big ? 0.9 : 0.5) : 0.35; ctx.strokeStyle = col; ctx.lineWidth = 1; if (big || !done) ctx.stroke(); ctx.globalAlpha = 1;
         if (g.hlx === 'rsd-sv-' + svKey(R.surveys[sv])) { ctx.strokeStyle = HL_LINE; if (done) { ctx.fillStyle = HL_FILL; ctx.fill(); } if (big || !done) { ctx.globalAlpha = done ? 1 : 0.6; ctx.stroke(); ctx.globalAlpha = 1; } }
       });
-      if (oc2) { ctx = ctx0; ctx.drawImage(oc2, 0, 0, w, h); }
+      if (oc2) { ctx = ctx0; ctx.drawImage(oc2, 0, 0, w, h); } else if (lyr) ctx.endLayer();
     }
     var c = g.rsdCur;                                                                          // where Euclid points at the date: bright, with a ring when zoomed out
     if (c && this._euclidOn(g)) {
@@ -3655,6 +3720,444 @@
   P.layers = function () { return Object.assign({}, this._gd.layers); };
   P.selection = function () { var g = this._gd; return { tile: g.sel ? g.sel.t[0] : null, lasso: g.ls && g.ls.ids ? g.ls.ids.slice() : [], lassoGroups: g.ls && g.ls.all ? g.ls.all.groups.map(function (x) { return { label: x.label, ids: x.ids.slice() }; }) : [] }; };
 
+  // ---------------------------------------------------------------------------------------------------------------------------------------------------------
+  // exports: the movie (rendered offline, frame by frame: WebCodecs -> MP4, or PNG frames for ffmpeg) and the PDF of the view (overlays as vectors, maps as images)
+  // offline drawing: _globePaint draws into g.ro = { ctx, w, h, k, rk, vec, print, date, speed } in place of the screen canvas: w, h the view in CSS px (as on the
+  // screen, so that the frame shows what the screen shows), k device px per CSS px, rk samples per CSS px of the raster layers (maps, depth, GW heat)
+  var PEND = 0;                                                                             // data loads under way (dfetch, images): an offline frame waits for them
+  function track(p) { PEND++; var d = false; function f() { if (!d) { d = true; PEND--; } } p.then(f, f); return p; }
+  function settle(maxMs) { var t0 = Date.now(); return new Promise(function (ok) { (function chk() { if (!PEND || Date.now() - t0 > maxMs) setTimeout(ok, 0); else setTimeout(chk, 25); })(); }); }
+  var YQ = [], YC = null;                                                                   // yield to the event loop; not throttled in a background tab like setTimeout
+  function yieldTask() { return new Promise(function (ok) { if (!YC && typeof MessageChannel !== 'undefined') { YC = new MessageChannel(); YC.port1.onmessage = function () { var f = YQ.shift(); if (f) f(); }; } if (YC) { YQ.push(ok); YC.port2.postMessage(0); } else setTimeout(ok, 0); }); }
+  function saveBlob(win, blob, name) {
+    var d = (win || root).document, a = d.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = name; d.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  }
+  P._offPaint = function (g, O) { var keep = g.ro; g.ro = O; try { this._globePaint(); } finally { g.ro = keep; } };
+  P._offRender = function (g, mk, paint) {                                                  // mk(): a fresh g.ro; drawn again while the drawing asked for data (at most 4 rounds)
+    var self = this, O = mk(), n = 0; paint = paint || function (O1) { self._offPaint(g, O1); }; paint(O);
+    return (function again() {
+      if (!PEND || n++ >= 4) return Promise.resolve(O);
+      return settle(30000).then(function () { O = mk(); paint(O); return again(); });
+    })();
+  };
+  // the date of the frame, lower left on a dark box (light grey, bold, twice the size of the constellation names); with the time of day when the movie runs slower than a day per second
+  P._dateDraw = function (g, ctx, w, h, O) {
+    var R = g.rsd; if (!R || g.rsdT == null) return;
+    var sp = O && O.speed != null ? O.speed : +g.rsdSpd.value, t = R.t0 + g.rsdT * 1000, txt = sp < 1 ? utcMin(t) : new Date(t).toISOString().slice(0, 10), fs = 22, pad = 7;
+    ctx.save(); ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.font = 'bold ' + fs + 'px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    var tw = ctx.measureText(txt).width, bw = tw + 2 * pad + 4, bh = fs + 2 * pad, x0 = 10, y0 = h - 10 - bh;
+    ctx.fillStyle = 'rgba(5,7,10,.78)'; ctx.fillRect(x0, y0, bw, bh); ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, bw - 1, bh - 1);
+    ctx.fillStyle = '#d3d8de'; ctx.fillText(txt, x0 + pad + 2, y0 + bh / 2 + 0.36 * fs); ctx.restore();
+  };
+  P._credDraw = function (g, ctx, w, h) {                                                   // the credit of the map shown: on the screen a line of the page, in an export on the image
+    var bk = bgOn(g), BI = bk ? g.bg && g.bg[bk] && g.bg[bk].img && bk : g.layers.ebv && g.ebvImg && 'ebv'; if (!BI) return; var cr = BG[BI] || EBV_CREDIT;
+    ctx.save(); ctx.globalAlpha = 1; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'rgba(255,255,255,.63)';
+    ctx.fillText(cr.credit + ', ' + cr.lic[0], w - 6, h - 6); ctx.restore();
+  };
+
+  // ---- colours for print: white paper, the lightness turned over (OKLab), hue kept; strokes and text a little more opaque
+  var S2L = new Float32Array(256); for (var si = 0; si < 256; si++) { var sc0 = si / 255; S2L[si] = sc0 <= 0.04045 ? sc0 / 12.92 : Math.pow((sc0 + 0.055) / 1.055, 2.4); }
+  var L2S = new Uint8Array(4097); for (si = 0; si <= 4096; si++) { var lx = si / 4096; L2S[si] = Math.round(255 * (lx <= 0.0031308 ? 12.92 * lx : 1.055 * Math.pow(lx, 1 / 2.4) - 0.055)); }
+  var PRT = [0, 0, 0];
+  function printRGB(r, gg, b) {                                                             // -> PRT = [r, g, b] for white paper
+    var lr = S2L[r], lg = S2L[gg], lb = S2L[b];
+    var l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb), m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb), s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+    var L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    var L2 = Math.max(0, Math.min(1, (1 - L) / 0.88)), k = L2 < L ? Math.pow(L2 / Math.max(L, 1e-3), 0.35) : Math.max(0, Math.min(1, (L - 0.12) / 0.25)); A *= k; B *= k;   // OKLab L of the dark sky (< 0.12) -> paper white, without its tint; darker: a little less chroma, to stay in gamut
+    var l2 = L2 + 0.3963377774 * A + 0.2158037573 * B, m2 = L2 - 0.1055613458 * A - 0.0638541728 * B, s2 = L2 - 0.0894841775 * A - 1.2914855480 * B; l2 *= l2 * l2; m2 *= m2 * m2; s2 *= s2 * s2;
+    var o = [4.0767416621 * l2 - 3.3077115913 * m2 + 0.2309699292 * s2, -1.2684380046 * l2 + 2.6097574011 * m2 - 0.3413193965 * s2, -0.0041960863 * l2 - 0.7034186147 * m2 + 1.7076147010 * s2];
+    for (var i = 0; i < 3; i++) PRT[i] = L2S[Math.round(4096 * Math.max(0, Math.min(1, o[i])))];
+    return PRT;
+  }
+  function printPixels(d) { for (var i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; var c = printRGB(d[i], d[i + 1], d[i + 2]); d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; } }
+
+  // ---- PDF: a recorder with the part of CanvasRenderingContext2D that the drawing code uses. Paths, fills, strokes and text become PDF operators,
+  // images (maps, raster layers, icons) image XObjects. Layers (beginLayer / endLayer) take the place of the offscreen canvases of the screen: an erase
+  // ('destination-out') in a layer puts a soft mask over what the layer has so far, so that only that is cut away, as on the screen
+  var VEC = false;                                                                          // while the PDF is drawn: the paths are recorded (path2d)
+  function VPath() { this.o = []; }
+  VPath.prototype.moveTo = function (x, y) { this.o.push(['moveTo', x, y]); };
+  VPath.prototype.lineTo = function (x, y) { this.o.push(['lineTo', x, y]); };
+  VPath.prototype.closePath = function () { this.o.push(['closePath']); };
+  VPath.prototype.rect = function (x, y, w, h) { this.o.push(['rect', x, y, w, h]); };
+  VPath.prototype.arc = function () { this.o.push(['arc'].concat([].slice.call(arguments))); };
+  VPath.prototype.ellipse = function () { this.o.push(['ellipse'].concat([].slice.call(arguments))); };
+  VPath.prototype.addPath = function (p) { if (p && p.o) this.o = this.o.concat(p.o); };
+  function path2d() { return VEC ? new VPath() : new Path2D(); }
+  function PB(M) { this.M = M; this.s = []; this.cur = null; this.st = null; }              // path builder: user space -> page (canvas CSS px), segments m l c h
+  PB.prototype.t = function (x, y) { var M = this.M; return [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]]; };
+  PB.prototype.moveTo = function (x, y) { var p = this.t(x, y); this.s.push(['m', p[0], p[1]]); this.cur = this.st = [x, y]; };
+  PB.prototype.lineTo = function (x, y) { if (!this.cur) { this.moveTo(x, y); return; } var p = this.t(x, y); this.s.push(['l', p[0], p[1]]); this.cur = [x, y]; };
+  PB.prototype.closePath = function () { if (this.cur) { this.s.push(['h']); this.cur = this.st; } };
+  PB.prototype.rect = function (x, y, w, h) { this.moveTo(x, y); this.lineTo(x + w, y); this.lineTo(x + w, y + h); this.lineTo(x, y + h); this.closePath(); };
+  PB.prototype.arc = function (x, y, r, a0, a1, ccw) { this.ellipse(x, y, r, r, 0, a0, a1, ccw); };
+  PB.prototype.ellipse = function (x, y, rx, ry, rot, a0, a1, ccw) {
+    var T = 2 * Math.PI, d = a1 - a0;
+    if (!ccw) { if (d >= T) d = T; else { d %= T; if (d < 0) d += T; } } else { if (-d >= T) d = -T; else { d %= T; if (d > 0) d -= T; } }
+    var cr = Math.cos(rot), sr = Math.sin(rot);
+    function pt(a) { var u = rx * Math.cos(a), v = ry * Math.sin(a); return [x + u * cr - v * sr, y + u * sr + v * cr]; }
+    function dv(a) { var u = -rx * Math.sin(a), v = ry * Math.cos(a); return [u * cr - v * sr, u * sr + v * cr]; }
+    var p0 = pt(a0); if (this.cur) this.lineTo(p0[0], p0[1]); else this.moveTo(p0[0], p0[1]);
+    var n = Math.max(1, Math.ceil(Math.abs(d) / (Math.PI / 2) - 1e-9)), th = d / n, k = 4 / 3 * Math.tan(th / 4);
+    for (var i = 0; i < n; i++) {
+      var t0 = a0 + i * th, t1 = t0 + th, q0 = pt(t0), q1 = pt(t1), e0 = dv(t0), e1 = dv(t1);
+      var c1 = this.t(q0[0] + k * e0[0], q0[1] + k * e0[1]), c2 = this.t(q1[0] - k * e1[0], q1[1] - k * e1[1]), c3 = this.t(q1[0], q1[1]);
+      this.s.push(['c', c1[0], c1[1], c2[0], c2[1], c3[0], c3[1]]);
+    }
+    this.cur = pt(a0 + d);
+  };
+  function fmtN(v) { var s = (Math.round(v * 100) / 100).toString(); return s === '-0' ? '0' : s; }
+  function pathOps(S) {
+    var o = []; S.forEach(function (q) { o.push(q[0] === 'h' ? 'h' : q.slice(1).map(fmtN).join(' ') + ' ' + q[0]); }); return o.join('\n');
+  }
+  var WIN = { 0x20ac: 128, 0x201a: 130, 0x192: 131, 0x201e: 132, 0x2026: 133, 0x2020: 134, 0x2021: 135, 0x2c6: 136, 0x2030: 137, 0x160: 138, 0x2039: 139, 0x152: 140, 0x17d: 142,
+    0x2018: 145, 0x2019: 146, 0x201c: 147, 0x201d: 148, 0x2022: 149, 0x2013: 150, 0x2014: 151, 0x2dc: 152, 0x2122: 153, 0x161: 154, 0x203a: 155, 0x153: 156, 0x17e: 158, 0x178: 159,
+    0x2212: 45, 0x2032: 39, 0x2033: 34, 0x2009: 32, 0x202f: 32, 0x2002: 32, 0x2003: 32 };
+  function winHex(t) { var o = ''; for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i), b = c < 128 && c >= 32 ? c : c >= 160 && c < 256 ? c : WIN[c] || 63; o += (b < 16 ? '0' : '') + b.toString(16); } return '<' + o + '>'; }
+  var MCX = null;                                                                           // for text widths: Arial has the widths of Helvetica, the font of the PDF
+  function vfont(f) { var b = /\b(bold|[6-9]00)\b/.test(f), m = /(\d+(?:\.\d+)?)px/.exec(f); return { bold: b, size: m ? +m[1] : 10 }; }
+  function VecCtx(w, h, print) {
+    this.vec = true; this.w = w; this.h = h; this.print = !!print; this.canvas = { width: w, height: h }; this.layer = 0;
+    this.buf = []; this.bufs = []; this.res = { gs: {}, im: [], fm: [], mk: [] }; this.stk = [];
+    this.S = { M: [1, 0, 0, 1, 0, 0], fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, globalAlpha: 1, font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic',
+      lineJoin: 'miter', lineCap: 'butt', dash: [], globalCompositeOperation: 'source-over', imageSmoothingEnabled: true };
+    this.pb = new PB(this.S.M); this.cc = {};
+  }
+  ['fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha', 'font', 'textAlign', 'textBaseline', 'lineJoin', 'lineCap', 'globalCompositeOperation', 'imageSmoothingEnabled'].forEach(function (k) {
+    Object.defineProperty(VecCtx.prototype, k, { get: function () { return this.S[k]; }, set: function (v) { this.S[k] = v; } });
+  });
+  var VC = VecCtx.prototype;
+  VC.save = function () { this.stk.push(Object.assign({}, this.S, { M: this.S.M.slice(), dash: this.S.dash.slice() })); this.buf.push('q'); };
+  VC.restore = function () { if (!this.stk.length) return; this.S = this.stk.pop(); this.buf.push('Q'); };
+  VC.setTransform = function (a, b, c, d, e, f) { this.S.M = a && a.a != null ? [a.a, a.b, a.c, a.d, a.e, a.f] : [a, b, c, d, e, f]; };
+  VC.getTransform = function () { var M = this.S.M; return { a: M[0], b: M[1], c: M[2], d: M[3], e: M[4], f: M[5] }; };
+  VC.setLineDash = function (d) { this.S.dash = (d || []).slice(); };
+  VC.getLineDash = function () { return this.S.dash.slice(); };
+  VC.beginPath = function () { this.pb = new PB(this.S.M); };
+  ['moveTo', 'lineTo', 'closePath', 'rect', 'arc', 'ellipse'].forEach(function (k) { VC[k] = function () { this.pb.M = this.S.M; PB.prototype[k].apply(this.pb, arguments); }; });
+  VC._segs = function (p) { if (!(p instanceof VPath)) return this.pb.s; var b = new PB(this.S.M); p.o.forEach(function (q) { b[q[0]].apply(b, q.slice(1)); }); return b.s; };
+  VC._col = function (st, stroke) {                                                         // -> [r, g, b, a] (sRGB 0..255, alpha with globalAlpha), print colours applied
+    var c = this.cc[st];
+    if (!c) {
+      if (!MCX) MCX = document.createElement('canvas').getContext('2d');
+      MCX.fillStyle = '#000'; MCX.fillStyle = st; var s = MCX.fillStyle, m;
+      if (s[0] === '#') c = [parseInt(s.substr(1, 2), 16), parseInt(s.substr(3, 2), 16), parseInt(s.substr(5, 2), 16), 1];
+      else if ((m = /rgba?\(([^)]+)\)/.exec(s))) { var v = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number); c = [v[0], v[1], v[2], v.length > 3 ? v[3] : 1]; }
+      else c = [0, 0, 0, 1];
+      if (this.print) { var q = printRGB(c[0], c[1], c[2]); c = [q[0], q[1], q[2], c[3]]; }
+      this.cc[st] = c;
+    }
+    var a = c[3] * this.S.globalAlpha; if (this.print && stroke) a = 1 - Math.pow(1 - a, 1.5);
+    return [c[0], c[1], c[2], a];
+  };
+  VC._gs = function (fa, sa) {                                                              // ExtGState for these alphas -> name
+    var k = 'G' + Math.round(fa * 1000) + '_' + Math.round(sa * 1000); if (!this.res.gs[k]) this.res.gs[k] = '<< /Type /ExtGState /ca ' + fmtN(Math.round(fa * 1000) / 1000) + ' /CA ' + fmtN(Math.round(sa * 1000) / 1000) + ' >>'; return k;
+  };
+  function rgbOp(c, op) { return [c[0], c[1], c[2]].map(function (v) { return fmtN(Math.round(v / 255 * 1000) / 1000); }).join(' ') + ' ' + op; }
+  VC._scale = function () { var M = this.S.M; return Math.sqrt(Math.abs(M[0] * M[3] - M[1] * M[2])) || 1; };
+  VC._lineOps = function () {
+    var s = this._scale(), o = [fmtN(this.S.lineWidth * s) + ' w', ({ round: 1, bevel: 2 })[this.S.lineJoin] || 0, 'j', ({ round: 1, square: 2 })[this.S.lineCap] || 0, 'J'];
+    o = [o[0], o[1] + ' ' + o[2], o[3] + ' ' + o[4]]; o.push('[' + this.S.dash.map(function (d) { return fmtN(d * s); }).join(' ') + '] 0 d'); return o.join(' ');
+  };
+  VC.fill = function (a, b) {
+    var S = this._segs(a), rule = typeof a === 'string' ? a : b; if (!S.length) return;
+    if (this.S.globalCompositeOperation === 'destination-out') { this._erase(S, rule); return; }
+    var c = this._col(this.S.fillStyle, false); if (c[3] <= 0.001) return;
+    this.buf.push('q /' + this._gs(c[3], 1) + ' gs ' + rgbOp(c, 'rg') + '\n' + pathOps(S) + '\n' + (rule === 'evenodd' ? 'f*' : 'f') + ' Q');
+  };
+  VC.stroke = function (a) {
+    var S = this._segs(a); if (!S.length || this.S.globalCompositeOperation === 'destination-out') return;
+    var c = this._col(this.S.strokeStyle, true); if (c[3] <= 0.001 || !(this.S.lineWidth > 0)) return;
+    this.buf.push('q /' + this._gs(1, c[3]) + ' gs ' + rgbOp(c, 'RG') + ' ' + this._lineOps() + '\n' + pathOps(S) + '\nS Q');
+  };
+  VC.clip = function (a, b) { var S = this._segs(a), rule = typeof a === 'string' ? a : b; this.buf.push(pathOps(S) + '\n' + (rule === 'evenodd' ? 'W*' : 'W') + ' n'); };
+  VC.fillRect = function (x, y, w, h) { var p = new VPath(); p.rect(x, y, w, h); this.fill(p); };
+  VC.strokeRect = function (x, y, w, h) { var p = new VPath(); p.rect(x, y, w, h); this.stroke(p); };
+  VC.clearRect = function () { };
+  VC.measureText = function (t) { if (!MCX) MCX = document.createElement('canvas').getContext('2d'); var f = vfont(this.S.font); MCX.font = (f.bold ? 'bold ' : '') + f.size + 'px Arial, Helvetica, sans-serif'; return MCX.measureText(t); };
+  VC._text = function (t, x, y, stroke) {
+    t = String(t); var f = vfont(this.S.font), wd = this.measureText(t).width, al = this.S.textAlign, bl = this.S.textBaseline, sz = f.size;
+    var dx = al === 'center' ? -wd / 2 : al === 'right' || al === 'end' ? -wd : 0, dy = bl === 'middle' ? 0.3465 * sz : bl === 'top' ? 0.905 * sz : bl === 'hanging' ? 0.8 * sz : bl === 'bottom' || bl === 'ideographic' ? -0.212 * sz : 0;
+    var c = this._col(stroke ? this.S.strokeStyle : this.S.fillStyle, true); if (c[3] <= 0.001) return; var M = this.S.M;
+    this.buf.push('q ' + M.map(fmtN).join(' ') + ' cm /' + (stroke ? this._gs(1, c[3]) : this._gs(c[3], 1)) + ' gs ' + (stroke ? rgbOp(c, 'RG') + ' ' + fmtN(this.S.lineWidth) + ' w 1 j' : rgbOp(c, 'rg')) +
+      ' BT /' + (f.bold ? 'F2' : 'F1') + ' ' + fmtN(sz) + ' Tf ' + (stroke ? '1' : '0') + ' Tr 1 0 0 -1 ' + fmtN(x + dx) + ' ' + fmtN(y + dy) + ' Tm ' + winHex(t) + ' Tj ET Q');
+  };
+  VC.fillText = function (t, x, y) { this._text(t, x, y, false); };
+  VC.strokeText = function (t, x, y) { this._text(t, x, y, true); };
+  VC.drawImage = function (img) {
+    var a = arguments, iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, sx = 0, sy = 0, sw = iw, sh = ih, dx, dy, dw, dh;
+    if (a.length === 3) { dx = a[1]; dy = a[2]; dw = iw; dh = ih; } else if (a.length === 5) { dx = a[1]; dy = a[2]; dw = a[3]; dh = a[4]; } else { sx = a[1]; sy = a[2]; sw = a[3]; sh = a[4]; dx = a[5]; dy = a[6]; dw = a[7]; dh = a[8]; }
+    if (!(sw > 0 && sh > 0 && dw > 0 && dh > 0)) return;
+    var pic = !(img.getContext), s = this._scale(), cw = pic ? Math.min(1024, Math.round(dw * s * 4)) : Math.round(sw), ch = pic ? Math.min(1024, Math.round(dh * s * 4)) : Math.round(sh);      // icons: drawn anew, four times finer
+    var c = document.createElement('canvas'); c.width = Math.max(1, cw); c.height = Math.max(1, ch); var x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    var id = x.getImageData(0, 0, c.width, c.height); if (this.print && !pic) printPixels(id.data);
+    var n = 'I' + this.res.im.length; this.res.im.push({ w: c.width, h: c.height, d: id.data, smooth: this.S.imageSmoothingEnabled !== false || pic });
+    var ga = this.S.globalAlpha, M = this.S.M;
+    this.buf.push('q /' + this._gs(ga, ga) + ' gs ' + M.map(fmtN).join(' ') + ' cm ' + [dw, 0, 0, -dh, dx, dy + dh].map(fmtN).join(' ') + ' cm /' + n + ' Do Q');
+  };
+  VC.beginLayer = function () { this.bufs.push(this.buf); this.buf = []; this.layer++; };
+  VC.endLayer = function () { var b = this.buf; this.buf = this.bufs.pop(); this.layer--; if (b.length) this.buf.push('q\n' + b.join('\n') + '\nQ'); };
+  VC._erase = function (S, rule) {                                                          // what the layer has so far, under a soft mask that is black where S is
+    if (!this.layer || !this.buf.length) return;
+    var f = 'X' + this.res.fm.length; this.res.fm.push(this.buf.join('\n'));
+    var m = 'M' + this.res.mk.length; this.res.mk.push('1 1 1 rg ' + [-this.w, -this.h, 3 * this.w, 3 * this.h].map(fmtN).join(' ') + ' re f 0 0 0 rg\n' + pathOps(S) + '\n' + (rule === 'evenodd' ? 'f*' : 'f'));
+    this.buf = ['q /' + m + ' gs /' + f + ' Do Q'];
+  };
+  function deflate(u8) { return new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(function (b) { return new Uint8Array(b); }); }
+  function jpeg(w, h, d) {                                                                  // RGB of an RGBA image as JPEG (the alpha goes into a mask of its own)
+    var c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d'), id = x.createImageData(w, h), o = id.data;
+    for (var i = 0; i < d.length; i += 4) { o[i] = d[i]; o[i + 1] = d[i + 1]; o[i + 2] = d[i + 2]; o[i + 3] = 255; }
+    x.putImageData(id, 0, 0); return new Promise(function (ok) { c.toBlob(function (b) { b.arrayBuffer().then(function (a) { ok(new Uint8Array(a)); }); }, 'image/jpeg', 0.92); });
+  }
+  VC.pdf = function (meta) {                                                                // -> promise of a Blob
+    var self = this, W = this.w, H = this.h, R = this.res, objs = [], te = new TextEncoder();
+    function add(o) { objs.push(o); return objs.length; }                                   // o: string, or { dict, data (Uint8Array | promise) }
+    var cat = add(null), pages = add(null), page = add(null), resO = add(null), f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'), f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    var bbox = '/BBox [' + [-W, -H, 2 * W, 2 * H].map(fmtN).join(' ') + ']', xo = [], gsx = [];
+    R.im.forEach(function (I, i) {
+      var n = I.w * I.h, rgb, alpha = new Uint8Array(n), op = true, big = n > 250000;
+      for (var k = 0; k < n; k++) { alpha[k] = I.d[4 * k + 3]; if (alpha[k] !== 255) op = false; }
+      var sm = op ? 0 : add({ dict: '/Type /XObject /Subtype /Image /Width ' + I.w + ' /Height ' + I.h + ' /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode' + (I.smooth ? ' /Interpolate true' : ''), data: deflate(alpha) });
+      if (big) rgb = jpeg(I.w, I.h, I.d); else { var r = new Uint8Array(3 * n); for (k = 0; k < n; k++) { r[3 * k] = I.d[4 * k]; r[3 * k + 1] = I.d[4 * k + 1]; r[3 * k + 2] = I.d[4 * k + 2]; } rgb = deflate(r); }
+      xo.push('/I' + i + ' ' + add({ dict: '/Type /XObject /Subtype /Image /Width ' + I.w + ' /Height ' + I.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ' + (big ? '/DCTDecode' : '/FlateDecode') + (I.smooth ? ' /Interpolate true' : '') + (sm ? ' /SMask ' + sm + ' 0 R' : ''), data: rgb }) + ' 0 R');
+    });
+    R.fm.forEach(function (s, i) { xo.push('/X' + i + ' ' + add({ dict: '/Type /XObject /Subtype /Form ' + bbox + ' /Resources ' + resO + ' 0 R', data: deflate(te.encode(s)) }) + ' 0 R'); });
+    R.mk.forEach(function (s, i) {
+      var g0 = add({ dict: '/Type /XObject /Subtype /Form ' + bbox + ' /Group << /S /Transparency /CS /DeviceRGB >> /Resources << >>', data: deflate(te.encode(s)) });
+      gsx.push('/M' + i + ' << /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ' + g0 + ' 0 R >> >>');
+    });
+    Object.keys(R.gs).forEach(function (k) { gsx.push('/' + k + ' ' + R.gs[k]); });
+    objs[resO - 1] = '<< /Font << /F1 ' + f1 + ' 0 R /F2 ' + f2 + ' 0 R >> /ExtGState << ' + gsx.join(' ') + ' >> /XObject << ' + xo.join(' ') + ' >> >>';
+    var body = '1 0 0 -1 0 ' + fmtN(H) + ' cm\n' + this.buf.join('\n');                     // canvas space: y down
+    var cont = add({ dict: '', data: deflate(te.encode(body)) });
+    objs[cat - 1] = '<< /Type /Catalog /Pages ' + pages + ' 0 R >>';
+    objs[pages - 1] = '<< /Type /Pages /Kids [' + page + ' 0 R] /Count 1 >>';
+    objs[page - 1] = '<< /Type /Page /Parent ' + pages + ' 0 R /MediaBox [0 0 ' + fmtN(W) + ' ' + fmtN(H) + '] /Resources ' + resO + ' 0 R /Contents ' + cont + ' 0 R /Group << /S /Transparency /CS /DeviceRGB >> >>';
+    var info = add('<< /Producer (eusurvey.js) /Title ' + winHex(meta && meta.title || 'Space survey viewer') + ' /CreationDate (D:' + new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + 'Z) >>');
+    return Promise.all(objs.map(function (o) { return o && o.data ? Promise.resolve(o.data).then(function (d) { return { dict: o.dict, data: d }; }) : o; })).then(function (L) {
+      var parts = [], off = 0, xref = [];
+      function put(x) { var b = typeof x === 'string' ? te.encode(x) : x; parts.push(b); off += b.length; }
+      put('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n'.replace(/[\u0080-\u00ff]/g, 'x'));
+      L.forEach(function (o, i) {
+        xref.push(off); put((i + 1) + ' 0 obj\n');
+        if (typeof o === 'string') put(o + '\n'); else { put('<< ' + o.dict + ' /Filter /FlateDecode'.slice(o.dict.indexOf('/Filter') >= 0 ? 99 : 0) + ' /Length ' + o.data.length + ' >>\nstream\n'); put(o.data); put('\nendstream\n'); }
+        put('endobj\n');
+      });
+      var x0 = off; put('xref\n0 ' + (L.length + 1) + '\n0000000000 65535 f \n' + xref.map(function (v) { return ('000000000' + v).slice(-10) + ' 00000 n \n'; }).join(''));
+      put('trailer\n<< /Size ' + (L.length + 1) + ' /Root ' + cat + ' 0 R /Info ' + info + ' 0 R >>\nstartxref\n' + x0 + '\n%%EOF\n');
+      return new Blob(parts, { type: 'application/pdf' });
+    });
+  };
+  var PDF_RK = 2.5;                                                                         // samples of the maps per point of the page (180 dpi)
+  P._pdf = function (print) {
+    var g = this._gd, self = this, w = g.cv.clientWidth, h = g.cv.clientHeight; if (!w || !h || g.pdfBusy) return; g.pdfBusy = true;
+    var showDate = !!(g.rsd && !g.rsdLive), V = null; g.hint.textContent = 'Making the PDF …';
+    function mk() { V = new VecCtx(w, h, print); return { ctx: V, w: w, h: h, k: 1, rk: PDF_RK, vec: true, print: print, date: showDate }; }
+    function paintVec(O) { VEC = true; try { self._offPaint(g, O); } finally { VEC = false; } }
+    this._offRender(g, mk, paintVec).then(function () { return V.pdf({ title: 'Space survey viewer' }); }).then(function (b) {
+      var d = g.rsd && g.rsdT != null ? new Date(g.rsd.t0 + g.rsdT * 1000) : new Date();
+      saveBlob(g.win, b, 'survey_view_' + d.toISOString().slice(0, 10) + (print ? '_print' : '') + '.pdf'); g.hint.textContent = 'PDF saved (' + (b.size / 1048576).toFixed(1) + ' MB)';
+    }).catch(function (e) { g.hint.textContent = 'PDF failed: ' + e.message; if (root.console) console.error(e); }).then(function () {
+      g.pdfBusy = false; setTimeout(function () { if (/^PDF /.test(g.hint.textContent)) g.hint.textContent = g._hint0; }, 6000); self._globeDraw();
+    });
+  };
+
+  // ---- MP4: one video track (H.264 or VP9) with all samples in one chunk, the index (moov) in front so that it plays while it loads
+  function mp4(o) {                                                                         // o: { type: 'avc1' | 'vp09', cfg: avcC / vpcC payload, w, h, fps, s: [{ d, key }] } -> Blob
+    var TS = 90000, dt = Math.round(TS / o.fps), n = o.s.length, i;
+    function u32(v) { return [v >>> 24 & 255, v >>> 16 & 255, v >>> 8 & 255, v & 255]; }
+    function u16(v) { return [v >> 8 & 255, v & 255]; }
+    function u64(v) { return u32(Math.floor(v / 4294967296)).concat(u32(v >>> 0)); }
+    function str(s) { return s.split('').map(function (c) { return c.charCodeAt(0); }); }
+    function z(k) { var a = []; for (var j = 0; j < k; j++) a.push(0); return a; }
+    function box(t, parts) { var len = 8; parts.forEach(function (p) { len += p.length; }); var b = new Uint8Array(len), q = 8; b.set(u32(len), 0); b.set(str(t), 4); parts.forEach(function (p) { b.set(p, q); q += p.length; }); return b; }
+    function full(t, v, f, parts) { return box(t, [[v, f >> 16 & 255, f >> 8 & 255, f & 255]].concat(parts)); }
+    var MAT = [].concat(u32(0x10000), u32(0), u32(0), u32(0), u32(0x10000), u32(0), u32(0), u32(0), u32(0x40000000)), msDur = Math.round(n * 1000 / o.fps);
+    var sizes = [], keys = []; for (i = 0; i < n; i++) { sizes = sizes.concat(u32(o.s[i].d.length)); if (o.s[i].key) keys = keys.concat(u32(i + 1)); }
+    // the samples in decode order (as the encoder gave them); B-frames are shown in another order: ctts = presentation - decode time, shifted to be >= 0,
+    // and an edit list that takes the shift away again, so that the first frame is shown at 0
+    var off = o.s.map(function (s, k) { return Math.round(s.ts * TS / 1e6) - k * dt; }), sh = Math.max(0, -Math.min.apply(null, off)), ct = [], ne = 0;
+    for (i = 0; i < n; i++) { var v = off[i] + sh; if (ne && ct[ct.length - 1][1] === v) ct[ct.length - 1][0]++; else { ct.push([1, v]); ne++; } }
+    var reo = ct.some(function (c) { return c[1] !== 0; }), ctts = [];
+    ct.forEach(function (c) { ctts = ctts.concat(u32(c[0]), u32(c[1])); });
+    var entry = box(o.type, [z(6), u16(1), z(16), u16(o.w), u16(o.h), u32(0x480000), u32(0x480000), u32(0), u16(1), z(32), u16(0x18), u16(0xffff), o.type === 'avc1' ? box('avcC', [o.cfg]) : full('vpcC', 1, 0, [o.cfg])]);
+    function moov(off0) {
+      var stbl = box('stbl', [full('stsd', 0, 0, [u32(1), entry]), full('stts', 0, 0, [u32(1), u32(n), u32(dt)])].concat(reo ? [full('ctts', 0, 0, [u32(ne), ctts])] : [], [full('stss', 0, 0, [u32(keys.length / 4), keys]),
+        full('stsc', 0, 0, [u32(1), u32(1), u32(n), u32(1)]), full('stsz', 0, 0, [u32(0), u32(n), sizes]), full('co64', 0, 0, [u32(1), u64(off0)])]));
+      var minf = box('minf', [full('vmhd', 0, 1, [z(8)]), box('dinf', [full('dref', 0, 0, [u32(1), full('url ', 0, 1, [])])]), stbl]);
+      var mdia = box('mdia', [full('mdhd', 0, 0, [u32(0), u32(0), u32(TS), u32(n * dt), u16(0x55c4), u16(0)]), full('hdlr', 0, 0, [u32(0), str('vide'), z(12), str('VideoHandler'), [0]]), minf]);
+      var tkhd = full('tkhd', 0, 3, [u32(0), u32(0), u32(1), u32(0), u32(msDur), z(8), u16(0), u16(0), u16(0), u16(0), MAT, u32(o.w * 65536), u32(o.h * 65536)]);
+      return box('moov', [full('mvhd', 0, 0, [u32(0), u32(0), u32(1000), u32(msDur), u32(0x10000), u16(0x100), z(10), MAT, z(24), u32(2)]), box('trak', [tkhd].concat(sh ? [box('edts', [full('elst', 0, 0, [u32(1), u32(msDur), u32(sh), u16(1), u16(0)])])] : [], [mdia]))]);
+    }
+    var ftyp = box('ftyp', [str('isom'), u32(512), str('isom'), str('iso2'), str(o.type === 'avc1' ? 'avc1' : 'iso6'), str('mp41')]);
+    var size = 16; o.s.forEach(function (s) { size += s.d.length; });
+    var mv = moov(0); mv = moov(ftyp.length + mv.length + 16);
+    var mdat = new Uint8Array([].concat(u32(1), str('mdat'), u64(size)));
+    return new Blob([ftyp, mv, mdat].concat(o.s.map(function (s) { return s.d; })), { type: 'video/mp4' });
+  }
+  function avcMerge(L) {                                                                    // avcC records -> one with every distinct SPS and PPS (an encoder may send new ones later)
+    var sps = [], pps = [], key = {}, tail = null;
+    function hex(a) { return Array.prototype.map.call(a, function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join(''); }
+    L.forEach(function (c) {
+      var p = 6, ns = c[5] & 31, k, len, u;
+      for (k = 0; k < ns; k++) { len = c[p] << 8 | c[p + 1]; u = c.subarray(p + 2, p + 2 + len); if (!key['s' + hex(u)]) { key['s' + hex(u)] = 1; sps.push(u); } p += 2 + len; }
+      var np = c[p++]; for (k = 0; k < np; k++) { len = c[p] << 8 | c[p + 1]; u = c.subarray(p + 2, p + 2 + len); if (!key['p' + hex(u)]) { key['p' + hex(u)] = 1; pps.push(u); } p += 2 + len; }
+      if (!tail) tail = c.subarray(p);                                                      // High profile: chroma format, bit depths, SPS extensions
+    });
+    var o = [L[0][0], L[0][1], L[0][2], L[0][3], L[0][4], 0xe0 | sps.length];
+    sps.forEach(function (u) { o.push(u.length >> 8, u.length & 255); o.push.apply(o, u); });
+    o.push(pps.length); pps.forEach(function (u) { o.push(u.length >> 8, u.length & 255); o.push.apply(o, u); });
+    o.push.apply(o, tail || []); return new Uint8Array(o);
+  }
+  // ---- ZIP (stored, the PNG frames are compressed already)
+  var CRC = null;
+  function crc32(u8) {
+    if (!CRC) { CRC = new Int32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c; } }
+    var x = -1; for (var i = 0; i < u8.length; i++) x = CRC[(x ^ u8[i]) & 255] ^ (x >>> 8); return (x ^ -1) >>> 0;
+  }
+  function zipBlob(files) {                                                                 // files: [{ name, blob, crc, size }]
+    var parts = [], cd = [], off = 0, te = new TextEncoder();
+    function le(v, k) { var a = []; for (var i = 0; i < k; i++) { a.push(v & 255); v = Math.floor(v / 256); } return a; }
+    files.forEach(function (f) {
+      var nm = te.encode(f.name), h = new Uint8Array([].concat(le(0x04034b50, 4), le(20, 2), le(0, 2), le(0, 2), le(0, 2), le(0x21, 2), le(f.crc, 4), le(f.size, 4), le(f.size, 4), le(nm.length, 2), le(0, 2)));
+      parts.push(h, nm, f.blob);
+      cd.push(new Uint8Array([].concat(le(0x02014b50, 4), le(20, 2), le(20, 2), le(0, 2), le(0, 2), le(0, 2), le(0x21, 2), le(f.crc, 4), le(f.size, 4), le(f.size, 4), le(nm.length, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 4), le(off, 4))), nm);
+      off += h.length + nm.length + f.size;
+    });
+    var cs = 0; cd.forEach(function (b) { cs += b.length; });
+    return new Blob(parts.concat(cd, [new Uint8Array([].concat(le(0x06054b50, 4), le(0, 2), le(0, 2), le(files.length, 2), le(files.length, 2), le(cs, 4), le(off, 4), le(0, 2)))]), { type: 'application/zip' });
+  }
+  // the first codec of the format that this browser can encode at this size
+  function pickCodec(fmt, w, h, fps, bps) {
+    if (typeof VideoEncoder === 'undefined') return Promise.resolve(null);
+    var mbs = Math.ceil(w / 16) * Math.ceil(h / 16), L = [];
+    if (fmt === 'avc') {
+      var lev = [[0x28, 8192, 245760], [0x2a, 8704, 522240], [0x32, 22080, 589824], [0x33, 36864, 983040], [0x34, 36864, 2073600], [0x3c, 139264, 4177920]].filter(function (l) { return mbs <= l[1] && mbs * fps <= l[2]; });
+      lev.slice(0, 2).forEach(function (l) { var x = ('0' + l[0].toString(16)).slice(-2); ['avc1.6400', 'avc1.4d00', 'avc1.4200'].forEach(function (p) { L.push(p + x); }); });
+    } else {
+      [[31, 1280 * 720], [40, 2048 * 1088], [41, 2048 * 1088], [50, 4096 * 2176], [51, 4096 * 2176], [60, 8192 * 4352]].filter(function (l) { return w * h <= l[1]; }).slice(0, 2).forEach(function (l) { L.push('vp09.00.' + l[0] + '.08'); });
+    }
+    return (function next(i) {
+      if (i >= L.length) return null;
+      var cfg = { codec: L[i], width: w, height: h, bitrate: bps, framerate: fps, latencyMode: 'quality' }; if (fmt === 'avc') cfg.avc = { format: 'avc' };
+      return VideoEncoder.isConfigSupported(cfg).then(function (r) { return r.supported ? cfg : next(i + 1); }, function () { return next(i + 1); });
+    })(0);
+  }
+  var MV_H = [[720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '2160p (4K)']], MV_FPS = [24, 25, 30, 50, 60], MV_MBPS = [4, 8, 12, 20, 30, 50, 80];
+  P._mvUI = function (g) {                                                                  // the panel of the movie: over the globe, opened from the button by the slider
+    var self = this, p = g.mv = el('div', 'eus-mv', g.body); p.style.display = 'none';
+    var hd = el('div', 'eus-mvh', p); el('b', '', hd, 'Movie'); var x = el('button', 'eus-dx', hd, '\u2715'); x.type = 'button'; x.title = 'Close';
+    var f = el('div', 'eus-mvf', p);
+    function row(lab, tip) { var r = el('label', 'eus-mvr', f); el('span', 'eus-mvl', r, lab); if (tip) r.title = tip; return r; }
+    function sel(r, opts, v) { var s = el('select', 'eus-gsel2', r); opts.forEach(function (o) { el('option', '', s, o[1]).value = o[0]; }); s.value = v; return s; }
+    function date(r) { var d = el('input', 'eus-gfi eus-rsdd', r); d.type = 'date'; ['keydown', 'keyup', 'keypress'].forEach(function (ev) { d.addEventListener(ev, function (e) { e.stopPropagation(); }); }); return d; }
+    var m = g.mvc = {};
+    m.from = date(row('From', 'First frame')); m.to = date(row('Until', 'Last frame'));
+    m.spd = sel(row('Speed', 'Time that passes per second of the movie'), SPEEDS.map(function (v) { return [v[1], v[0] + '/s']; }), g.rsdSpd.value);
+    m.fps = sel(row('Frames', 'Frames per second'), MV_FPS.map(function (v) { return [v, v + ' per s']; }), lsGet('eusurvey.mvfps', 30));
+    m.hgt = sel(row('Size', 'Height of the movie; the width follows the shape of the view, as it is on the screen'), MV_H, lsGet('eusurvey.mvh', 1080));
+    m.br = sel(row('Bit rate', 'Mbit per second (H.264, VP9): higher is sharper and larger'), MV_MBPS.map(function (v) { return [v, v + ' Mbit/s']; }), lsGet('eusurvey.mvbr', 12));
+    var fm = [['avc', 'MP4, H.264'], ['vp9', 'MP4, VP9'], ['png', 'PNG frames (for ffmpeg)']];
+    m.fmt = sel(row('Format', 'H.264 plays everywhere; VP9 is sharper at the same bit rate; PNG frames are lossless, to be joined with ffmpeg'), fm, lsGet('eusurvey.mvfmt', 'avc'));
+    var dr = row('Date', 'The date in each frame, lower left'); m.date = el('input', 'eus-cb', dr); m.date.type = 'checkbox'; m.date.checked = lsGet('eusurvey.mvdate', true); m.date.style.setProperty('--c', '#d3d8de');
+    m.info = el('div', 'eus-mvi', p); m.msg = el('div', 'eus-mvm', p);
+    var br = el('div', 'eus-mvb', p); m.go = el('button', 'eus-gqb', br, 'Render'); m.go.type = 'button'; m.stop = el('button', 'eus-gqb', br, 'Cancel'); m.stop.type = 'button'; m.stop.style.display = 'none';
+    m.bar = el('div', 'eus-mvbar', p); m.bar.appendChild(el('i')); m.bar.style.display = 'none';
+    function info() {
+      var R = g.rsd, w = g.cv.clientWidth, h = g.cv.clientHeight; if (!R || !h) return; var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2);
+      var t0 = Date.parse(m.from.value + 'T00:00:00Z'), t1 = Date.parse(m.to.value + 'T23:59:59Z'), sp = +m.spd.value, fps = +m.fps.value;
+      var n = isFinite(t0) && isFinite(t1) && t1 > t0 ? Math.floor((t1 - t0) / 864e5 / sp * fps) + 1 : 0, s = n / fps;
+      m.info.textContent = W + ' \u00d7 ' + H + ' px \u00b7 ' + n + ' frames \u00b7 ' + (s >= 90 ? (s / 60).toFixed(1) + ' min' : s.toFixed(1) + ' s') + (m.fmt.value === 'png' ? '' : ' \u00b7 about ' + Math.max(1, Math.round(s * m.br.value / 8)) + ' MB');
+      m.go.disabled = !n || n > 100000;
+      ['br'].forEach(function (k) { m[k].parentNode.style.display = m.fmt.value === 'png' ? 'none' : ''; });
+    }
+    m.infoF = info;
+    [m.from, m.to, m.spd, m.fps, m.hgt, m.br, m.fmt].forEach(function (i) { i.addEventListener('change', info); });
+    [['fps', 'mvfps'], ['hgt', 'mvh'], ['br', 'mvbr'], ['fmt', 'mvfmt']].forEach(function (k) { m[k[0]].addEventListener('change', function () { lsSet('eusurvey.' + k[1], isNaN(+m[k[0]].value) ? m[k[0]].value : +m[k[0]].value); }); });
+    m.date.addEventListener('change', function () { lsSet('eusurvey.mvdate', m.date.checked); });
+    x.addEventListener('click', function () { if (g.mvRun) return; p.style.display = 'none'; });
+    m.go.addEventListener('click', function () { self._mvRun(g); });
+    m.stop.addEventListener('click', function () { if (g.mvRun) g.mvRun.stop = true; });
+    ['pointerdown', 'wheel', 'dblclick', 'keydown'].forEach(function (ev) { p.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+  };
+  P._mvOpen = function (g) {
+    var m = g.mvc, R = g.rsd; if (!R) return; if (g.mv.style.display !== 'none' && !g.mvRun) { g.mv.style.display = 'none'; return; }
+    m.from.value = g.rsdFrom.value; m.to.value = isoDay(R.t0, R.end); m.spd.value = g.rsdSpd.value; m.msg.textContent = '';
+    g.mv.style.display = ''; m.infoF();
+  };
+  P._mvRun = function (g) {
+    var self = this, m = g.mvc, R = g.rsd, w = g.cv.clientWidth, h = g.cv.clientHeight; if (!R || g.mvRun || !h) return;
+    var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2), k = H / h, fps = +m.fps.value, sp = +m.spd.value, fmt = m.fmt.value, bps = +m.br.value * 1e6, wantDate = m.date.checked;
+    var t0 = (Date.parse(m.from.value + 'T00:00:00Z') - R.t0) / 1000, t1 = (Date.parse(m.to.value + 'T23:59:59Z') - R.t0) / 1000, dt = sp * DAY / fps, N = Math.floor((t1 - t0) / dt) + 1;
+    if (!(N > 0)) return;
+    var run = g.mvRun = { stop: false }, live0 = g.rsdLive, T0 = g.rsdT, started = performance.now(), win = g.win || root, dir = null, files = [], bytes = 0;
+    if (g.rsdAnim) this._rsdPlay(g); this._rsdLive(g, false);
+    function say(t) { m.msg.textContent = t; }
+    function busy(on) { m.go.style.display = on ? 'none' : ''; m.stop.style.display = on ? '' : 'none'; m.bar.style.display = on ? '' : 'none'; g.mv.classList.toggle('eus-mvbusy', on); g.cv.style.pointerEvents = on ? 'none' : ''; [m.from, m.to, m.spd, m.fps, m.hgt, m.br, m.fmt, m.date].forEach(function (i) { i.disabled = on; }); }
+    function done(msg) {
+      g.mvRun = null; busy(false); say(msg);
+      if (live0) self._rsdNowT(g, true); else self._rsdSetT(g, T0, false, true); self._globeDraw();
+    }
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var cx = cv.getContext('2d', { alpha: false });
+    var bgc = {};                                                                          // the maps of the background: the view does not move, so they are drawn once
+    function mk() { return { ctx: cx, w: W / k, h: h, k: k, rk: k, vec: false, print: false, date: wantDate, speed: sp, fps: fps, bgc: bgc }; }
+    var enc = null, samples = [], cfgs = [], encErr = null, codec = null;
+    var start = fmt === 'png' ? (win.showDirectoryPicker ? win.showDirectoryPicker({ mode: 'readwrite' }).then(function (d) { dir = d; }, function (e) { if (e && e.name === 'AbortError') throw e; }) : Promise.resolve()) :
+      pickCodec(fmt, W, H, fps, bps).then(function (cfg) {
+        if (!cfg) throw new Error(typeof VideoEncoder === 'undefined' ? 'this browser cannot encode video (WebCodecs); choose PNG frames' : 'this browser cannot encode ' + (fmt === 'avc' ? 'H.264' : 'VP9') + ' at ' + W + ' \u00d7 ' + H + '; try a smaller size, the other codec or PNG frames');
+        codec = cfg.codec;
+        enc = new VideoEncoder({ output: function (ch, md) {
+          var b = new Uint8Array(ch.byteLength); ch.copyTo(b); samples.push({ d: b, key: ch.type === 'key', ts: ch.timestamp });
+          if (md && md.decoderConfig && md.decoderConfig.description) { var d = md.decoderConfig.description; cfgs.push(d.buffer ? new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)) : new Uint8Array(d.slice(0))); }
+        }, error: function (e) { encErr = e; } });
+        enc.configure(cfg);
+      });
+    busy(true); say('Starting …');
+    start.then(function () {
+      return (function frame(i) {
+        if (run.stop) throw new Error('cancelled');
+        if (encErr) throw encErr;
+        if (i >= N) return null;
+        self._rsdSetT(g, t0 + i * dt, false, true);
+        var td = performance.now(); return self._offRender(g, mk).then(function () { run.draw = (run.draw || 0) + performance.now() - td;
+          var el0 = (performance.now() - started) / 1000, eta = el0 / (i + 1) * (N - i - 1);
+          m.bar.firstChild.style.width = (100 * (i + 1) / N).toFixed(1) + '%'; say('Frame ' + (i + 1) + ' of ' + N + ' \u00b7 ' + (eta >= 60 ? Math.round(eta / 60) + ' min' : Math.round(eta) + ' s') + ' to go');
+          if (fmt === 'png') {
+            var name = 'frame_' + ('00000' + i).slice(-6) + '.png';
+            return new Promise(function (ok) { cv.toBlob(ok, 'image/png'); }).then(function (b) {
+              if (dir) return dir.getFileHandle(name, { create: true }).then(function (fh) { return fh.createWritable(); }).then(function (ws) { return ws.write(b).then(function () { return ws.close(); }); });
+              bytes += b.size + 100; if (bytes > 4.0e9) throw new Error('the ZIP would be larger than 4 GB: fewer frames, a smaller size, or a browser that can write into a folder (Chrome, Edge)');
+              return b.arrayBuffer().then(function (a) { files.push({ name: name, blob: b, crc: crc32(new Uint8Array(a)), size: b.size }); });
+            });
+          }
+          var vf = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(vf, { keyFrame: i % (2 * fps) === 0 }); vf.close();
+          return (function drain() { return enc.encodeQueueSize > 2 ? new Promise(function (ok) { setTimeout(ok, 5); }).then(drain) : yieldTask(); })();
+        }).then(function () { return frame(i + 1); });
+      })(0);
+    }).then(function () {
+      var stem = 'survey_' + m.from.value + '_' + m.to.value, cmd = 'ffmpeg -framerate ' + fps + ' -i frame_%06d.png -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p movie.mp4';
+      if (fmt === 'png') {
+        var te = new TextEncoder(), sh = te.encode('#!/bin/sh\n# ' + N + ' frames, ' + W + ' x ' + H + ', ' + fps + ' per second\n' + cmd + '\n');
+        if (dir) return dir.getFileHandle('make_movie.sh', { create: true }).then(function (fh) { return fh.createWritable(); }).then(function (ws) { return ws.write(sh).then(function () { return ws.close(); }); }).then(function () { done(N + ' PNG frames written; to make the movie: ' + cmd); });
+        files.push({ name: 'make_movie.sh', blob: new Blob([sh]), crc: crc32(sh), size: sh.length });
+        saveBlob(g.win, zipBlob(files), stem + '_frames.zip'); done(N + ' PNG frames saved as ZIP; to make the movie: ' + cmd); return;
+      }
+      say('Finishing …');
+      return enc.flush().then(function () {
+        var type = /^avc1/.test(codec) ? 'avc1' : 'vp09', cfg = type === 'avc1' && cfgs.length ? avcMerge(cfgs) : null;
+        if (type === 'vp09') { var p = codec.split('.'); cfg = new Uint8Array([+p[1], +p[2], (8 << 4) | (1 << 1), 1, 1, 1, 0, 0]); }
+        if (!cfg) throw new Error('the encoder gave no decoder configuration');
+        var b = mp4({ type: type, cfg: cfg, w: W, h: H, fps: fps, s: samples }); enc.close();
+        saveBlob(g.win, b, stem + '_' + H + 'p.mp4');
+        done('Saved: ' + W + ' \u00d7 ' + H + ', ' + N + ' frames, ' + (b.size / 1048576).toFixed(1) + ' MB, ' + codec + ', in ' + Math.round((performance.now() - started) / 1000) + ' s (drawing ' + Math.round((run.draw || 0) / N) + ' ms a frame, in all ' + Math.round((performance.now() - started) / N) + ' ms)');
+      });
+    }).catch(function (e) {
+      try { if (enc && enc.state !== 'closed') enc.close(); } catch (x) { /* closed */ }
+      done(e && (e.message === 'cancelled' || e.name === 'AbortError') ? 'Cancelled.' : 'Failed: ' + (e && e.message || e)); if (root.console && e && e.message !== 'cancelled') console.error(e);
+    });
+  };
+
   var CSS = '.eus{position:relative;overflow:hidden;background:#05070a;color:#e8eef5;font:13px/1.35 system-ui,sans-serif;border-radius:4px}' +
     '.eus-dlg.eus-panel{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;border:1px solid #ffffff20;border-radius:0;box-shadow:none;resize:none;min-width:0;min-height:0}' +
     '.eus-main{flex:1;display:flex;flex-direction:column;min-height:0}.eus-left{flex:1;display:flex;flex-direction:column;min-height:160px;min-width:0}.eus-left>.eus-db{flex:1;min-height:0}' +
@@ -3725,6 +4228,7 @@
     '.eus-gslew{display:flex;gap:8px;white-space:nowrap;align-items:center;min-height:20px}.eus-gview{display:grid;grid-template-columns:1.15fr 1fr auto;gap:4px 10px}.eus-gvf{display:flex;flex-direction:column;gap:2px;min-width:0}.eus-gvf select{width:100%}.eus-gview .eus-gtwin{grid-column:1/-1}' +
     '.eus-gov{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px}.eus-gov .eus-gmh{grid-column:1/-1}.eus-gsrc{display:block}.eus-gtog{column-gap:12px}.eus-gsrc .eus-gtog{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:3px 10px;margin-top:3px}' +
     '.eus-gsr1 .eus-lm{flex:1 1 0;min-width:0;max-width:220px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eus-gsr1 .eus-lm.eus-gwy{flex:0 0 auto}.eus-gsr1 .eus-gwy~.eus-lm:not(.eus-gwy){max-width:none}.eus-lml{position:relative;margin:3px 0 4px}.eus-lmo{padding:3px 8px;color:#d0d6dd;font-size:11px;cursor:pointer}.eus-lmo:hover{background:#28dcff22}.eus-lml .eus-lmo.eus-on{background:#28dcff33;color:#ffe08c}.eus-lmg{padding:4px 8px 2px;font-size:10px;color:#8fa3b8}' +
+    '.eus-gsrc{position:relative}.eus-lock{position:absolute;top:0;right:2px;background:none;border:0;padding:1px 3px;color:#6b7785;cursor:pointer;line-height:0}.eus-lock:hover{color:#d0d6dd}.eus-lock.eus-on{color:#ffe08c}' +
     '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsr1>span.eus-gwl{min-width:0!important}.eus-gsr1 select.eus-gwy{flex:0 0 auto}.eus-gsr1 select.eus-gwy+select{max-width:none}.eus-gsrc input.eus-gfi,.eus-misf input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
     '.eus-gfr{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:4px 6px;margin-top:4px}.eus-gfn{color:#8fa3b8}.eus-gfp{grid-column:2;display:flex;align-items:center;gap:4px}.eus-gfp>span:first-child{min-width:32px}.eus-gfu{white-space:nowrap}.eus-gfp .eus-gdesel{margin-left:auto}.eus-gfr input.eus-gbad{border-color:#ff6b6b}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
@@ -3752,7 +4256,16 @@
     '.eus-dx{border:0;background:none;color:#cfd8e3;font-size:14px;cursor:pointer;padding:0 4px}' +
     '.eus-dx:hover{color:#fff}' +
     '.eus-db{flex:1;overflow:auto;padding:8px 12px;min-height:0}' +
-    '.eus-dlg a{color:#6cc4ff}';
+    '.eus-dlg a{color:#6cc4ff}' +
+    '.eus-dprint{display:inline-flex;align-items:center;padding:0 5px!important}.eus-dprint svg{display:block}' +
+    '.eus-prm{position:absolute;z-index:30;background:#0e141bf8;border:1px solid #ffffff40;border-radius:5px;box-shadow:0 6px 20px #000a;padding:4px;display:flex;flex-direction:column}' +
+    '.eus-prmi{background:none;border:0;color:#d5dbe3;text-align:left;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;border-radius:3px;white-space:nowrap}.eus-prmi:hover{background:#ffffff18;color:#fff}' +
+    '.eus-mv{position:absolute;left:10px;top:30px;z-index:20;width:290px;background:#0e141bf2;border:1px solid #ffffff40;border-radius:6px;box-shadow:0 6px 24px #000a;padding:8px 10px;font-size:12.5px}' +
+    '.eus-mvh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.eus-mvf{display:grid;grid-template-columns:1fr;gap:4px}' +
+    '.eus-mvr{display:flex;align-items:center;gap:8px}.eus-mvl{width:64px;color:#9fb0c3}.eus-mvr select,.eus-mvr input[type=date]{flex:1}' +
+    '.eus-mv input.eus-rsdd{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}.eus-mv select:disabled,.eus-mv input:disabled{opacity:.55}' +
+    '.eus-mvi{margin-top:7px;color:#9fb0c3}.eus-mvm{margin-top:4px;color:#d5dbe3;word-break:break-word;user-select:text}.eus-mvb{margin-top:7px;display:flex;gap:6px}' +
+    '.eus-mvbar{margin-top:6px;height:4px;background:#ffffff18;border-radius:2px;overflow:hidden}.eus-mvbar i{display:block;height:100%;width:0;background:#6cc4ff}';
 
   function ensureCSS() { if (!document.getElementById(CSS_ID)) { var s = document.createElement('style'); s.id = CSS_ID; s.textContent = CSS; document.head.appendChild(s); } }
   function list(v) { return v ? String(v).split(/[\s,]+/).filter(Boolean) : undefined; }

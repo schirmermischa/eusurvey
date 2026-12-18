@@ -69,7 +69,7 @@ angle (east of ecliptic north); `--fov` changes the size. In the widget the "Ref
 the pointing Euclid is executing at this moment. "Observations with" (below the
 spacecraft) lists the observations of every ticked telescope that contain an object of a class (planetary nebulae, galaxy clusters, GRBs, ...), as they
 are shown at the date: Euclid's tiles of the ticked sub-surveys and releases, by sub-survey (EWS, EDF-N, EDF-S, EDF-F, then the others) and tile
-number; then Roman (planned areas, a line per object), JWST, XMM-Newton, Chandra, NuSTAR, HST and Herschel, by proposal and observation (HST: by
+number; then Roman (planned areas, a line per object), JWST, HST, XMM-Newton, Chandra, NuSTAR and Herschel, by proposal and observation (HST: by
 proposal, target and instrument), and the SPHEREx fields of the planning period. An open list follows the ticks and the date. A click on a line flies
 there; "Copy" and "CSV" give a line per object. Its entry "Minimum number of exposures" lists DR1 tiles with at least N exposures
 over a chosen fraction of their area. `rsd.bin` and `depth.bin` are not in git.
@@ -124,7 +124,7 @@ deep-sky sources, not the stars. Filters, the date and the checkboxes count. Til
 single kinds and saves a table (CSV). The `selection` event carries the same groups.
 
 The menu has one container per survey below the global settings, sources and the date ("From" and "Until", for all surveys): Euclid,
-Roman, JWST, XMM-Newton, Chandra, NuSTAR and HST. A click on the name unfolds it; several can be open, and the
+Roman, JWST, HST, XMM-Newton, Chandra, NuSTAR, Herschel and SPHEREx. A click on the name unfolds it; several can be open, and the
 browser remembers which. The checkbox in the header switches all of the survey off and back on as it was; folded, the
 header shows how many parts are on. Nothing of a mission is drawn or listed while it is off, also not its current pointing and its "now" line. With the menu docked at the top or bottom, the containers unfold sideways, each into a
 column of its own to the right of the list (from 620 pixels of width on). The list is `SECTIONS` in `web/eusurvey.js`: order, names, colours, and the
@@ -212,7 +212,8 @@ catalogue with PI, title and abstract. Hubble mosaics combined from several visi
 **Streams and Local Group dwarfs** (under Sources; `web/data/nearby/`, 90 kB; `eusurvey nearby` fetches both again):
 "Streams" draws 141 stellar streams of the Milky Way from galstreams (Mateu 2023): their tracks, as bands of the typical
 width. A stream chosen in the menu is the only one shown; one that is clicked, or chosen, is blue along its whole length. In the menus of the streams, dwarfs and GW events the arrow keys
-show each entry on the sky at once; Enter keeps it, Esc goes back. The library has no outlines, its widths come from different papers and definitions (or by eye), and eight streams have none: these are lines.
+show each entry on the sky at once; Enter keeps it, Esc goes back. The lock at the top right of "Sources", when closed, keeps the view
+where it is when an entry is chosen in these menus (turning and zooming by hand work as always). The library has no outlines, its widths come from different papers and definitions (or by eye), and eight streams have none: these are lines.
 "Local Group dwarfs" draws 125 dwarf galaxies from the Local Volume Database (Pace 2025) as half-light ellipses, so the
 galaxies reach further out; dashed: not confirmed as a galaxy. Isolated dwarfs are included to 1.3 Mpc from the centre of the Local Group.
 The menus below turn the globe to one of them; a click gives distance, size and links to the paper and to NED.
