@@ -657,7 +657,7 @@
     linkRow(parent, L);
   }
   function gwLinks(parent, e) {
-    var L = /^GW/.test(e.id) ? [] : [['GraceDB', e.url || 'https://gracedb.ligo.org/superevents/' + encodeURIComponent(e.id) + '/view/', 'Alerts, sky maps and classification (LIGO / Virgo / KAGRA)']];
+    var L = /^GW/.test(e.id) ? [] : [['GraceDB', /^https:\/\/(gracedb\.ligo\.org|gwosc\.org)\//.test(e.url || '') ? e.url : 'https://gracedb.ligo.org/superevents/' + encodeURIComponent(e.id) + '/view/', 'Alerts, sky maps and classification (LIGO / Virgo / KAGRA)']];
     if (e.gwtc) L.push(['GWOSC', 'https://gwosc.org/eventapi/html/event/' + encodeURIComponent(e.gwtc) + '/', e.gwtc + ' in the published catalogues: source parameters, strain data (Gravitational Wave Open Science Center)']);
     linkRow(parent, L);
   }

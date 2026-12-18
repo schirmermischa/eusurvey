@@ -32,7 +32,10 @@ import io
 import json
 import math
 import os
+import re
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 import numpy as np
@@ -46,10 +49,56 @@ MATCH_DAYS = 365                                                 # the log keeps
 UA = {'User-Agent': 'eusurvey (sky viewer; weekly update)'}
 
 
-def _get(url, tries=5, timeout=120):
+# Everything this module downloads comes from these hosts, over https. URLs that GraceDB hands out in its JSON (file lists, next page) are
+# checked against this list before they are opened, so a changed or spoofed response cannot make the job read file:// or ftp:// addresses
+# or contact other hosts. A redirect has to stay on https.
+ALLOWED_HOSTS = {'gracedb.ligo.org', 'gwosc.org', 'dcc.ligo.org', 'user-web.icecube.wisc.edu'}
+MAX_BYTES = 256 * 2 ** 20
+EVENT_ID = re.compile(r'(S\d{6}[a-z]{1,3}|GW\d{6}(_\d{6})?)\Z')       # GraceDB superevents, GWTC names: used in URLs and file names
+
+
+def _check_url(url):
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != 'https' or u.hostname not in ALLOWED_HOSTS or u.username or u.password or u.port not in (None, 443):
+        raise ValueError('refusing to fetch %r (https from %s only)' % (url[:120], ', '.join(sorted(ALLOWED_HOSTS))))
+    return url
+
+
+def _check_id(ident):
+    if not isinstance(ident, str) or not EVENT_ID.match(ident):
+        raise ValueError('unexpected event id %r' % (ident if not isinstance(ident, str) else ident[:40]))
+    return ident
+
+
+def _event_path(folder, ident):
+    """folder/<ident>.bin, for a checked id, and certain to be inside folder."""
+    p = os.path.join(folder, _check_id(ident) + '.bin')
+    if os.path.dirname(os.path.realpath(p)) != os.path.realpath(folder):
+        raise ValueError('path outside %s: %r' % (folder, ident))
+    return p
+
+
+class _HttpsRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != 'https':
+            raise urllib.error.HTTPError(req.full_url, code, 'redirect to a non-https address refused', headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_HttpsRedirect)
+
+
+def _get(url, tries=5, timeout=120, max_bytes=MAX_BYTES):
+    _check_url(url)
     for k in range(tries):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
+            with _OPENER.open(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                b = r.read(max_bytes + 1)
+            if len(b) > max_bytes:
+                raise ValueError('%s: more than %d MB' % (url[:80], max_bytes >> 20))
+            return b
+        except ValueError:
+            raise
         except Exception as e:                                   # noqa: BLE001 (network: retry, then give up)
             if k == tries - 1:
                 raise
@@ -181,7 +230,18 @@ def parse_grbweb(path, known_names, known_t, log=print):
     """Rows of GRBweb's Summary table that are not known yet (name, or time within 5 minutes), with a position and an error."""
     import bisect
     import sqlite3
-    c = sqlite3.connect('file:%s?mode=ro' % path, uri=True)
+    c = sqlite3.connect('file:%s?mode=ro' % urllib.parse.quote(str(path)), uri=True)
+    try:                                                                 # the file is downloaded: do not trust it more than needed
+        c.execute('PRAGMA trusted_schema=OFF')
+        c.execute('PRAGMA cell_size_check=ON')
+        c.execute('PRAGMA query_only=ON')
+        if c.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+            raise ValueError('GRBweb: database file is damaged')
+        if c.execute("SELECT type FROM sqlite_master WHERE name='Summary'").fetchone() != ('table',):
+            raise ValueError('GRBweb: no table Summary')
+    except sqlite3.Error as e:
+        c.close()
+        raise ValueError('GRBweb: not a usable database (%s)' % e)
     cols = [x[1] for x in c.execute('pragma table_info(Summary)')]
     miss = GRBWEB_COLS - set(cols)
     if miss:
@@ -267,7 +327,7 @@ def grb_web(out_dir, log=print, path=None):
 # ---------------------------------------------------------------------------------------------- GW events
 def _significant(s):
     L = s.get('labels') or []
-    return s['superevent_id'][:1] == 'S' and ('ADVOK' in L or 'SIGNIF_LOCKED' in L or 'GCN_PRELIM_SENT' in L) and 'ADVNO' not in L
+    return EVENT_ID.match(str(s.get('superevent_id'))) is not None and s['superevent_id'][:1] == 'S' and ('ADVOK' in L or 'SIGNIF_LOCKED' in L or 'GCN_PRELIM_SENT' in L) and 'ADVNO' not in L
 
 
 def _list_superevents(log=print):
@@ -433,7 +493,7 @@ def _redshift(d_mpc):
 
 
 def gw_event(s, log=print):
-    sid = s['superevent_id']
+    sid = _check_id(s['superevent_id'])
     files = json.loads(_get(s['links']['files']))
     ev = {'id': sid, 't': round(_mjd(s['t_0']), 5), 'far': s.get('far'), 'group': (s.get('preferred_event_data') or {}).get('group'),
           'url': 'https://gracedb.ligo.org/superevents/%s/view/' % sid}
@@ -483,6 +543,9 @@ def gw_first(old, log=print):
     cat = [c for c in json.loads(_get(GWOSC))['events'].values() if c['catalog.shortName'] == 'GWTC-1-confident']
     for c in cat:
         k = c['commonName']
+        if not EVENT_ID.match(str(k)):
+            log('  GWOSC: skipping unexpected name %r' % str(k)[:40])
+            continue
         if k in out:
             continue
         try:
@@ -573,9 +636,10 @@ def heat_maps(events, out_dir, log=print):
 
     def one(e):
         try:
+            _check_id(e['id'])
             url = GWTC1 % e['id'] if e['id'].startswith('GW') else json.loads(_get('https://gracedb.ligo.org/api/superevents/%s/files/?format=json' % e['id']))[e['skymap']]
             b = heat_bytes(_get(url, timeout=300), e.get('a90') or 1e9)
-            with open(os.path.join(folder, e['id'] + '.bin'), 'wb') as fh:
+            with open(_event_path(folder, e['id']), 'wb') as fh:
                 fh.write(b)
             e['heat'] = e['skymap']
         except Exception as x:                                           # noqa: BLE001 (outlines only; next run again)

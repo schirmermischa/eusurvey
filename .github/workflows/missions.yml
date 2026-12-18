@@ -30,39 +30,120 @@ on:
         description: 'Only these missions (comma-separated: jwst,hst,xmm,chandra,nustar,spherex,transients)'
         type: string
         default: ''
-permissions:
-  contents: write
-  issues: write
+# Security layout: the job that downloads and parses data from remote servers ("build") has a read-only token that is not left in
+# .git/config, and cannot push. The "commit" job, which has the write token, never runs any of that code: it only checks the files
+# the build produced (allowed paths, no links) and commits them. Actions are pinned to commit hashes, the pip packages to hashes
+# (ci/requirements.txt; renew with the command in that file).
+
+permissions: {}
 concurrency: missions
 jobs:
-  update:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    permissions:
+      contents: read
+    outputs:
+      failed: ${{ steps.update.outcome == 'failure' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
         with:
           python-version: '3.12'
-      - run: pip install numpy scipy astropy healpy
+      - run: pip install --require-hashes -r ci/requirements.txt
       - name: Update
         id: update
         continue-on-error: true
         env:
           PYTHONPATH: python
-        run: python -m eusurvey.cli missions ${{ (github.event.schedule == '41 4 * * 0-4,6' || inputs.schedules) && 'schedules --days 1' || 'update --days 3' }} ${{ inputs.full && '--full' || '' }} ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          IN_FULL: ${{ inputs.full }}
+          IN_SCHEDULES: ${{ inputs.schedules }}
+          IN_ONLY: ${{ inputs.only }}
+        run: |
+          set -eu
+          if [ "$EVENT_SCHEDULE" = '41 4 * * 0-4,6' ] || [ "$IN_SCHEDULES" = 'true' ]; then args='schedules --days 1'; else args='update --days 3'; fi
+          [ "$IN_FULL" = 'true' ] && args="$args --full"
+          if [ -n "$IN_ONLY" ]; then
+            case "$IN_ONLY" in *[!a-z,]*) echo "invalid 'only' input" >&2; exit 2;; esac
+            args="$args --only $IN_ONLY"
+          fi
+          # shellcheck disable=SC2086  (the words are from the fixed list above and the validated 'only')
+          python -m eusurvey.cli missions $args
+      - name: Collect the changed files
+        if: always()
+        run: |
+          mkdir stage
+          cp -r --parents web/data/missions web/data/transients web/data/area.json web/data/versions.json web/index.html stage/
+          find stage \( -name '.tmp-*' -o -name '*.old' \) -prune -exec rm -rf {} +
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        if: always()
+        with:
+          name: data
+          path: stage
+          retention-days: 3
+          include-hidden-files: false
+
+  commit:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: data
+          path: ${{ runner.temp }}/stage
+      - name: Check and apply
+        env:
+          STAGE: ${{ runner.temp }}/stage
+        run: |
+          set -eu
+          # only plain files, only below the allowed paths; nothing else from the build is trusted
+          if [ -n "$(find "$STAGE" ! -type f ! -type d)" ]; then echo 'links or special files in the build output' >&2; exit 1; fi
+          ( cd "$STAGE" && find . -type f | sed 's#^\./##' ) | while read -r f; do
+            case "$f" in
+              web/data/missions/*|web/data/transients/*) ;;
+              web/data/area.json|web/data/versions.json|web/index.html) ;;
+              *) echo "unexpected file: $f" >&2; exit 1;;
+            esac
+            case "$f" in *..*) echo "bad path: $f" >&2; exit 1;; esac
+          done
+          rm -rf web/data/missions web/data/transients
+          cp -r "$STAGE/web/data/missions" "$STAGE/web/data/transients" web/data/
+          cp "$STAGE/web/data/area.json" "$STAGE/web/data/versions.json" web/data/
+          # index.html: only the version stamp of eusurvey.js may change
+          cp "$STAGE/web/index.html" "$RUNNER_TEMP/index.new"
+          if ! diff <(sed -E 's#src="eusurvey\.js(\?v=[A-Za-z0-9]*)?"#src="eusurvey.js"#' web/index.html) \
+                    <(sed -E 's#src="eusurvey\.js(\?v=[A-Za-z0-9]*)?"#src="eusurvey.js"#' "$RUNNER_TEMP/index.new") >/dev/null; then
+            echo 'index.html changed by more than the version stamp' >&2; exit 1
+          fi
+          cp "$RUNNER_TEMP/index.new" web/index.html
+        shell: bash
       - name: Commit
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add web/data/missions web/data/transients web/data/area.json web/data/versions.json web/index.html
-          git reset -q -- 'web/data/missions/.tmp-*' 'web/data/missions/*.old' 'web/data/.tmp-*' 'web/data/*.old' || true
+          if [ -n "$(git diff --cached --name-only | grep -vE '^web/(data/(missions|transients)/|data/area\.json$|data/versions\.json$|index\.html$)' || true)" ]; then echo 'unexpected change' >&2; exit 1; fi
           if git diff --cached --quiet; then echo 'no change'; exit 0; fi
           git commit -m "Mission pointings: update $(date -u +%Y-%m-%dT%H:%MZ)"
           git push
+
+  report:
+    needs: [build, commit]
+    if: always() && needs.build.outputs.failed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
       - name: Report a failure
-        if: steps.update.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           t='Mission pointings update failed'
           url='${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'

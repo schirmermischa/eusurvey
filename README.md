@@ -9,7 +9,7 @@ Status: early. The first milestone (0.1) extracts the sky map ("globe") of
 ## Layout
 
     web/eusurvey.js   the widget: one file, no dependencies, no build step
-    web/index.html    demo page (serve web/ with any static server: python -m http.server -d web)
+    web/index.html    demo page (serve web/ with any static server: python -m http.server -b 127.0.0.1 -d web)
     web/data/         skymap.json (tiling, constellations, stars), skyextra.json (deep-sky objects, loaded on demand)
     python/eusurvey/  data pipeline: tiling, catalogues, reference survey -> compact data files
     data/             source tables
@@ -27,6 +27,15 @@ editing `eusurvey.js` or a data file by hand run
     eusurvey stamp
 
 A copy on another host shows new data once it has the new files: copy the data files first, `versions.json` and `index.html` last.
+
+## Security notes
+
+- `web/index.html` carries a Content-Security-Policy (`<meta>`): scripts only from the same origin (the demo's own code is in `web/demo.js`, there is no inline script),
+  connections only to the same origin, CDS Sesame and NED. A page that embeds the viewer needs `connect-src` for those two hosts as well, and `img-src data: blob:`.
+- The weekly job is split: `build` (read-only token, no credentials left in `.git/config`) downloads and parses the catalogues; `commit` (write token) runs none of that
+  code, it only checks that the build produced plain files below `web/data/missions`, `web/data/transients`, `area.json`, `versions.json` and the version stamp in `index.html`,
+  and commits them. Actions are pinned to commit hashes; the Python packages to hashes in `ci/requirements.txt` (renew: the `uv pip compile` command in that file).
+- Downloads in `python/eusurvey/transients.py` accept https from a short list of hosts only (`ALLOWED_HOSTS`), event ids must look like `S250101k` or `GW150914`, and the GRBweb SQLite file is opened read-only with `trusted_schema=OFF` after an integrity check.
 
 ## Embedding
 
