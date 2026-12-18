@@ -1,7 +1,14 @@
 """Gamma-ray bursts and gravitational-wave events for the "Transients" layer, and the GRBs that Euclid observed.
 
-  grb.json          GRBs with an accurate position (error radius <= 10 arcsec): Swift XRT, UVOT (HEASARC table
-                    swiftgrbba, the Swift GRB table of the burst advocates). Coarse positions (BAT, Fermi GBM) are left out.
+  grb.json          GRBs with a position (HEASARC table swiftgrbba, the Swift GRB table of the burst advocates): the best
+                    of UVOT, XRT and BAT, with its 90 % error radius in arcsec (BAT: given in arcmin). The viewer chooses the
+                    largest error it shows (1.1" ~ UVOT, 20" ~ XRT, 8' ~ BAT, or all). Bursts with a position but no radius
+                    are left out unless UVOT or XRT gave it.
+  grb_gbm.json      Fermi GBM bursts (HEASARC fermigbrst): err is the statistical 1-sigma radius (in arcsec); the circle
+                    drawn adds GBM_SYS (Connaughton et al. 2015: systematic 3.7 deg, 68 %) in quadrature: about a 68 % region.
+                    Bursts with error 0 (positioned by another instrument) or 50 (not determined) are left out.
+  grb_lat.json      Fermi LAT bursts (HEASARC fermilgrb, the second LAT GRB catalogue, Ajello et al. 2019; to 2022):
+                    err: the localisation error of the LAT transient factory, confidence not stated by the table.
   gw.json           significant, not retracted LIGO/Virgo/KAGRA superevents (public GraceDB, since 2019), and the events of
                     2015 to 2017 (GWTC-1, see gw_first): time, false-alarm rate,
                     classification, luminosity distance and redshift (flat LambdaCDM, Planck 2018), and the outlines of
@@ -27,7 +34,8 @@ import urllib.request
 
 import numpy as np
 
-GRB_ERR = 10.0                                                   # arcsec: largest error radius kept
+GRB_MATCH_ERR = 20.0                                             # arcsec: only GRBs known this well are matched with Euclid pointings
+GRB_ERR = None                                                   # arcsec: largest error radius kept (None: all; the viewer has a menu)
 GWOSC = 'https://gwosc.org/eventapi/json/allevents/'
 GWTC1 = 'https://dcc.ligo.org/public/0157/P1800381/007/%s_skymap.fits.gz'   # sky maps of O1 and O2 (2015 to 2017), which GraceDB does not have
 GRACEDB = 'https://gracedb.ligo.org/api/superevents/?format=json&count=200&start=0'
@@ -53,7 +61,7 @@ def _mjd(gps):
 # ---------------------------------------------------------------------------------------------- GRBs
 def fetch_grbs(log=print):
     from .archives import tap, _f, _s
-    t = tap("SELECT name, time, xrt_ra, xrt_dec, xrt_error_radius, uvot_ra, uvot_dec, uvot_error_radius, redshift, "
+    t = tap("SELECT name, time, ra, dec, xrt_ra, xrt_dec, xrt_error_radius, uvot_ra, uvot_dec, uvot_error_radius, redshift, "
             "error_radius, bat_t90, target_id FROM swiftgrbba")
     out = []
     for r in t:
@@ -62,10 +70,14 @@ def fetch_grbs(log=print):
             ra, de, er = _f(r[src + '_ra']), _f(r[src + '_dec']), _f(r[src + '_error_radius'])
             if ra is None or de is None:
                 continue
-            if er is not None and er > GRB_ERR:
+            if er is not None and GRB_ERR is not None and er > GRB_ERR:
                 continue
             best = (src.upper(), ra, de, er)
             break
+        if not best:                                                  # BAT (or, for bursts it did not trigger on, another satellite): radius in arcmin
+            ra, de, er = _f(r['ra']), _f(r['dec']), _f(r['error_radius'])
+            if ra is not None and de is not None and er is not None and (GRB_ERR is None or er * 60 <= GRB_ERR):
+                best = ('BAT', ra, de, er * 60)
         tm = _f(r['time'])
         if not best or tm is None:
             continue
@@ -76,11 +88,67 @@ def fetch_grbs(log=print):
                     'err': round(best[3], 2) if best[3] is not None else None, 'src': best[0],
                     'z': z or None, 't90': round(t90, 2) if t90 else None, 'sid': int(sid) if sid else None})
     out.sort(key=lambda g: g['t'])
-    log('  GRBs: %d of %d with a position to %g" (XRT, UVOT)' % (len(out), len(t), GRB_ERR))
+    log('  GRBs: %d of %d with a position%s (UVOT, XRT, BAT)' % (len(out), len(t), '' if GRB_ERR is None else ' to %g"' % GRB_ERR))
     if len(out) < 100:
         from .archives import FetchError
         raise FetchError('GRBs: only %d with an accurate position' % len(out))
     return out
+
+
+GBM_SYS = 3.7                                                    # deg: GBM systematic error, 68 % (Connaughton et al. 2015, ApJS 216, 32)
+GRB_COLS = ['name', 't', 'ra', 'dec', 'err', 'src', 'z', 't90', 'sid']
+
+
+def fetch_gbm(log=print):
+    from .archives import tap, _f, _s
+    t = tap("SELECT name, trigger_time, ra, dec, error_radius, t90 FROM fermigbrst")
+    out = []
+    for r in t:
+        ra, de, er, tm = _f(r['ra']), _f(r['dec']), _f(r['error_radius']), _f(r['trigger_time'])
+        if ra is None or de is None or er is None or tm is None or er <= 0 or er >= 50:
+            continue
+        t90 = _f(r['t90'])
+        out.append({'name': _s(r['name']).strip(), 't': round(tm, 5), 'ra': round(ra, 4), 'dec': round(de, 4), 'err': round(er * 3600, 1),
+                    'src': 'GBM', 'z': None, 't90': round(t90, 3) if t90 else None, 'sid': None})
+    out.sort(key=lambda g: g['t'])
+    log('  Fermi GBM: %d of %d bursts with a GBM position' % (len(out), len(t)))
+    return out
+
+
+def fetch_lat(log=print):
+    from .archives import tap, _f, _s
+    t = tap('SELECT name, "time", ra, dec, error_radius, gcn_name, redshift, gbm_cat_t90 FROM fermilgrb')
+    out = []
+    for r in t:
+        ra, de, er, tm = _f(r['ra']), _f(r['dec']), _f(r['error_radius']), _f(r['time'])
+        if ra is None or de is None or er is None or tm is None or er <= 0:
+            continue
+        gn = _s(r['gcn_name']).strip()
+        z = _f(r['redshift']); t90 = _f(r['gbm_cat_t90'])
+        out.append({'name': ('GRB ' + gn[3:]) if gn.startswith('GRB') and gn[3:4] != ' ' else gn or _s(r['name']).strip(), 't': round(tm, 5),
+                    'ra': round(ra, 4), 'dec': round(de, 4), 'err': round(er * 3600, 1), 'src': 'LAT', 'z': ('%g' % z) if z else None,
+                    't90': round(t90, 3) if t90 else None, 'sid': None})
+    out.sort(key=lambda g: g['t'])
+    log('  Fermi LAT: %d of %d bursts' % (len(out), len(t)))
+    return out
+
+
+def grb_extra(out_dir, log=print):
+    """grb_<detector>.json of the detectors with a HEASARC table; a detector that fails keeps its old file."""
+    n = {}
+    for det, fn, src, note in (('gbm', fetch_gbm, 'HEASARC fermigbrst (Fermi GBM Burst Catalog)', 'err: statistical 1-sigma radius; systematic %g deg (68 %%, Connaughton et al. 2015) to be added in quadrature' % GBM_SYS),
+                               ('lat', fetch_lat, 'HEASARC fermilgrb (Fermi LAT Second Gamma-Ray Burst Catalog, Ajello et al. 2019)', 'err: localisation error of the LAT transient factory (confidence not stated)')):
+        try:
+            g = fn(log)
+        except Exception as e:                                           # noqa: BLE001 (network: keep the old file)
+            log('  %s: %s' % (det, e))
+            continue
+        d = {'updated': _stamp(), 'source': src, 'note': note, 'cols': GRB_COLS, 'rows': [[x[k] for k in GRB_COLS] for x in g]}
+        if det == 'gbm':
+            d['sys_deg'] = GBM_SYS
+        _dump(os.path.join(out_dir, 'grb_%s.json' % det), d)
+        n[det] = len(g)
+    return n
 
 
 # ---------------------------------------------------------------------------------------------- GW events
@@ -576,10 +644,11 @@ def update_transients(out_dir, web_dir, log=print):
                'events': sorted(gws.values(), key=lambda e: e['t'])})
     mp = os.path.join(out_dir, 'euclid_grb.json')
     oldm = json.load(open(mp))['matches'] if os.path.exists(mp) else []
-    new, plan = euclid_matches(grbs, web_dir, log)
+    new, plan = euclid_matches([g for g in grbs if g['err'] is not None and g['err'] <= GRB_MATCH_ERR], web_dir, log)
     keys = {(m['grb'], m['field']) for m in new}
     merged = new + [m for m in oldm if (m['grb'], m['field']) not in keys and m['t_obs'] + m.get('dur', 0) / 86400 >= m['t_grb']]
     merged.sort(key=lambda m: abs(m['dt']))
     _dump(mp, {'updated': _stamp(), 'plan': plan, 'days': MATCH_DAYS, 'matches': merged})
-    _dump(os.path.join(out_dir, 'manifest.json'), {'updated': _stamp(), 'grb': len(grbs), 'gw': len(gws), 'matches': len(merged)})
+    extra = grb_extra(out_dir, log)
+    _dump(os.path.join(out_dir, 'manifest.json'), dict({'updated': _stamp(), 'grb': len(grbs), 'gw': len(gws), 'matches': len(merged)}, **{'grb_' + k: v for k, v in extra.items()}))
     return len(grbs), len(gws), len(merged)

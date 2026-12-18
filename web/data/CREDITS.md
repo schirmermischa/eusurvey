@@ -70,8 +70,13 @@ https://irsa.ipac.caltech.edu). SPHEREx is a NASA mission led by Caltech and man
 
 ## transients/
 
-Gamma-ray bursts with accurate positions from the Swift GRB table of the burst advocates at HEASARC (swiftgrbba;
-Swift is a NASA mission with participation of the UK Space Agency and the Italian Space Agency). Gravitational-wave
+Gamma-ray bursts with positions from the Swift GRB table of the burst advocates at HEASARC (swiftgrbba;
+Swift is a NASA mission with participation of the UK Space Agency and the Italian Space Agency). Fermi GBM bursts
+(`grb_gbm.json`) from the Fermi GBM Burst Catalog at HEASARC (fermigbrst; von Kienlin et al. 2020, Bhat et al. 2016,
+von Kienlin et al. 2014, Paciesas et al. 2011, ApJS 199, 18, as cited by HEASARC), with the systematic error of the GBM positions
+from Connaughton et al. 2015, ApJS 216, 32; Fermi LAT bursts (`grb_lat.json`) from the Fermi LAT Second Gamma-Ray Burst
+Catalog at HEASARC (fermilgrb; Ajello et al. 2019, ApJ 878, 52). Fermi is a NASA mission with contributions from
+France, Germany, Italy, Japan and Sweden. Gravitational-wave
 events and sky maps from the public Gravitational-Wave Candidate Event Database (GraceDB, https://gracedb.ligo.org)
 of the LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration; for the events of 2015 to 2017 the parameters
 from GWOSC and the sky maps of GWTC-1 (https://dcc.ligo.org/LIGO-P1800381/public); `gw/` holds coarser

@@ -1818,7 +1818,7 @@
   }
   P._globeDraw = function () { var g = this._gd; this._globePaint(); if (g) { (g.lives || []).forEach(function (f) { f(); }); g.lastDraw = performance.now(); this._twFollow(g); } };
   P._globePaint = function () {
-    var g = this._gd; if (!g || g.hold || !g.visible()) return; this._secSync(g); if (g.selObj && g.selObj.live && !g.selObj.live() || g.sel && g.sel.click && g.off[g.sel.k]) this._selDrop(g);
+    var g = this._gd; if (!g || g.hold || !g.visible()) return; this._secSync(g); if (!g.ro && (g.selObj && g.selObj.live && !g.selObj.live() || g.sel && g.sel.click && g.off[g.sel.k])) this._selDrop(g);
     // while the view changes quickly (drag, zoom, slew, playback) the raster layers are drawn coarser and small footprints of the other missions simpler; one full-quality frame follows when it stops
     var O = g.ro, self0 = this, tnow = performance.now(); g.fast = !O && tnow - (g.lastDraw || 0) < 90;        // O: offline (movie frame, PDF): always full quality
     clearTimeout(g.refT); if (g.fast) g.refT = setTimeout(function () { g.lastDraw = 0; self0._globeDraw(); }, 140);
@@ -2964,6 +2964,14 @@
   // LVK sky maps), euclid_grb.json (GRBs inside a Euclid pointing of the survey plan, within a year). On load, the matches within the
   // window (default 30 days) after a burst that Euclid has observed by now come up in a note; "don't show again" remembers those GRBs.
   var GRB_COL = '#ffd34d', GW_COL = '#ff6bd6';
+  // GRB detectors: key, name, colour, file in transients/ (another detector: one more entry and its grb_<key>.json). Swift is grb.json (the Euclid matches,
+  // the lists); the others are drawn only
+  var GRB_DETS = [['swift', 'Swift', GRB_COL, 'grb.json'], ['gbm', 'Fermi GBM', '#ff8f3d', 'grb_gbm.json'], ['lat', 'Fermi LAT', '#7fe07a', 'grb_lat.json']];
+  function GBM_FILL(a) { return 'rgba(255,230,120,' + a + ')'; }
+  var DET = {}; GRB_DETS.forEach(function (d) { DET[d[0]] = { k: d[0], name: d[1], col: d[2], file: d[3] }; });
+  function angTxt(a) { return a < 59.5 ? (+a.toPrecision(2)) + '"' : a < 3570 ? (+(a / 60).toPrecision(2)) + "'" : (+(a / 3600).toPrecision(2)) + '\u00b0'; }
+  function pct(v, q) { var i = Math.min(v.length - 1, Math.max(0, Math.round(q * (v.length - 1)))); return v[i]; }
+  function spanTxt(v) { v = v.filter(function (x) { return x > 0; }).sort(function (a, b) { return a - b; }); return v.length ? angTxt(pct(v, 0.1)) + '\u2013' + angTxt(pct(v, 0.9)) : ''; }
   function trBase(self) { return self.opts.transients || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'transients/'; }
   function lsGet(k, d) { try { var v = root.localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
   function lsSet(k, v) { try { root.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
@@ -2973,24 +2981,27 @@
     var self = this; if (this.opts.transients === false) return;
     var row = g.tog;                                                                       // two more sources
     g.trOn = { grb: false, gw: false }; g.tr = null; g.trLab = {};
-    [['grb', 'GRB', GRB_COL, 'Gamma-ray bursts with a position to 10" (Swift XRT, UVOT), up to the date'],
+    [['grb', 'GRB', GRB_COL, 'Gamma-ray bursts of the Swift table with a position (UVOT, XRT, BAT), up to the date; the largest error is chosen below'],
      ['gw', 'GW', GW_COL, 'Gravitational-wave events (LIGO / Virgo / KAGRA, significant). Thin line: the source is inside with 90 % probability; thick line: with 50 %, the most likely part']].forEach(function (L) {
       var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'tr-' + L[0]; cb.style.setProperty('--c', L[2]);
       el('span', '', lb, L[1]); lb.title = L[3]; g.trLab[L[0]] = lb; g.trCb = g.trCb || {}; g.trCb[L[0]] = cb;
-      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { if (L[0] === 'gw' && g.trOn.gw) self._gwLatest(g); self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; fl.style.display = g.trOn.grb || g.trOn.gw ? '' : 'none'; self._globeDraw(); });
+      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { if (L[0] === 'gw' && g.trOn.gw) self._gwLatest(g); self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; el2.style.display = g.trOn.grb ? '' : 'none'; g.trDetBox.style.display = g.trOn.grb ? '' : 'none'; if (cb.checked && L[0] === 'grb') Object.keys(g.trDetOn).forEach(function (k) { if (g.trDetOn[k]) self._trDetLoad(g, k); }); self._globeDraw(); });
     });
     var wl = el('label', 'eus-gsr1 eus-trw', g.sub); wl.style.display = 'none'; el('span', '', wl, 'Euclid × GRB within'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
     g.trWin.value = lsGet('eusurvey.grbwin', 30); el('span', '', wl, 'd'); wl.title = 'Note GRBs that Euclid observed during the burst or within this many days after it';
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.trWin.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     g.trWin.addEventListener('change', function () { var v = Math.max(1, Math.min(365, +g.trWin.value || 30)); g.trWin.value = v; lsSet('eusurvey.grbwin', v); self._trNote(g, true); });
-    var fl = g.trFadeRow = el('label', 'eus-gsr1 eus-trw', g.sub); fl.style.display = 'none'; el('span', '', fl, 'GRB, GW flash'); g.trHold = el('input', 'eus-gfi eus-trwin', fl); el('span', '', fl, 'frames, fade');
-    g.trFade = el('input', 'eus-gfi eus-trwin', fl); el('span', '', fl, 's');
-    fl.title = 'While the date is not now (slider, animation, movie): each GRB and GW event appears at its date at full brightness for this many frames, then fades out over this many seconds of the movie (at its speed; on the screen 30 frames per second). Fade 0: they stay (GW: as chosen in the menu)';
-    [[g.trHold, 'eusurvey.trhold', 10, 0, 300, 1], [g.trFade, 'eusurvey.trfades', 1, 0, 60, 0.1]].forEach(function (c) {
-      var i = c[0]; i.type = 'number'; i.min = c[3]; i.max = c[4]; i.step = c[5]; i.value = lsGet(c[1], c[2]);
-      ['keydown', 'keyup', 'keypress'].forEach(function (ev) { i.addEventListener(ev, function (e) { e.stopPropagation(); }); });
-      i.addEventListener('change', function () { var v = Math.max(c[3], Math.min(c[4], +i.value)); if (!isFinite(v)) v = c[2]; v = Math.round(v / c[5]) * c[5]; i.value = +v.toFixed(1); lsSet(c[1], +i.value); g.gwKey = null; self._globeDraw(); });
+    var el2 = el('label', 'eus-gsr1 eus-trw', g.sub); el2.style.display = 'none'; el('span', '', el2, 'GRB position error to'); el2.title = 'Largest error radius (90 % confidence) of the GRBs shown: UVOT positions are known to about 1", XRT to 20", BAT to a few arcminutes. A circle shows the error where it is larger than the symbol';
+    g.trErr = el('select', 'eus-gsel2', el2); [['1.1', '1.1" (UVOT)'], ['20', '20" (XRT)'], ['480', "8' (BAT)"], ['Infinity', 'no limit']].forEach(function (o) { el('option', '', g.trErr, o[1]).value = o[0]; });
+    g.trErr.value = String(lsGet('eusurvey.grberr', '20')).replace(/^300$/, '480'); if (!g.trErr.value) g.trErr.value = '20';
+    el2.firstChild.textContent = 'Swift position error to';
+    var db = g.trDetBox = el('div', 'eus-gsr1 eus-trdet', g.sub); db.style.display = 'none'; el('span', 'eus-trdh', db, 'GRB detectors'); g.trDetOn = lsGet('eusurvey.grbdet', { swift: true }); g.trDetT = {}; g.trX = {};
+    GRB_DETS.forEach(function (d) {
+      var k = d[0], lb = el('label', 'eus-trdl', db), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.style.setProperty('--c', d[2]); el('span', '', lb, d[1]); g.trDetT[k] = el('small', '', lb, '');
+      cb.checked = !!g.trDetOn[k]; lb.title = d[1] + ' \u00b7 typical error radius of the bursts in the data (10 to 90 % of them)';
+      cb.addEventListener('change', function () { g.trDetOn[k] = cb.checked; lsSet('eusurvey.grbdet', g.trDetOn); if (cb.checked) self._trDetLoad(g, k); self._globeDraw(); });
     });
+    g.trErr.addEventListener('change', function () { lsSet('eusurvey.grberr', g.trErr.value); self._trErrSet(g); self._trNote(g, true); if (g.twRes && g.twRes.cls === 'grb') self._globeTilesList(g, 'grb'); self._globeDraw(); });
     var gr = g.gwRow = el('label', 'eus-gsr1', g.sub); gr.style.display = 'none';
     el('span', 'eus-gwl', gr, 'GW'); g.gwYear = el('select', 'eus-gsel2 eus-gwy', gr); g.gwYear.dataset.view = 'gw-year'; g.gwYear.setAttribute('aria-label', 'Gravitational-wave events of'); g.gwYear.title = 'Last 12 months and all years: up to the date. One year: all its events';
     g.gwSel = el('select', 'eus-gsel2', gr); g.gwSel.dataset.view = 'gw-event'; g.gwSel.setAttribute('aria-label', 'Gravitational-wave event'); g.gwSel.title = 'One event: its sky map, centred';
@@ -3012,10 +3023,12 @@
     function get(u) { return dfetch(self, base + u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u); return r.json(); }); }
     g.trP = Promise.all([get('grb.json'), get('gw.json')]).then(function (a) {
       var G = a[0], W = a[1], C = G.cols, ix = {}; C.forEach(function (c, i) { ix[c] = i; });
-      var grb = G.rows.map(function (r) { return { name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: r[ix.err], src: r[ix.src], z: r[ix.z], sid: r[ix.sid], c: vec(r[ix.ra], r[ix.dec]) }; });
+      var grb = G.rows.map(function (r) { return { det: 'swift', name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: r[ix.err], rad: r[ix.err], src: r[ix.src], z: r[ix.z], sid: r[ix.sid], c: vec(r[ix.ra], r[ix.dec]) }; });
       var gw = W.events.map(function (e) { e.tm = mjdMs(e.t); ['c90', 'c50'].forEach(function (k) { if (e[k]) e[k] = e[k].map(ringFine); }); return e; });
-      g.tr = { grb: grb, gw: gw, updG: G.updated, updW: W.updated, cosmo: W.cosmology, byName: {} };
-      grb.forEach(function (x) { g.tr.byName[x.name] = x; });
+      g.tr = { grbAll: grb, grb: grb, gw: gw, updG: G.updated, updW: W.updated, cosmo: W.cosmology, byName: {} };
+      grb.forEach(function (x) { g.tr.byName[x.name] = x; }); self._trErrSet(g);
+      var by = {}; grb.forEach(function (x) { (by[x.src] = by[x.src] || []).push(x.err); });                    // typical errors (10 to 90 %), from the data
+      self._trDetTxt(g, 'swift', ['BAT', 'XRT', 'UVOT'].filter(function (k) { return by[k]; }).map(function (k) { return k + ' ' + spanTxt(by[k]); }).join(', ') + ' (90 %)');
       var yr = {}; gw.forEach(function (e) { e.yr = new Date(e.tm).toISOString().slice(0, 4); yr[e.yr] = (yr[e.yr] || 0) + 1; });
       Object.keys(yr).sort().reverse().forEach(function (y) { el('option', '', g.gwYear, y + ' (' + yr[y] + ')').value = y; });
       self._gwFill(g);
@@ -3069,12 +3082,14 @@
   // flash and fade, in time of the movie: full brightness for trHold frames, then fading over trFade seconds; in sky time (ms) at the speed of the movie
   // (offline: its speed and frame rate; on the screen: the speed chosen, 30 frames per second) -> { hold, fade, all } or null (the date is now, or fade 0)
   P._trFade = function (g) {
-    if (!g.rsd || g.rsdLive || !g.trFade || !(+g.trFade.value > 0)) return null;
+    if (!isMovie(g) || !g.trFade || !(+g.trFade.value > 0)) return null;                  // flash and fade: in the movie only; on the screen an event stays
     var O = g.ro, sp = (O && O.speed != null ? O.speed : +g.rsdSpd.value) * 864e5, fps = O && O.fps || 30, ho = Math.max(0, +g.trHold.value || 0) / fps * sp, fa = +g.trFade.value * sp;
     return { hold: ho, fade: fa, all: ho + fa };
   };
   P._trAlpha = function (g, t) { var F = this._trFade(g); if (!F) return 1; var a = this._misDate(g) - t - F.hold; return a <= 0 ? 1 : Math.max(0, 1 - a / F.fade); };
-  P._trGrbs = function (g) { var d = this._misDate(g), F = this._trFade(g), lo = g.ro && g.ro.fps ? d - movieWin(this, g) : F ? d - F.all : -Infinity; return g.tr && g.trOn.grb ? g.tr.grb.filter(function (x) { return x.t <= d && x.t > lo; }) : []; };
+  P._trGrbs = function (g) { var d = this._misDate(g), F = this._trFade(g), lo = g.ro && g.ro.fps ? d - movieWin(this, g) : F ? d - F.all : -Infinity; if (!g.tr || !g.trOn.grb) return []; var on = g.trDetOn || { swift: true }, L = [];
+    function add(a) { for (var i = 0; i < a.length; i++) { var x = a[i]; if (x.t <= d && x.t > lo) L.push(x); } }
+    if (on.swift) add(g.tr.grb); Object.keys(g.trX || {}).forEach(function (k) { if (on[k] && g.trX[k].all) add(g.trX[k].all); }); return L; };
   function isMovie(g) { return !!(g.ro && g.ro.fps); }
   function movieWin(self, g) { var F = self._trFade(g); return F ? F.all : (g.ro.speed || 1) * 864e5; }   // ms an event stays in a movie frame (no fading set: one second of the movie)                                  // a frame of the movie: only the events of its own time (the GW menus do not count)
   P._trGws = function (g) {
@@ -3089,6 +3104,12 @@
       for (k = 1; k < m; k++) { var q = lonlat(unit([a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m, a[2] + (b[2] - a[2]) * k / m])); o.push(q[0], q[1]); }
     }
     return o;
+  }
+  function capRing(x) {                                                                      // the error circle on the sky, as a ring (ra, dec, ...), kept with the burst
+    if (x.ring) return x.ring; var c = x.c, r = x.rad / 3600 * D2R, a = Math.abs(c[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    var e1 = unit([a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]]), e2 = [c[1] * e1[2] - c[2] * e1[1], c[2] * e1[0] - c[0] * e1[2], c[0] * e1[1] - c[1] * e1[0]], o = [];
+    for (var i = 0; i < 48; i++) { var f = i / 48 * 6.2832, cs = Math.cos(r), sn = Math.sin(r) * Math.cos(f), sm = Math.sin(r) * Math.sin(f), l = lonlat([c[0] * cs + e1[0] * sn + e2[0] * sm, c[1] * cs + e1[1] * sn + e2[1] * sm, c[2] * cs + e1[2] * sn + e2[2] * sm]); o.push(l[0], l[1]); }
+    return (x.ring = o);
   }
   function ringPath(P2, ring, proj, w, close) {                 // a ring as segments: gaps where it goes behind the globe or wraps in the hammer view
     var prev = null, first = null;
@@ -3142,7 +3163,7 @@
     cv.getContext('2d').putImageData(g.gwId, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st); return true;
   };
   P._trDraw = function (g, ctx, proj, w, h) {
-    if (!g.tr) return; var PJ = g.P, one; if (g.trOn.gw) this._gwFill(g); one = !!g.gwSel.value && !isMovie(g);
+    if (!g.tr) return; var PJ = g.P, one; if (g.trOn.gw && !g.ro) this._gwFill(g); one = !!g.gwSel.value && !isMovie(g);
     var gws = this._trGws(g), grbs = this._trGrbs(g);
     ctx.save(); var many = gws.length > 15, heat = false, self = this; if (one && gws.length) { this._gwHeatLoad(g, gws[0]); heat = this._gwHeatDraw(g, ctx, gws[0], w, h); }
     gws.forEach(function (e) {
@@ -3150,14 +3171,55 @@
       (e.c50 || []).forEach(function (r) { var pts = []; for (var k = 0; k < r.length; k += 2) { var q = proj(r[k], r[k + 1]); if (!q[2]) { vis = false; return; } pts.push(q); }
         if (!vis || !pts.length) return; f.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (q) { f.lineTo(q[0], q[1]); }); f.closePath(); });
       (e.c90 || []).forEach(function (r) { ringPath(o, r, proj, w, true); });
-      ctx.globalAlpha = (one ? 1 : 0.8) * (one ? 1 : self._trAlpha(g, e.tm)); ctx.fillStyle = rgba(GW_COL, one ? 0.28 : 0.12); if (vis && !heat && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
+      ctx.globalAlpha = (one ? 1 : 0.8) * (one ? 1 : self._trAlpha(g, e.tm)); ctx.fillStyle = rgba(GW_COL, one ? 0.28 : isMovie(g) ? 0.36 : 0.12); if (vis && !heat && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
       ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 0.8 : 0.6; ctx.stroke(o);                                // 90 %: thin; 50 %, where it most likely was: thick
       { var o5 = path2d(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.lineWidth = one ? 1.8 : 1.2; ctx.stroke(o5); }
     });
-    var ov = onDepth(g); ctx.globalAlpha = 1; ctx.fillStyle = ov ? bright(GRB_COL) : GRB_COL; ctx.strokeStyle = ov ? HALO : 'rgba(0,0,0,.6)'; ctx.lineWidth = ov ? 1.5 : 0.8; g.trPts = [];
-    grbs.forEach(function (x) {
-      var q = proj(x.ra, x.dec); if (!q[2] || q[0] < -10 || q[0] > w + 10 || q[1] < -10 || q[1] > h + 10) return;
-      ctx.globalAlpha = self._trAlpha(g, x.t); var s = (ov ? 9 : 8) / (isMovie(g) ? 1 : 2), u = 0.29 * s; ctx.beginPath(); ctx.moveTo(q[0], q[1] - s); ctx.lineTo(q[0] + u, q[1] - u); ctx.lineTo(q[0] + s, q[1]); ctx.lineTo(q[0] + u, q[1] + u);      // 16 px across in the movie, 8 on the screen
+    var ov = onDepth(g); g.trPts = []; var ORD = { gbm: 0, lat: 1, swift: 9 };
+    grbs = grbs.slice().sort(function (a, b) { return (ORD[a.det] == null ? 5 : ORD[a.det]) - (ORD[b.det] == null ? 5 : ORD[b.det]); });          // coarse below, Swift on top
+    var vis = [], cpx = PJ.R / 206264.8 * (PJ.mode === 'hammer' ? 2 : 1);
+    grbs.forEach(function (x) { var q = proj(x.ra, x.dec); if (q[2]) vis.push([x, q, self._trAlpha(g, x.t) * (x.src === 'BAT' ? 0.6 : 1)]); });   // BAT: paler (a coarse position)
+    var mv = isMovie(g), fill1 = !this._trFade(g), GF = path2d(), GS = path2d(), ox = null, nG = 0, nS = 0, vk = [PJ.st.lam, PJ.st.phi, PJ.st.hy, PJ.R, PJ.mode, PJ.cx, PJ.x0, w, h, g.frame].join();   // vk: the view, for the projected rings                    // fill1: no fading (the screen): one path of all GBM areas, filled once
+    function gbmLayer() {                                                                    // the GBM areas on the screen: a canvas at half resolution
+      var oc = g.gbmCv || (g.gbmCv = document.createElement('canvas')), ow = Math.ceil(w / 2), oh = Math.ceil(h / 2); if (oc.width !== ow || oc.height !== oh) { oc.width = ow; oc.height = oh; }
+      var c = oc.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, ow, oh); c.setTransform(0.5, 0, 0, 0.5, 0, 0); c.fillStyle = 'rgb(255,230,120)'; return c;
+    }
+    ctx.lineWidth = 1; ctx.setLineDash([4, 3]);                                              // the error circles, dashed, where they are larger than the symbol
+    vis.forEach(function (v) {
+      var x = v[0], q = v[1]; if (!x.rad || x.rad * cpx <= 6) return; ctx.globalAlpha = v[2]; ctx.strokeStyle = DET[x.det].col;
+      if (x.rad < 1800) {                                                                    // small: a circle on the canvas
+        var q2 = proj(x.ra, x.dec + (x.dec > 0 ? -1 : 1) * x.rad / 3600), rr = q2[2] ? Math.hypot(q2[0] - q[0], q2[1] - q[1]) : 0;
+        if (rr <= 6 || q[0] < -rr || q[0] > w + rr || q[1] < -rr || q[1] > h + rr) return; ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.2832); ctx.stroke(); return;
+      }
+      var ring = capRing(x), pts, pq = null, P2, j;                                          // degrees (Fermi GBM): the small circle on the sky, projected once per view
+      if (x.pk === vk) pts = x.pp; else {
+        pts = []; for (j = 0; j < ring.length; j += 2) { var qq = proj(ring[j], ring[j + 1]); if (!qq[2] || pq && (Math.abs(qq[0] - pq[0]) > w / 3 || Math.abs(qq[3] - pq[3]) >= 1.5)) { pts = null; break; } pts.push(qq); pq = qq; }
+        x.pk = vk; x.pp = pts;
+      }
+      P2 = path2d();
+      if (pts) { P2.moveTo(pts[0][0], pts[0][1]); for (j = 1; j < pts.length; j++) P2.lineTo(pts[j][0], pts[j][1]); P2.closePath(); }
+      else ringPath(P2, ring, proj, w, true);                                                // on the edge of the globe or across the seam: in pieces, the outline only
+      if (x.det === 'gbm') {                                                                 // like the GW regions: a pale yellow area, the outline fainter
+        if (pts) {
+          if (!fill1) { ctx.fillStyle = GBM_FILL(mv ? 0.24 : 0.08); ctx.fill(P2); }          // the movie: each by its own fade
+          else if (ctx.vec) { GF.addPath(P2); nG++; }                                        // PDF: one vector area
+          else { if (!ox) ox = gbmLayer(); ox.beginPath(); ox.moveTo(pts[0][0], pts[0][1]); for (j = 1; j < pts.length; j++) ox.lineTo(pts[j][0], pts[j][1]); ox.fill(); nG++; }   // one by one: one big path is much slower   // screen: opaque, then laid on faintly
+        }
+        if (fill1) { if (!g.fast) { GS.addPath(P2); nS++; } return; }                                  // all outlines in one stroke below; turning, zooming, playing: they follow when it stops
+        ctx.globalAlpha = v[2] * 0.55;
+      }
+      ctx.stroke(P2);
+    });
+    if (fill1 && nG) {                                                                       // where they overlap, one flat pale area
+      if (ctx.vec) { ctx.globalAlpha = 1; ctx.fillStyle = GBM_FILL(0.08); ctx.fill(GF, 'nonzero'); }
+      else { ctx.save(); ctx.globalAlpha = 0.08; ctx.imageSmoothingEnabled = true; ctx.drawImage(ox.canvas, 0, 0, w, h); ctx.restore(); }
+    }
+    if (nS) { ctx.globalAlpha = Math.min(0.55, 0.55 * Math.sqrt(100 / nS)); ctx.strokeStyle = DET.gbm.col; ctx.stroke(GS); }   // the more circles, the fainter each outline
+    ctx.setLineDash([]); ctx.strokeStyle = ov ? HALO : 'rgba(0,0,0,.6)'; ctx.lineWidth = ov ? 1.5 : 0.8;
+    var s = (ov ? 9 : 8) / (isMovie(g) ? 1 : 2), u = 0.29 * s;                               // 16 px across in the movie, 8 on the screen
+    vis.forEach(function (v) {
+      var x = v[0], q = v[1]; if (q[0] < -10 || q[0] > w + 10 || q[1] < -10 || q[1] > h + 10) return; var col = DET[x.det].col;
+      ctx.globalAlpha = v[2]; ctx.fillStyle = ov ? bright(col) : col; ctx.beginPath(); ctx.moveTo(q[0], q[1] - s); ctx.lineTo(q[0] + u, q[1] - u); ctx.lineTo(q[0] + s, q[1]); ctx.lineTo(q[0] + u, q[1] + u);
       ctx.lineTo(q[0], q[1] + s); ctx.lineTo(q[0] - u, q[1] + u); ctx.lineTo(q[0] - s, q[1]); ctx.lineTo(q[0] - u, q[1] - u); ctx.closePath(); ctx.fill(); ctx.stroke();
       g.trPts.push([q[0], q[1], x]);
     });
@@ -3168,9 +3230,31 @@
     }
     ctx.restore();
   };
+  P._trDetTxt = function (g, k, t) { if (g.trDetT && g.trDetT[k]) g.trDetT[k].textContent = t; };
+  P._trDetLoad = function (g, k) {                                                          // the bursts of one more detector (not Swift: that is _trLoad)
+    var self = this, D = DET[k]; if (k === 'swift' || !D || !D.file || g.trX[k]) return; g.trX[k] = { all: [], loading: true }; this._trDetTxt(g, k, 'loading \u2026');
+    dfetch(this, trBase(this) + D.file).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (G) {
+      var ix = {}, sys = (G.sys_deg || 0) * 3600; G.cols.forEach(function (c, i) { ix[c] = i; });
+      var all = G.rows.map(function (r) { var e = r[ix.err]; return { det: k, name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: e, rad: e != null ? Math.sqrt(e * e + sys * sys) : null, src: r[ix.src], z: r[ix.z], t90: r[ix.t90], c: vec(r[ix.ra], r[ix.dec]) }; });
+      g.trX[k] = { all: all, src: G.source, note: G.note, sys: sys, upd: G.updated };
+      self._trDetTxt(g, k, spanTxt(all.map(function (x) { return x.rad; })) + (k === 'gbm' ? ' (stat. 1\u03c3 with ' + G.sys_deg + '\u00b0 syst.)' : ''));
+      self._globeDraw();
+    }).catch(function (e) { g.trX[k] = { all: [], err: e.message }; self._trDetTxt(g, k, 'not available'); });
+  };
+  P._trErrSet = function (g) {                                                              // the GRBs shown: error radius up to the chosen one
+    if (!g.tr) return; var mx = g.trErr ? +g.trErr.value : 20; g.tr.ok = {};
+    g.tr.grb = g.tr.grbAll.filter(function (x) { return x.err == null ? x.src === 'UVOT' || x.src === 'XRT' && mx >= 20 || mx === Infinity : x.err <= mx; });     // no radius given: UVOT about 1", XRT a few g.tr.grb.forEach(function (x) { g.tr.ok[x.name] = 1; });
+  };
+  function errTxt(e) { return e == null ? '' : e < 120 ? (+e.toFixed(2)) + '"' : (+(e / 60).toFixed(1)) + "'"; }
   P._trGrbText = function (g, x) {
     var m = (g.trMatch || []).filter(function (a) { return a.grb === x.name && a.t_obs + (a.dur || 0) / 86400 >= a.t_grb; }).sort(function (a, b) { return Math.abs(a.dt) - Math.abs(b.dt); })[0];
-    return x.name + ' · ' + utcMin(x.t) + ' · ' + x.src + (x.err != null ? ' ' + x.err + '"' : '') + (x.z ? ' · z ' + x.z : '') +
+    var D = DET[x.det || 'swift'], et = x.err == null ? '' : x.det === 'gbm' ? ' \u00b1' + angTxt(x.err) + ' (statistical, 1\u03c3); circle: with the ' + (g.trX.gbm.sys / 3600) + '\u00b0 systematic error (Connaughton et al. 2015), about 68 %'
+      : x.det === 'lat' ? ' \u00b1' + angTxt(x.err) + ' (error radius as given by the HEASARC table fermilgrb)' : ' \u00b1' + errTxt(x.err) + ' (90 % confidence)';
+    var also = []; [['swift', g.tr && g.tr.grbAll]].concat(Object.keys(g.trX || {}).map(function (k) { return [k, g.trX[k].all]; })).forEach(function (L) {      // the same burst, seen by others: within 5 minutes
+      if (L[0] === (x.det || 'swift') || !L[1]) return; for (var i = 0; i < L[1].length; i++) if (Math.abs(L[1][i].t - x.t) < 3e5) { also.push(DET[L[0]].name); break; }
+    });
+    if (x.det && x.det !== 'swift') return D.name + ' \u00b7 ' + x.name + ' \u00b7 ' + utcMin(x.t) + (et ? ' \u00b7' + et : '') + (x.z ? ' \u00b7 z ' + x.z : '') + (also.length ? ' \u00b7 also seen by ' + also.join(', ') : '');
+    return x.name + ' · ' + utcMin(x.t) + ' · Swift ' + x.src + et + (also.length ? ' \u00b7 also seen by ' + also.join(', ') : '') + (x.z ? ' · z ' + x.z : '') +
       (m ? ' · Euclid ' + (m.observed ? 'observed it ' : 'observes it ') + (m.during ? 'during the burst' : m.dt.toFixed(1) + ' days after') + ' (field ' + m.field + (m.tiles.length ? ', tile ' + m.tiles[0] : '') + ')' : '');
   };
   P._trAt = function (g, x, y) {                                           // what is at the pointer: { grb } or { gws: newest first, pos } or null
@@ -3228,7 +3312,7 @@
     p.then(function (ms) {
       var win = +g.trWin.value || 30, seen = lsGet('eusurvey.grbseen', []), now = Date.now(), by = {};
       ms.forEach(function (m) {
-        if (m.dt > win || m.t_obs + (m.dur || 0) / 86400 < m.t_grb || mjdMs(m.t_obs) > now || seen.indexOf(m.grb) >= 0) return;   // during the burst or after it
+        if (m.dt > win || m.t_obs + (m.dur || 0) / 86400 < m.t_grb || mjdMs(m.t_obs) > now || seen.indexOf(m.grb) >= 0 || g.tr && g.tr.ok && !g.tr.ok[m.grb]) return;   // during the burst or after it
         if (!by[m.grb] || Math.abs(m.dt) < Math.abs(by[m.grb].dt)) by[m.grb] = m;
       });
       var list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t_grb - a.t_grb; });
@@ -4065,8 +4149,15 @@
     m.br = sel(row('Bit rate', 'Mbit per second (H.264, VP9): higher is sharper and larger'), MV_MBPS.map(function (v) { return [v, v + ' Mbit/s']; }), lsGet('eusurvey.mvbr', 12));
     var fm = [['avc', 'MP4, H.264'], ['vp9', 'MP4, VP9'], ['png', 'PNG frames (for ffmpeg)']];
     m.fmt = sel(row('Format', 'H.264 plays everywhere; VP9 is sharper at the same bit rate; PNG frames are lossless, to be joined with ffmpeg'), fm, lsGet('eusurvey.mvfmt', 'avc'));
+    var fr = row('GRB, GW', 'Each GRB and GW event appears at its date at full brightness for this many frames, then fades out over this many seconds of the movie. Fade 0: it stays one second'), u;
+    g.trHold = el('input', 'eus-gfi eus-trwin', fr); el('span', '', fr, 'frames, fade'); g.trFade = el('input', 'eus-gfi eus-trwin', fr); el('span', '', fr, 's');
+    [[g.trHold, 'eusurvey.trhold', 10, 0, 300, 1], [g.trFade, 'eusurvey.trfades', 1, 0, 60, 0.1]].forEach(function (c) {
+      var i = c[0]; i.type = 'number'; i.min = c[3]; i.max = c[4]; i.step = c[5]; i.value = lsGet(c[1], c[2]); i.style.flex = '0 0 46px';
+      ['keydown', 'keyup', 'keypress'].forEach(function (ev) { i.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+      i.addEventListener('change', function () { var v = Math.max(c[3], Math.min(c[4], +i.value)); if (!isFinite(v)) v = c[2]; v = Math.round(v / c[5]) * c[5]; i.value = +v.toFixed(1); lsSet(c[1], +i.value); });
+    });
     var dr = row('Date', 'The date in each frame, lower left'); m.date = el('input', 'eus-cb', dr); m.date.type = 'checkbox'; m.date.checked = lsGet('eusurvey.mvdate', true); m.date.style.setProperty('--c', '#d3d8de');
-    m.info = el('div', 'eus-mvi', p); m.msg = el('div', 'eus-mvm', p);
+    m.info = el('div', 'eus-mvi', p); m.msg = el('div', 'eus-mvm', p); m.lock = el('div', 'eus-mvi', p, 'Settings are locked while the movie renders; you can pan, zoom and change the date'); m.lock.style.display = 'none';
     var br = el('div', 'eus-mvb', p); m.go = el('button', 'eus-gqb', br, 'Render'); m.go.type = 'button'; m.stop = el('button', 'eus-gqb', br, 'Cancel'); m.stop.type = 'button'; m.stop.style.display = 'none';
     m.bar = el('div', 'eus-mvbar', p); m.bar.appendChild(el('i')); m.bar.style.display = 'none';
     function info() {
@@ -4096,13 +4187,24 @@
     var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2), k = H / h, fps = +m.fps.value, sp = +m.spd.value, fmt = m.fmt.value, bps = +m.br.value * 1e6, wantDate = m.date.checked;
     var t0 = (Date.parse(m.from.value + 'T00:00:00Z') - R.t0) / 1000, t1 = (Date.parse(m.to.value + 'T23:59:59Z') - R.t0) / 1000, dt = sp * DAY / fps, N = Math.floor((t1 - t0) / dt) + 1;
     if (!(N > 0)) return;
-    var run = g.mvRun = { stop: false }, live0 = g.rsdLive, T0 = g.rsdT, started = performance.now(), win = g.win || root, dir = null, files = [], bytes = 0;
-    if (g.rsdAnim) this._rsdPlay(g); this._rsdLive(g, false);
+    var run = g.mvRun = { stop: false }, started = performance.now(), win = g.win || root, dir = null, files = [], bytes = 0;
+    // the movie has a state of its own (view as at the start, its own date), swapped in only while a frame is painted and swapped back at once:
+    // meanwhile the viewer stays usable (turning, zooming, the date, playing), and what is done there does not reach the frames
+    var SW = ['st', 'st2', 'mode', 'frame', 'link', 'rsdT', 'rsdCur', 'rsdLive', 'misL', 'P', 'proj', 'Ps', 'objs', 'view', 'nowAt', 'trPts', 'fast', 'lastDraw', 'refT', 'gwKey'];
+    function cp(v) { return v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v; }
+    var mine = { st: cp(g.st), st2: cp(g.st2), mode: g.mode, frame: g.frame, link: g.link, rsdLive: false, misL: null };
+    function paintFrame(O1) {
+      var user = {}; SW.forEach(function (k) { user[k] = g[k]; }); SW.forEach(function (k) { if (k in mine) g[k] = mine[k]; });
+      try { self._offPaint(g, O1); } finally {
+        SW.forEach(function (k) { mine[k] = g[k]; g[k] = user[k]; });
+        if (user.refT) { clearTimeout(user.refT); g.refT = setTimeout(function () { g.lastDraw = 0; self._globeDraw(); }, 140); }      // the paint cancelled the screen's own fine redraw
+      }
+    }
     function say(t) { m.msg.textContent = t; }
-    function busy(on) { m.go.style.display = on ? 'none' : ''; m.stop.style.display = on ? '' : 'none'; m.bar.style.display = on ? '' : 'none'; g.mv.classList.toggle('eus-mvbusy', on); g.cv.style.pointerEvents = on ? 'none' : ''; [m.from, m.to, m.spd, m.fps, m.hgt, m.br, m.fmt, m.date].forEach(function (i) { i.disabled = on; }); }
+    function busy(on) { m.go.style.display = on ? 'none' : ''; m.stop.style.display = on ? '' : 'none'; m.bar.style.display = on ? '' : 'none'; g.mv.classList.toggle('eus-mvbusy', on); g.ctl.classList.toggle('eus-mvlock', on); m.lock.style.display = on ? '' : 'none'; [m.from, m.to, m.spd, m.fps, m.hgt, m.br, m.fmt, m.date, g.trHold, g.trFade].forEach(function (i) { i.disabled = on; }); }
     function done(msg) {
       g.mvRun = null; busy(false); say(msg);
-      if (live0) self._rsdNowT(g, true); else self._rsdSetT(g, T0, false, true); self._globeDraw();
+      self._globeDraw();
     }
     var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var cx = cv.getContext('2d', { alpha: false });
     var bgc = {};                                                                          // the maps of the background: the view does not move, so they are drawn once
@@ -4124,8 +4226,8 @@
         if (run.stop) throw new Error('cancelled');
         if (encErr) throw encErr;
         if (i >= N) return null;
-        self._rsdSetT(g, t0 + i * dt, false, true);
-        var td = performance.now(); return self._offRender(g, mk).then(function () { run.draw = (run.draw || 0) + performance.now() - td;
+        var tf = Math.max(R.from, Math.min(R.end, t0 + i * dt)); mine.rsdT = tf; mine.rsdCur = self._rsdPointingAt(g, tf);
+        var td = performance.now(); return self._offRender(g, mk, paintFrame).then(function () { run.draw = (run.draw || 0) + performance.now() - td;
           var el0 = (performance.now() - started) / 1000, eta = el0 / (i + 1) * (N - i - 1);
           m.bar.firstChild.style.width = (100 * (i + 1) / N).toFixed(1) + '%'; say('Frame ' + (i + 1) + ' of ' + N + ' \u00b7 ' + (eta >= 60 ? Math.round(eta / 60) + ' min' : Math.round(eta) + ' s') + ' to go');
           if (fmt === 'png') {
@@ -4270,6 +4372,8 @@
     '.eus-mvr{display:flex;align-items:center;gap:8px}.eus-mvl{width:64px;color:#9fb0c3}.eus-mvr select,.eus-mvr input[type=date]{flex:1}' +
     '.eus-mv input.eus-rsdd{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}.eus-mv select:disabled,.eus-mv input:disabled{opacity:.55}' +
     '.eus-mvi{margin-top:7px;color:#9fb0c3}.eus-mvm{margin-top:4px;color:#d5dbe3;word-break:break-word;user-select:text}.eus-mvb{margin-top:7px;display:flex;gap:6px}' +
+    '.eus-mvlock{opacity:.6;pointer-events:none}.eus-mvlock .eus-rsdt{pointer-events:auto}' +
+    '.eus-trdet{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.eus-trdh{color:#9fb0c3}.eus-trdl{display:flex;gap:5px;align-items:center;cursor:pointer}.eus-trdl small{color:#9fb0c3}' +
     '.eus-mvbar{margin-top:6px;height:4px;background:#ffffff18;border-radius:2px;overflow:hidden}.eus-mvbar i{display:block;height:100%;width:0;background:#6cc4ff}';
 
   function ensureCSS() { if (!document.getElementById(CSS_ID)) { var s = document.createElement('style'); s.id = CSS_ID; s.textContent = CSS; document.head.appendChild(s); } }
