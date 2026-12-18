@@ -15,7 +15,7 @@
                     the 50 % and 90 % credible regions of the sky map.
   gw/<id>.bin       the sky map of each event for the heat map: probability, and distance with its standard deviation (see
                     heat_bytes)
-  euclid_grb.json   GRBs inside a Euclid pointing of the reference survey (web/data/rsd.bin) that ends after the burst
+  euclid_grb.json   Swift GRBs whose error circle (or, without a radius, position) touches a Euclid pointing of the reference survey (web/data/rsd.bin) that ends after the burst
                     (during it or up to a year later; earlier pointings are of no interest);
                     the survey follows the plan to the second, so a pointing before now counts as observed. The log
                     accumulates: entries stay when a later survey plan no longer has them.
@@ -34,7 +34,7 @@ import urllib.request
 
 import numpy as np
 
-GRB_MATCH_ERR = 20.0                                             # arcsec: only GRBs known this well are matched with Euclid pointings
+GRB_MATCH_ERR = None                                             # arcsec: largest error matched with Euclid pointings (None: all Swift bursts, BAT too)
 GRB_ERR = None                                                   # arcsec: largest error radius kept (None: all; the viewer has a menu)
 GWOSC = 'https://gwosc.org/eventapi/json/allevents/'
 GWTC1 = 'https://dcc.ligo.org/public/0157/P1800381/007/%s_skymap.fits.gz'   # sky maps of O1 and O2 (2015 to 2017), which GraceDB does not have
@@ -554,6 +554,21 @@ def _tiles(web_dir):
     return np.array(ids), np.array(ra), np.array(de), np.array(rel), sk.get('tileSize', 0.5333)
 
 
+_DISC = [(x, y) for x in np.linspace(-1, 1, 41) for y in np.linspace(-1, 1, 41) if x * x + y * y <= 1]
+
+
+def _inside(uv, dx, dy):
+    return bool(abs(uv[0]) <= dx / 2 and abs(uv[1]) <= dy / 2)
+
+
+def _overlap(uv, r, dx, dy):
+    """Fraction of the error circle (radius r, deg) inside the footprint, centred at uv in its frame (grid of about 1300 points)."""
+    if r <= 0:
+        return 1.0 if _inside(uv, dx, dy) else 0.0
+    n = sum(1 for a, b in _DISC if abs(uv[0] + a * r) <= dx / 2 and abs(uv[1] + b * r) <= dy / 2)
+    return round(n / len(_DISC), 3)
+
+
 def euclid_matches(grbs, web_dir, log=print):
     from .rsd import closed, load_rsd, not_executed
     hd, t = load_rsd(os.path.join(web_dir, 'rsd.bin'))
@@ -578,12 +593,15 @@ def euclid_matches(grbs, web_dir, log=print):
         l1, b1 = math.radians(float(L)), math.radians(float(B))
         cc = np.sin(b0) * math.sin(b1) + np.cos(b0) * math.cos(b1) * np.cos(l1 - l0)
         ok = cc > 0.99
+        r = (g['err'] or 0) / 3600.0                                     # the error circle (deg; 90 %): it touches the footprint, or the centre is inside
         xi = math.cos(b1) * np.sin(l1 - l0) / cc                         # gnomonic, east / north in the ecliptic frame
         eta = (np.cos(b0) * math.sin(b1) - np.sin(b0) * math.cos(b1) * np.cos(l1 - l0)) / cc
         xi, eta = np.degrees(xi), np.degrees(eta)
         u = xi * np.sin(pa[sel]) + eta * np.cos(pa[sel])
         v = xi * np.cos(pa[sel]) - eta * np.sin(pa[sel])
-        ins = sel[ok & (np.abs(u) <= DX / 2) & (np.abs(v) <= DY / 2)]
+        ou, ov = np.maximum(np.abs(u) - DX / 2, 0), np.maximum(np.abs(v) - DY / 2, 0)
+        ins = sel[ok & (np.hypot(ou, ov) <= r)]
+        uv = {int(i): (float(a), float(b)) for i, a, b in zip(sel[ok], u[ok], v[ok])}
         best = {}
         for i in ins:                                                    # per field: the dither nearest in time
             fi = int(p['field'][i])
@@ -593,7 +611,7 @@ def euclid_matches(grbs, web_dir, log=print):
             continue
         k = np.cos(np.radians(g['dec']))
         dd = np.hypot(((tra - g['ra'] + 180) % 360 - 180) * k, tde - g['dec'])
-        near = np.where((np.abs(((tra - g['ra'] + 180) % 360 - 180) * k) <= ts / 2 + 0.02) & (np.abs(tde - g['dec']) <= ts / 2 + 0.02))[0]
+        near = np.where((np.abs(((tra - g['ra'] + 180) % 360 - 180) * k) <= ts / 2 + 0.02 + r) & (np.abs(tde - g['dec']) <= ts / 2 + 0.02 + r))[0]   # tiles the circle reaches
         tiles, seen = [], set()
         for j in near[np.argsort(dd[near])]:                              # nearest first, each tile once (lowest release)
             if int(tid[j]) not in seen:
@@ -602,7 +620,8 @@ def euclid_matches(grbs, web_dir, log=print):
             out.append({'grb': g['name'], 't_grb': g['t'], 'ra': g['ra'], 'dec': g['dec'], 'err': g['err'], 'src': g['src'],
                         'field': int(f['id'][fi]), 'dither': int(p['dither'][i]), 'survey': sv[int(f['survey'][fi])],
                         't_obs': round(float(pt[i]), 5), 'dur': int(p['dur'][i]), 'dt': round(float(pt[i] - g['t']), 3), 'during': bool(pt[i] <= g['t']),
-                        'observed': bool(pt[i] <= now), 'tiles': [x[0] for x in tiles], 'tile_rel': [x[1] for x in tiles]})
+                        'observed': bool(pt[i] <= now), 'tiles': [x[0] for x in tiles], 'tile_rel': [x[1] for x in tiles],
+                        'inside': _inside(uv[int(i)], DX, DY), 'overlap': _overlap(uv[int(i)], r, DX, DY)})
     out.sort(key=lambda m: abs(m['dt']))
     log('  Euclid: %d GRB / pointing matches within %d days (%d within 30)' % (len(out), MATCH_DAYS, sum(abs(m['dt']) <= 30 for m in out)))
     return out, hd.get('source')
@@ -644,7 +663,7 @@ def update_transients(out_dir, web_dir, log=print):
                'events': sorted(gws.values(), key=lambda e: e['t'])})
     mp = os.path.join(out_dir, 'euclid_grb.json')
     oldm = json.load(open(mp))['matches'] if os.path.exists(mp) else []
-    new, plan = euclid_matches([g for g in grbs if g['err'] is not None and g['err'] <= GRB_MATCH_ERR], web_dir, log)
+    new, plan = euclid_matches([g for g in grbs if GRB_MATCH_ERR is None or g['err'] is not None and g['err'] <= GRB_MATCH_ERR], web_dir, log)
     keys = {(m['grb'], m['field']) for m in new}
     merged = new + [m for m in oldm if (m['grb'], m['field']) not in keys and m['t_obs'] + m.get('dur', 0) / 86400 >= m['t_grb']]
     merged.sort(key=lambda m: abs(m['dt']))

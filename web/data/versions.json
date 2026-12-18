@@ -276,7 +276,7 @@
 "skymap.json": "69681617e7",
 "spherex_ir.jpg": "adeba3742f",
 "spherex_ir_8k.jpg": "c0a21552e4",
-"transients/euclid_grb.json": "607dad929b",
+"transients/euclid_grb.json": "f6998babd9",
 "transients/grb.json": "a1d910996b",
 "transients/grb_gbm.json": "cf1e4eb634",
 "transients/grb_lat.json": "690f546227",
@@ -607,5 +607,5 @@
 "transients/gw/S251112cm.bin": "a9ef068954",
 "transients/gw/S251116en.bin": "2c1dd0f06d",
 "transients/gw/S251117dq.bin": "45f4492de7",
-"transients/manifest.json": "6f691c8a5f"
+"transients/manifest.json": "45e880ba12"
 }}
