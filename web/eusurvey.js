@@ -183,7 +183,7 @@
     g.togLb.stars.title = 'Bright stars and the constellations';
     [['gal', 'Galaxies', '#d08fd0'], ['gc', 'Globular clusters', '#3d8bff'], ['pn', 'Planetary nebulae', '#5fd0b0'], ['nb', 'Galactic nebulae', '#ffb347'], ['hcg', 'Hickson groups', '#ff8fb8'], ['arp', 'Arp galaxies', '#7bd88f'],
      ['cl', 'Galaxy clusters', '#ff4040'], ['std', 'Standard stars', '#e6e9ff']].forEach(function (L) { mkToggle(g.tog, L); });
-    g.togLb.cl.title = 'Optical (Abell, ACO: diamonds), SZ and X-ray clusters (circles); drawn when the view is narrower than 60\u00b0';
+    g.togLb.cl.title = 'Optical (Abell, ACO: diamonds), SZ and X-ray clusters (circles); in wide views only the most massive (all of them below 6\u00b0)';
     // menus of the ticked sources: cluster catalogue, standard-star list (GRB and GW add theirs in _trUI)
     function srcMenu(name, aria) { var w = el('label', 'eus-gsr1', g.sub); el('span', '', w, name); var m = el('select', 'eus-gsel2', w); m.setAttribute('aria-label', aria); w.style.display = 'none'; m.addEventListener('change', function () { self._srcPick(g); }); return m; }
     g.clSel = srcMenu('Clusters', 'Cluster catalogue'); g.clSel.dataset.view = 'cluster-catalogue'; this._clMenu(g);
@@ -220,6 +220,7 @@
     }
     g.fcl = fltRow(g.clSel, 'Clusters without a known redshift or mass are left out when that filter is set (Abell and ACO have no masses)');
     var fz = fltPair(g.fcl, 'z', 'z'), fm = fltPair(g.fcl, 'M500', 'M500', '\u00d710\u00b9\u2074 M\u2609');
+    g.clCnt = el('div', 'eus-gcln'); g.fcl.parentNode.insertBefore(g.clCnt, g.fcl.nextSibling); g.clCnt.style.display = 'none';
     g.fst = fltRow(g.stdSel, 'Magnitude as given in the star list'); var fs = fltPair(g.fst, 'mag', 'Magnitude'), fAll = fz.concat(fm, fs);
     var fclr = [fz.concat(fm), fs].map(function (set) {                                        // a clear button per source, shown when one of its boxes is filled
       var b = el('button', 'eus-gdesel', set[0].parentNode, 'Clear'); b.type = 'button'; b.title = 'Clear this filter';
@@ -638,7 +639,7 @@
     return g.P && !g.P.quadOk(o) ? null : o;
   };
   // tile under the pointer: this tile (footprint polygon) first, then the nearest catalogue tile centre -> {here:true} | {t, k} | null
-  var NOMAG = { cl: 1, sz: 1, hcg: 1, arp: 1, std: 1 };                                                    // groups without a useful magnitude: drawn whatever the zoom (clusters: below 60 deg)
+  var NOMAG = { cl: 1, sz: 1, hcg: 1, arp: 1, std: 1 };                                                    // groups without a useful magnitude: drawn whatever the zoom (clusters: the most massive in wide views)
   var DSO_LABEL = { clusters: 'galaxy cluster', gal: 'galaxy', gc: 'globular cluster', pn: 'planetary nebula', cl: 'galaxy cluster (ACO)', nb: 'galactic nebula', hcg: 'Hickson compact group', arp: 'Arp galaxy', std: 'spectrophotometric standard star', dw: 'dwarf galaxy', sz: 'SZ / X-ray cluster' };
   // links to the object's pages: SIMBAD always, NED where NED has the kind of object (galaxies, galaxy clusters; not Galactic objects) or where the resolver found it there
   function nedHref(n) { return 'https://ned.ipac.caltech.edu/byname?objname=' + encodeURIComponent(String(n).replace(/^ACO\s*S\s*(\d)/i, 'Abell S$1').replace(/^ACO\s*/i, 'Abell ')) + '&hconst=67.8&omegam=0.308&omegav=0.692&wmap=4&corr_z=1'; }
@@ -682,6 +683,64 @@
   function within(v, lo, hi) { return (lo === null && hi === null) || (typeof v === 'number' && (lo === null || v >= lo) && (hi === null || v <= hi)); }      // unknown values fail a bound that is set
   var STD_LISTS = [['', 'All lists'], ['CALSPEC', 'CALSPEC', 'HST CALSPEC (STScI)'], ['Narayan WD', 'Narayan', 'Narayan et al. (2019), faint DA white dwarfs'], ['Suzuki/Cooke BB', 'Blackbody', 'Blackbody-like stars: Suzuki & Fukugita (2018), Cooke et al.']];      // value: as in the object's name
   var CL_KIND = { 'SPT-SZ': 'SZ', 'SPT-ECS': 'SZ', PSZ2: 'SZ', ACT: 'SZ', MCXC: 'X-ray', MACS: 'X-ray', eRASS1: 'X-ray' };
+  // ---- the names of a galaxy cluster. skyextra.json has the optical clusters (group cl: 'ACO 2744', 'ACO S 1063') apart from the SZ / X-ray clusters (group sz: one
+  // name per cluster, the others as aliases at the same position; SPT and ACT names without their prefix). An SZ / X-ray cluster and an Abell / ACO cluster are taken
+  // to be the same within 3' when both redshifts agree (2 % of 1 + z), within 2' when one is unknown (by chance: about 3 % and 1.5 % of the pairs).
+  // Shown first: Abell (numbers to 2712), ACO, then MACS, PSZ2, SPT, ACT, MCXC, eRASS1.
+  var CL_ORDER = [/^Abell /, /^ACO /, /^MACS/, /^PSZ2/, /^SPT/, /^ACT/, /^MCXC/, /^RXC/, /^1eRASS/];
+  function clFull(n) {                                                                     // the designations of a name: Abell clusters under both names (Abell: the usual one; ACO: the catalogue's)
+    var m = /^ACO (S )?(\d+)$/.exec(n);
+    if (m) return m[1] ? ['Abell S' + m[2], 'ACO S' + m[2]] : ['Abell ' + m[2], 'ACO ' + m[2]];
+    if (/^J\d{4}[+-]\d{4}$/.test(n)) return ['SPT-CL ' + n];
+    if (/^J\d{4}\.\d[+-]\d{4}$/.test(n)) return ['ACT-CL ' + n];
+    return n === 'Simbad' ? [] : [n];
+  }
+  // wide views: only the clusters that rank highest, up to a budget that grows as the view narrows (all of them below 6 degrees).
+  // Rank: M500, largest first (an Abell / ACO cluster: the mass of its SZ / X-ray cluster); then by redshift, highest first; then the rest.
+  // The filters (catalogue, z, M500) come first, so a strict filter shows everything that passes, at any width.
+  function clBudget(fov) { return fov <= 6 ? Infinity : Math.round(Math.max(300, 2400 * 6 / fov)); }
+  function clRanked(g, grp) {
+    var R = g.clRk || (g.clRk = {}); if (R[grp]) return R[grp];
+    var I = grp === 'cl' ? clIndex(g) : null, mass = function (o) { var v = I ? (I.cl2sz[o[0]] || { o: [] }).o[11] : o[11]; return typeof v === 'number' ? v : -1; };
+    var zz = function (o) { return typeof o[10] === 'number' ? o[10] : -1; };
+    return (R[grp] = ((g.sky.dso || {})[grp] || []).slice().sort(function (a, b) { return mass(b) - mass(a) || zz(b) - zz(a); }));
+  }
+  function clRank(n) { for (var i = 0; i < CL_ORDER.length; i++) if (CL_ORDER[i].test(n)) return i; return CL_ORDER.length; }
+  function clIndex(g) {                                                                    // aliases by position; the Abell / ACO cluster of each SZ / X-ray cluster and back
+    if (g.clIx) return g.clIx;
+    var D = (g.sky && g.sky.dso) || {}, al = {}, pk = function (gr, ra, dec) { return gr + ' ' + ra.toFixed(4) + ' ' + dec.toFixed(4); };
+    (g.names || []).forEach(function (x) { if (x[3] === 'sz' || x[3] === 'cl') (al[pk(x[3], x[1], x[2])] = al[pk(x[3], x[1], x[2])] || []).push(x[0]); });
+    var cl = D.cl || [], sz = D.sz || [], band = {}, sz2cl = {}, cl2sz = {}, byName = {};
+    cl.forEach(function (o) { var b = Math.floor(o[2] * 10); (band[b] = band[b] || []).push(o); byName[o[0]] = o; });
+    sz.forEach(function (o) {                                                              // the Abell / ACO name in the cluster's own aliases (MCXC lists them)
+      (al[pk('sz', o[1], o[2])] || []).some(function (n) { var c = byName[n]; if (c && !cl2sz[n]) { sz2cl[o[0]] = { o: c, d: 0, name: 1 }; cl2sz[n] = { o: o, d: 0, name: 1 }; return true; } });
+    });
+    sz.forEach(function (o) {
+      if (sz2cl[o[0]]) return;
+      var best = null, bd = 1e9, cd = Math.cos(o[2] * D2R), b0 = Math.floor(o[2] * 10);
+      for (var b = b0 - 1; b <= b0 + 1; b++) (band[b] || []).forEach(function (c) {
+        var dx = ((c[1] - o[1] + 540) % 360 - 180) * cd, dy = c[2] - o[2], d = Math.sqrt(dx * dx + dy * dy) * 60; if (d > 3) return;
+        var z1 = o[10], z2 = c[10], both = typeof z1 === 'number' && typeof z2 === 'number';
+        if (both ? Math.abs(z1 - z2) > 0.02 * (1 + z2) : d > 2) return;
+        if (d < bd) { bd = d; best = c; }
+      });
+      if (best && (!cl2sz[best[0]] || !cl2sz[best[0]].name && cl2sz[best[0]].d > bd)) { if (cl2sz[best[0]]) delete sz2cl[cl2sz[best[0]].o[0]]; sz2cl[o[0]] = { o: best, d: bd }; cl2sz[best[0]] = { o: o, d: bd }; }
+    });
+    return (g.clIx = { al: al, pk: pk, sz2cl: sz2cl, cl2sz: cl2sz });
+  }
+  // {name: the one to show, aka: [other names], by: the name that came by position, d: its distance (arcmin)} of a cluster object (o.grp sz or cl)
+  function clNames(g, o) {
+    if (o.grp !== 'sz' && o.grp !== 'cl') return null;
+    var I = clIndex(g), k = o.grp + ' ' + o.name, c = (g.clNm = g.clNm || {})[k]; if (c) return c;
+    var all = [o.name].concat(I.al[I.pk(o.grp, o.ra, o.dec)] || []), m = o.grp === 'sz' ? I.sz2cl[o.name] : I.cl2sz[o.name], by = [];
+    if (m) { by = [m.o[0]].concat(I.al[I.pk(o.grp === 'sz' ? 'cl' : 'sz', m.o[1], m.o[2])] || []); all = all.concat(by); }
+    var seen = {}, L = [], own = {};
+    all.forEach(function (n) { clFull(n).forEach(function (f) { if (!seen[f]) { seen[f] = 1; L.push(f); } }); });
+    [o.name].concat(I.al[I.pk(o.grp, o.ra, o.dec)] || []).forEach(function (n) { clFull(n).forEach(function (f) { own[f] = 1; }); });
+    by = m && !m.name ? L.filter(function (f) { return !own[f]; }) : [];                        // names that came by position only
+    L.sort(function (a, b) { return clRank(a) - clRank(b); });
+    return (g.clNm[k] = { name: L[0] || (o.name === 'Simbad' ? 'MCXC cluster (no name in the data)' : o.name), aka: L.slice(1), by: by, d: m ? m.d : null });
+  }
   // is the object shown? cluster catalogue / star list chosen under Sources, and the filters; noCat: filters only
   P._srcKeep = function (g, grp, o, noCat) {
     var f = g.flt;
@@ -775,11 +834,18 @@
       if ((o.nb || []).length > 4) el('div', '', pp, '\u2026 and ' + (o.nb.length - 4) + ' more streams here: ' + o.nb.slice(4).map(function (h) { return (h.s || h.d).name; }).join(', '));
       return;
     }
-    if (!o.coords) el('b', '', pp, o.name);
+    var cn = !o.coords && clNames(g, o);
+    if (!o.coords) el('b', '', pp, cn ? cn.name + (cn.by.indexOf(cn.name) >= 0 ? '\u2020' : '') : o.name);
+    if (cn && cn.by.length && !cn.aka.length) el('div', '', pp, '\u2020 the same cluster by position, ' + cn.d.toFixed(1) + "' apart");
+    if (cn && cn.aka.length) {                                                               // all its names; those from the cluster at (nearly) the same position marked
+      var ak = el('div', '', pp); el('span', '', ak, 'Also known as: ');
+      cn.aka.forEach(function (n, i) { if (i) ak.appendChild(document.createTextNode(', ')); var s = el('span', '', ak, n + (cn.by.indexOf(n) >= 0 ? '\u2020' : '')); });
+      if (cn.by.length) el('small', '', ak, ' (\u2020 the same cluster by position, ' + cn.d.toFixed(1) + "' apart)");
+    }
     if (o.kind && o.kind !== 'target' && !o.coords) el('div', '', pp, o.kind + (o.mag === null || o.mag === undefined ? '' : ' \u00b7 mag ' + (+o.mag).toFixed(1)));
     var pr = propsTxt(g, o); if (pr && !o.coords) el('div', '', pp, pr.slice(3));
     el('span', 'eus-gpc', pp, posTxt(o.ra, o.dec));
-    if (!o.noLinks && !o.coords) objLinks(g, el('div', '', pp), o);
+    if (!o.noLinks && !o.coords) objLinks(g, el('div', '', pp), cn ? Object.assign({}, o, { name: cn.name }) : o);
   };
   // What was clicked is marked (ring, popup) only while it is shown: live() says whether it still is, checked before every drawing. It ends when the layer is switched off,
   // another event, catalogue or proposal is chosen, or the date goes back before it. Targets of a search have no live(): they stay until the next click.
@@ -806,7 +872,7 @@
     if (x + w > W - 4) x = g.selPos[0] - 14 - w;
     pp.style.left = Math.max(2, x) + 'px'; pp.style.top = Math.max(2, Math.min(H - h - 2, y)) + 'px';
   };
-  P._globeObjText = function (o) { return o.name + ' \u00b7 ' + o.kind + (o.mag === null || o.mag === undefined ? '' : ' \u00b7 mag ' + (+o.mag).toFixed(1)) + propsTxt(this._gd, o); };
+  P._globeObjText = function (o) { var cn = clNames(this._gd, o); return (cn ? cn.name + (cn.aka.length ? ' (+' + cn.aka.length + ' more name' + (cn.aka.length > 1 ? 's' : '') + ')' : '') : o.name) + ' \u00b7 ' + o.kind + (o.mag === null || o.mag === undefined ? '' : ' \u00b7 mag ' + (+o.mag).toFixed(1)) + propsTxt(this._gd, o); };
   // ---- lasso (middle button): drag = freehand closed line, clicks = polygon (close by clicking the first vertex, or double-click). The tiles whose centres lie inside
   // are highlighted, listed in the status line and copied blank-separated. Vertices are kept in sky coordinates, so the lasso follows the globe when it is rotated.
   function vec(ra, dec) { var a = ra * D2R, d = dec * D2R, c = Math.cos(d); return [c * Math.cos(a), c * Math.sin(a), Math.sin(d)]; }
@@ -1423,7 +1489,7 @@
       var am = j.attr[ag];
       (D[ag] || []).forEach(function (o) { var at = am[o[0]]; if (at) { o[10] = at[0]; o[11] = at[1]; o[12] = at[2]; } });
     }
-    g.names = (g.names || []).concat(j.names || []); g.nameIdx = null;
+    g.names = (g.names || []).concat(j.names || []); g.nameIdx = null; g.clIx = g.clNm = g.clRk = null;
     if (j.releases) this._globeReleases(g, j.releases);
     if (j.ebv && j.ebv.png) this._globeEbv(g, j.ebv);;
     if (g.twSel) [].forEach.call(g.twSel.options, function (op) { if (DSO_LABEL[op.value] && op.value !== 'clusters') op.hidden = !(D[op.value] && D[op.value].length); });        // groups the data file does not have
@@ -1875,11 +1941,12 @@
         if (rr < 1) ctx.fillRect(x - rr, y - rr, 2 * rr, 2 * rr); else { ctx.beginPath(); ctx.arc(x, y, rr, 0, 6.2832); ctx.fill(); }
       }
     }
-    // deep-sky objects: galaxies, globular clusters, planetary nebulae, galaxy clusters (ACO), galactic nebulae
-    // on the depth map they are drawn later, on top of it, in brighter colours
-    var overD = onDepth(g); if (!overD) drawDso();
+    // deep-sky objects: galaxies, globular clusters, planetary nebulae, galaxy clusters, galactic nebulae, standard stars. Drawn after the tiles and the
+    // fields of the surveys and missions, opaque, so that nothing covers them (drawDso below); on the depth map in brighter colours
+    var overD = onDepth(g);
     function drawDso() {
       if (!sky.dso) return;
+      var clCount = {};
       var host = self0, mlim = fov > 100 ? 9 : fov > 50 ? 11 : fov > 25 ? 12.5 : 99, lab = fov < 10;
       var v0 = PJ.cull.v[0], v1 = PJ.cull.v[1], v2 = PJ.cull.v[2], vmin = PJ.cull.cos;     // view centre (equatorial); cosine of the angular radius of the canvas
       ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.lineWidth = 1;
@@ -1894,8 +1961,8 @@
        ['sz', '#ff4040', function (x, y) { ctx.moveTo(x + 5, y); ctx.arc(x, y, 5, 0, 6.2832); ctx.moveTo(x + 2, y); ctx.arc(x, y, 2, 0, 6.2832); }]].forEach(function (G) {
         if (!g.layers[G[0]] || !sky.dso[G[0]]) return;
         var nomag = !!NOMAG[G[0]], flt = !!FILT[G[0]];
-        if ((G[0] === 'cl' || G[0] === 'sz') && fov >= 60) return;                                       // thousands of clusters: only when zoomed in
-        var gc = overD ? bright(G[1]) : G[1]; ctx.strokeStyle = gc; ctx.fillStyle = gc; ctx.beginPath(); var names = [], arr = sky.dso[G[0]];
+        var isCl = G[0] === 'cl' || G[0] === 'sz', bud = isCl ? clBudget(fov) * (G[0] === 'cl' ? 0.5 : 1) : Infinity, nd = 0, nv = 0;   // clusters: the most massive first, up to a budget
+        var gc = overD ? bright(G[1]) : G[1]; ctx.strokeStyle = gc; ctx.fillStyle = gc; ctx.beginPath(); var names = [], arr = bud < Infinity ? clRanked(g, G[0]) : sky.dso[G[0]];
         for (var k = 0, nk = arr.length; k < nk; k++) {                      // sorted by magnitude (unknown last): stop at the limit
           var o = arr[k], m = o[3];
           if (!nomag && ((m !== null && m > mlim) || (m === null && mlim < 13))) break;
@@ -1905,11 +1972,18 @@
             var x = cx - R * o[5] * Math.sin(dl), y = cy - R * (cp * o[6] - sp * o[5] * cl); }
           else { var qo = proj(o[1], o[2]); if (!qo[2]) continue; x = qo[0]; y = qo[1]; }
           if (x < -8 || x > w + 8 || y < -8 || y > h + 8) continue;
+          nv++; if (nd >= bud) continue; nd++;                                                        // over the budget: only counted
           G[2](x, y); g.objs.push([x, y, 1, o, G[0]]); if (lab) names.push([o[0], x, y]);
         }
+        if (isCl) clCount[G[0]] = [nd, nv];
         if (overD) { ctx.strokeStyle = HALO; ctx.lineWidth = 3.5; ctx.stroke(); ctx.strokeStyle = gc; ctx.lineWidth = 1.5; }
-        ctx.stroke(); ctx.lineWidth = 1; ctx.globalAlpha = overD ? 1 : 0.8; names.forEach(function (n) { if (overD) { ctx.strokeStyle = HALO; ctx.lineWidth = 2.5; ctx.strokeText(n[0], n[1] + 7, n[2] + 3); ctx.lineWidth = 1; } ctx.fillText(n[0], n[1] + 7, n[2] + 3); }); ctx.globalAlpha = 1;
+        ctx.stroke(); ctx.lineWidth = 1; names.forEach(function (n) { if (overD) { ctx.strokeStyle = HALO; ctx.lineWidth = 2.5; ctx.strokeText(n[0], n[1] + 7, n[2] + 3); ctx.lineWidth = 1; } ctx.fillText(n[0], n[1] + 7, n[2] + 3); }); ctx.globalAlpha = 1;
       });
+      if (!g.ro && g.clCnt) {                                                                  // on screen: how many clusters are left out
+        var a = (clCount.sz || [0, 0])[0] + (clCount.cl || [0, 0])[0], b = (clCount.sz || [0, 0])[1] + (clCount.cl || [0, 0])[1];
+        g.clCnt.textContent = a < b ? 'Showing the ' + a.toLocaleString('en') + ' most massive of ' + b.toLocaleString('en') + ' clusters in view; zoom in or filter for more' : '';
+        g.clCnt.style.display = a < b ? '' : 'none';
+      }
     }
     // constellations
     if (g.layers.con) {
@@ -1971,18 +2045,20 @@
       ctx.fillStyle = 'rgba(40,220,255,.4)'; ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1.5; ctx.fill(); ctx.stroke();
       if (edge < 4) { ctx.beginPath(); ctx.arc((sf[0][0] + sf[2][0]) / 2, (sf[0][1] + sf[2][1]) / 2, 6, 0, 6.2832); ctx.stroke(); }
     }
+    this._rsdDraw(g, ctx, proj, w, h, R, fov);
+    this._specDraw(g, ctx, proj, fov);
+    drawHl();
+    this._romanDraw(g, ctx, w, h);
+    this._sphDraw(g, ctx, w, h);
+    this._misDraw(g, ctx, proj, w, h, fov);
+    // everything below is drawn on top of the tiles and fields: streams and dwarfs, the objects, the selection, the transients (their GW regions translucent)
+    this._nbDraw(g, ctx, w, h, fov);
+    drawDso();
     if (g.selObj) {
       var so = proj(g.selObj.ra, g.selObj.dec); g.selPos = so;
       if (so[2]) { ctx.beginPath(); ctx.arc(so[0], so[1], 9, 0, 6.2832); ctx.strokeStyle = '#28dcff'; ctx.lineWidth = 1.5; ctx.stroke(); }
     } else g.selPos = null;
     if (!O) this._globePopPlace(g);
-    this._rsdDraw(g, ctx, proj, w, h, R, fov);
-    this._specDraw(g, ctx, proj, fov);
-    drawHl(); if (overD) drawDso();
-    this._romanDraw(g, ctx, w, h);
-    this._nbDraw(g, ctx, w, h, fov);
-    this._sphDraw(g, ctx, w, h);
-    this._misDraw(g, ctx, proj, w, h, fov);
     if (g.twSet && g.twSet.length) {                                                // the observations listed under 'Observations with:'
       var tp = path2d(), dots = new Set(), PT = g.P, tc = PT.cull;
       var dot = function (x, y) { var dk = Math.round(x / 2) * 65536 + Math.round(y / 2); if (dots.has(dk)) return; dots.add(dk); if (g.fast) { tp.rect(x - 3, y - 3, 6, 6); return; } tp.moveTo(x + 3.5, y); tp.arc(x, y, 3.5, 0, 6.2832); };      // once per place
@@ -2911,7 +2987,7 @@
         }
         ctx.fillStyle = on ? HL_FILL : rgba(sc, 0.15 * dim); ctx.fill();
       }
-      ctx.beginPath(); line(q); ctx.strokeStyle = on ? HL_LINE : rgba(sc, 0.75 * dim); ctx.lineWidth = on ? 2 : 1; ctx.stroke();
+      ctx.beginPath(); line(q); ctx.strokeStyle = on ? HL_LINE : rgba(sc, dim); ctx.lineWidth = on ? 2 : 1; ctx.stroke();
       if (on || fov < 70) { var m = null, bd = 1e9; q.forEach(function (a) { var d = Math.hypot(a[0] - w / 2, a[1] - h / 2); if (a[2] && a[0] > 10 && a[0] < w - 40 && a[1] > 10 && a[1] < h - 10 && d < bd) { bd = d; m = a; } }); if (m) names.push([x.name, m[0] + 5, m[1] - 5, on, on ? HL_LINE : sc]); }
     });
     var ds = g.nbSel.dwarfs && g.nbSel.dwarfs.value, dsel = ds !== '' && D[+ds], ov = onDepth(g), dc = ov ? bright(NB[1][2]) : NB[1][2];
@@ -3201,7 +3277,7 @@
     var ov = onDepth(g); g.trPts = []; var ORD = { hist: 0, gbm: 0, lat: 1, swift: 9 };
     grbs = grbs.slice().sort(function (a, b) { return (ORD[a.det] == null ? 5 : ORD[a.det]) - (ORD[b.det] == null ? 5 : ORD[b.det]); });          // coarse below, Swift on top
     var vis = [], cpx = PJ.R / 206264.8 * (PJ.mode === 'hammer' ? 2 : 1);
-    grbs.forEach(function (x) { var q = proj(x.ra, x.dec); if (q[2]) vis.push([x, q, self._trAlpha(g, x.t) * (x.src === 'BAT' ? 0.6 : 1)]); });   // BAT: paler (a coarse position)
+    grbs.forEach(function (x) { var q = proj(x.ra, x.dec); if (q[2]) vis.push([x, q, self._trAlpha(g, x.t)]); });                                            // opaque (fading: in movies only)
     var mv = isMovie(g), fill1 = !this._trFade(g), GF = path2d(), GS = path2d(), ox = null, nG = 0, nS = 0, vk = [PJ.st.lam, PJ.st.phi, PJ.st.hy, PJ.R, PJ.mode, PJ.cx, PJ.x0, w, h, g.frame].join();   // vk: the view, for the projected rings                    // fill1: no fading (the screen): one path of all GBM areas, filled once
     function gbmLayer() {                                                                    // the GBM areas on the screen: a canvas at half resolution
       var oc = g.gbmCv || (g.gbmCv = document.createElement('canvas')), ow = Math.ceil(w / 2), oh = Math.ceil(h / 2); if (oc.width !== ow || oc.height !== oh) { oc.width = ow; oc.height = oh; }
@@ -4369,7 +4445,7 @@
     '.eus-gsr1 .eus-lm{flex:1 1 0;min-width:0;max-width:220px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eus-gsr1 .eus-lm.eus-gwy{flex:0 0 auto}.eus-gsr1 .eus-gwy~.eus-lm:not(.eus-gwy){max-width:none}.eus-lml{position:relative;margin:3px 0 4px}.eus-lmo{padding:3px 8px;color:#d0d6dd;font-size:11px;cursor:pointer}.eus-lmo:hover{background:#28dcff22}.eus-lml .eus-lmo.eus-on{background:#28dcff33;color:#ffe08c}.eus-lmg{padding:4px 8px 2px;font-size:10px;color:#8fa3b8}' +
     '.eus-gsrc{position:relative}.eus-lock{position:absolute;top:0;right:2px;background:none;border:0;padding:1px 3px;color:#6b7785;cursor:pointer;line-height:0}.eus-lock:hover{color:#d0d6dd}.eus-lock.eus-on{color:#ffe08c}' +
     '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsr1>span.eus-gwl{min-width:0!important}.eus-gsr1 select.eus-gwy{flex:0 0 auto}.eus-gsr1 select.eus-gwy+select{max-width:none}.eus-gsrc input.eus-gfi,.eus-misf input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
-    '.eus-gfr{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:4px 6px;margin-top:4px}.eus-gfn{color:#8fa3b8}.eus-gfp{grid-column:2;display:flex;align-items:center;gap:4px}.eus-gfp>span:first-child{min-width:32px}.eus-gfu{white-space:nowrap}.eus-gfp .eus-gdesel{margin-left:auto}.eus-gfr input.eus-gbad{border-color:#ff6b6b}' +
+    '.eus-gcln{font-size:11px;color:#9aa7b8;margin:2px 0 0 90px}.eus-gfr{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:4px 6px;margin-top:4px}.eus-gfn{color:#8fa3b8}.eus-gfp{grid-column:2;display:flex;align-items:center;gap:4px}.eus-gfp>span:first-child{min-width:32px}.eus-gfu{white-space:nowrap}.eus-gfp .eus-gdesel{margin-left:auto}.eus-gfr input.eus-gbad{border-color:#ff6b6b}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
     '.eus-gdesel:hover{border-color:#ffffff70;color:#fff}' +
     '.eus-gp .eus-cb{width:11px;height:11px}' +

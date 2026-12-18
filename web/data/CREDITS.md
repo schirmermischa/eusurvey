@@ -107,6 +107,15 @@ Field Instrument (`eusurvey roman`) from the simulated survey pointings of the S
 Copyright (c) 2023, Space Telescope Science Institute, BSD 3-Clause License. Field names in the tooltips come from
 those tables. The tables themselves are not in this repository.
 
+## Galaxy clusters (skyextra.json, groups "cl" and "sz")
+
+Abell and ACO clusters (group "cl") from the Stellarium deep-sky catalogue (compiled from SIMBAD, NED and VizieR). SZ and X-ray
+clusters (group "sz", `eusurvey clusters`): SPT-SZ (Bleem et al. 2015, ApJS 216, 27), SPT-ECS (Bleem et al. 2020, ApJS 247, 25),
+PSZ2 (Planck Collaboration 2016, A&A 594, A27), ACT DR5 (Hilton et al. 2021, ApJS 253, 3) and eRASS1 (Bulbul et al. 2024, A&A 685,
+A106), from VizieR (CDS, Strasbourg); MCXC (Piffaretti et al. 2011, A&A 534, A109), with its alternative names and the MACS clusters
+it contains (Ebeling et al. 2007, 2010), from HEASARC (table mcxc). Clusters within 2 arcmin of each other are merged; the viewer
+links an SZ / X-ray cluster to an Abell / ACO cluster by MCXC's Abell names, else by position (within 3', redshifts agreeing).
+
 ## Standard stars (skyextra.json, group "std")
 
 HST CALSPEC standards (Bohlin, Gordon & Tremblay 2014, PASP 126, 711; https://www.stsci.edu/hst/instrumentation/reference-data-for-calibration-and-tools/astronomical-catalogs/calspec),

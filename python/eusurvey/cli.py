@@ -55,6 +55,11 @@ def cmd_gaia(a):
         print('  %s: %s' % (k, v))
 
 
+def cmd_clusters(a):
+    from .clusters import update
+    update(a.skyextra, a.table)
+
+
 def cmd_stdstars(a):
     from .stdstars import merge
     print('%d standard stars -> %s' % (merge(a.skyextra, a.folder), a.skyextra))
@@ -207,6 +212,10 @@ def main(argv=None):
     p.add_argument('--quality', type=int, default=85, help='JPEG quality; default %(default)s')
     p.add_argument('--projection', choices=['carree', 'hammer'], help='source projection; default: from the image title or file name')
     p.set_defaults(fn=cmd_gaia)
+    p = sub.add_parser('clusters', help='SZ / X-ray galaxy clusters (a catalogue table + MCXC from HEASARC) -> skyextra.json group "sz"; needs scipy')
+    p.add_argument('--table', default=os.path.join('data', 'raw', 'clusters.csv'), help="cat,name,ra,dec,z,m500 (EuZoom's scripts/fetch_clusters.py); default %(default)s")
+    p.add_argument('--skyextra', default=os.path.join('web', 'data', 'skyextra.json'))
+    p.set_defaults(fn=cmd_clusters)
     p = sub.add_parser('stdstars', help='spectrophotometric standard stars (FITS tables in data/) -> skyextra.json group "std"; needs astropy')
     p.add_argument('--folder', default='data')
     p.add_argument('--skyextra', default=os.path.join('web', 'data', 'skyextra.json'))
