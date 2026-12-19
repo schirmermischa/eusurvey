@@ -19,6 +19,10 @@ WHL (Wen, Han & Liu 2012; VizieR J/ApJS/199/34), from a VizieR site (the CfA mir
 Each of our clusters (SZ / X-ray and Abell / ACO) takes the name of the nearest one within 1.5 arcmin when both redshifts agree
 (5 % of 1 + z), within 1 arcmin when one is unknown; by chance (positions shifted by 0.5 deg) about 1 % and 2 % of the matches.
 The tables are kept in data/raw/ (redmapper_dr8.tsv, whl12.tsv) and fetched only when missing.
+
+redMaPPer is also a layer of its own: web/data/redmapper.json, loaded by the viewer when the layer is ticked. One row per cluster:
+[name without "RMJ", RA, Dec (deg, 5 decimals, the most likely central galaxy), z_lambda, its error, richness lambda, its error,
+spectroscopic z of the central galaxy or null, its WHL name without "WHL J" (matched as above) or null], and the credit.
 """
 import csv
 import json
@@ -30,11 +34,14 @@ CATS = ['ACO', 'SPT-SZ', 'SPT-ECS', 'PSZ2', 'ACT', 'MCXC', 'MACS', 'eRASS1']    
 PRIORITY = ['SPT-SZ', 'SPT-ECS', 'ACT', 'PSZ2', 'MCXC', 'eRASS1', 'MACS']
 MERGE_ARCSEC = 120
 VIZIER = ['https://vizier.cfa.harvard.edu', 'http://vizieridia.saao.ac.za', 'http://vizier.idia.ac.za', 'https://vizier.cds.unistra.fr']
-OPTICAL = [('redMaPPer', 'J/ApJS/224/1/cat_dr8', 'redmapper_dr8.tsv', ['Name', 'RAJ2000', 'DEJ2000', 'zlambda', 'zspec'], lambda n: 'RM J' + n[3:] if n.startswith('RMJ') else n),
+RM_COLS = ['Name', 'RAJ2000', 'DEJ2000', 'zlambda', 'zspec', 'e_zlambda', 'lambda', 'e_lambda']
+OPTICAL = [('redMaPPer', 'J/ApJS/224/1/cat_dr8', 'redmapper_dr8.tsv', RM_COLS, lambda n: 'RM J' + n[3:] if n.startswith('RMJ') else n),
            ('WHL', 'J/ApJS/199/34/table1', 'whl12.tsv', ['WHL', 'RAJ2000', 'DEJ2000', 'zph', 'zsp'], lambda n: 'WHL ' + n)]
 OPT_PREFIX = ('RM J', 'WHL J')
 OPT_R, OPT_R_NOZ, OPT_DZ = 1.5, 1.0, 0.05
 CREDIT_OPT = ('names from redMaPPer SDSS DR8 (Rykoff et al. 2014, ApJ 785, 104; 2016, ApJS 224, 1) and WHL (Wen, Han & Liu 2012, ApJS 199, 34), from VizieR (CDS)')
+CREDIT_RM = ('redMaPPer SDSS DR8 clusters: Rykoff et al. 2014, ApJ 785, 104; Rykoff et al. 2016, ApJS 224, 1 (VizieR J/ApJS/224/1, CDS); '
+             'their WHL names: Wen, Han & Liu 2012, ApJS 199, 34 (VizieR J/ApJS/199/34)')
 CREDIT = ('SZ and X-ray clusters: SPT-SZ (Bleem et al. 2015, ApJS 216, 27), SPT-ECS (Bleem et al. 2020, ApJS 247, 25), PSZ2 (Planck Collaboration '
           '2016, A&A 594, A27), ACT DR5 (Hilton et al. 2021, ApJS 253, 3), eRASS1 (Bulbul et al. 2024, A&A 685, A106), from VizieR (CDS); '
           'MCXC (Piffaretti et al. 2011, A&A 534, A109) and its MACS clusters, from HEASARC')
@@ -214,6 +221,30 @@ def optical_names(ours, cat, rename):
     return out
 
 
+def redmapper_rows(rows):
+    """read_tsv rows of RM_COLS -> rows of redmapper.json (see the module text); clusters without a position left out"""
+    out = []
+    for r in rows:
+        ra, dec = _num(r[1]), _num(r[2])
+        if ra is None or dec is None or not r[0]:
+            continue
+        q = lambda v, n: None if _num(v) is None else round(_num(v), n)
+        out.append([r[0][3:] if r[0].startswith('RMJ') else r[0], round(ra, 5), round(dec, 5), q(r[3], 4), q(r[5], 4), q(r[6], 1), q(r[7], 1), q(r[4], 5)])
+    return out
+
+
+def write_redmapper(path, rows, names, log=print):
+    """web/data/redmapper.json: {"cols": [...], "rows": [[..., WHL name without "WHL J" or null], ...], "credit": ...}, compact"""
+    tmp = path + '.tmp'
+    with open(tmp, 'w') as f:
+        whl = {(n[1], n[2]): n[0][5:] for n in names}                                             # 'WHL J...' -> a column, without the prefix
+        rows = [r + [whl.get((r[1], r[2]))] for r in rows]
+        json.dump({'cols': ['name', 'ra', 'dec', 'z_lambda', 'e_z_lambda', 'lambda', 'e_lambda', 'z_spec', 'whl'], 'rows': rows,
+                   'credit': CREDIT_RM + '.'}, f, separators=(',', ':'))
+    os.replace(tmp, path)
+    log('  %s: %d redMaPPer clusters, %d WHL names, %.2f MB' % (path, len(rows), len(names), os.path.getsize(path) / 1e6))
+
+
 def update(skyextra, table, log=print):
     """Replace the sz group of skyextra.json (objects, attributes, aliases) by the merge of `table` and MCXC; everything else stays."""
     rows = read_csv(table)
@@ -224,7 +255,7 @@ def update(skyextra, table, log=print):
     az = lambda grp, n: ((attr if grp == 'sz' else d.get('attr', {}).get('cl', {})).get(n) or [None])[0]
     ours = [('sz', o[0], o[1], o[2], az('sz', o[0])) for o in objs] + [('cl', o[0], o[1], o[2], az('cl', o[0])) for o in d['dso'].get('cl', [])]
     raw = os.path.dirname(os.path.abspath(table))
-    opt = []
+    opt, rm_rows, whl = [], None, None
     for key, src, fn, cols, rename in OPTICAL:
         try:
             rows_ = read_tsv(fetch_vizier(src, cols, os.path.join(raw, fn), log), cols)
@@ -232,10 +263,17 @@ def update(skyextra, table, log=print):
             log('  %s: %s' % (key, e))
             continue
         cat = [(r[0], float(r[1]), float(r[2]), _num(r[4]) or _num(r[3])) for r in rows_ if r[0]]
+        if key == 'redMaPPer':
+            rm_rows = redmapper_rows(rows_)
+        else:
+            whl = (cat, rename)
         n = optical_names(ours, cat, rename)
         log('  %s: %d clusters, names for %d of ours (%d SZ / X-ray, %d Abell / ACO)' % (key, len(cat), len(n), sum(x[3] == 'sz' for x in n), sum(x[3] == 'cl' for x in n)))
         opt += n
     names = names + opt
+    if rm_rows is not None:
+        own = [('rm', 'RMJ' + r[0], r[1], r[2], r[7] or r[3]) for r in rm_rows]
+        write_redmapper(os.path.join(os.path.dirname(os.path.abspath(skyextra)), 'redmapper.json'), rm_rows, optical_names(own, *whl) if whl else [], log)
     d['dso']['sz'] = objs
     d.setdefault('attr', {})['sz'] = attr
     d['names'] = [n for n in d.get('names', []) if not (len(n) > 3 and (n[3] == 'sz' or n[3] == 'cl' and n[0].startswith(OPT_PREFIX)))] + names

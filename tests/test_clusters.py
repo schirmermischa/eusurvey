@@ -54,3 +54,17 @@ def test_read_tsv_and_optical_names():
             ('cl', 'ACO 2', 150.0, 10.02, None)]                      # 1.2' away, no z: more than 1'
     assert optical_names(ours, cat, ren) == [['RM J001418.0-302300.0', 3.5727, -30.3831, 'sz']]
 
+
+def test_redmapper_file(tmp_path):
+    import json
+    from eusurvey.clusters import redmapper_rows, write_redmapper
+    rows = redmapper_rows([['RMJ155820.0+271400.3', '239.5833291', '+27.2334129', ' 0.0948', ' 0.09081', ' 0.0046', '169.84', ' 4.19'],
+                           ['RMJ164019.8+464241.5', '250.0825484', '+46.7115314', ' 0.2328', '', ' 0.0062', '199.54', ' 5.30'],
+                           ['RMJ000000.0+000000.0', '', '', '0.1', '', '', '', '']])                 # no position: left out
+    assert rows == [['155820.0+271400.3', 239.58333, 27.23341, 0.0948, 0.0046, 169.8, 4.2, 0.09081],
+                    ['164019.8+464241.5', 250.08255, 46.71153, 0.2328, 0.0062, 199.5, 5.3, None]]
+    p = str(tmp_path / 'redmapper.json')
+    write_redmapper(p, rows, [['WHL J155820.0+271400', 239.58333, 27.23341, 'rm']], log=lambda *a: None)
+    d = json.load(open(p))
+    assert d['cols'][-1] == 'whl' and [r[-1] for r in d['rows']] == ['155820.0+271400', None]
+    assert 'Rykoff et al. 2014' in d['credit']
