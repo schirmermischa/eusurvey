@@ -170,11 +170,11 @@
     function mkToggle(parent, L) {
       var lb = el('label', 'eus-gp', parent), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.checked = g.layers[L[0]]; cb.dataset.layer = L[0];
       cb.style.setProperty('--c', L[2]); el('span', '', lb, L[1]); g.togLb[L[0]] = lb;
-      cb.addEventListener('change', function () { g.layers[L[0]] = cb.checked; if (L[0] === 'cl') g.layers.sz = cb.checked; if (L[0] === 'stars') g.layers.con = cb.checked;      // the constellations go with the stars
+      cb.addEventListener('change', function () { g.layers[L[0]] = cb.checked; if (L[0] === 'cl') g.layers.sz = g.layers.rm = cb.checked; if (L[0] === 'stars') g.layers.con = cb.checked;      // the constellations go with the stars
         self._srcSub(g);
         if (cb.checked && MAPS.indexOf(L[0]) >= 0) MAPS.forEach(function (k) { if (k !== L[0] && g.layers[k]) { g.layers[k] = false; g.togLb[k].querySelector('input').checked = false; } });      // one map at a time
         if (BG[L[0]]) { if (cb.checked) self._bgLoad(g, L[0]); self._globeDraw(); return; }
-        if (cb.checked && g.sky && ['grid', 'stars', 'mc', 'ecl'].indexOf(L[0]) < 0) self._globeExtra(g); if (L[0] === 'rm' && cb.checked && g.sky) self._rmLoad(g); self._globeDraw();
+        if (cb.checked && g.sky && ['grid', 'stars', 'mc', 'ecl'].indexOf(L[0]) < 0) self._globeExtra(g); if (L[0] === 'cl' && cb.checked && g.sky) self._rmLoad(g); self._globeDraw();
         if (L[0] === 'ebv' && cb.checked && g.sky) self._globeExtra(g).then(function () { if (!g.ebvHave) self._globeNoEbv(g); });      // data come with skyextra.json
       });
     }
@@ -182,10 +182,9 @@
      ['gaia', 'Gaia', '#d9c9a3'], ['sphir', 'SPHEREx IR', '#e8703a'], ['ebv', 'E(B-V)', '#e0783a']].forEach(function (L) { mkToggle(g.maps, L); if (MAPS.indexOf(L[0]) >= 0) g.togLb[L[0]].querySelector('input').classList.add('eus-rb'); });       // then the maps: one or none of them (round boxes)
     g.togLb.stars.title = 'Bright stars and the constellations';
     [['gal', 'Galaxies', '#d08fd0'], ['gc', 'Globular clusters', '#3d8bff'], ['pn', 'Planetary nebulae', '#5fd0b0'], ['nb', 'Galactic nebulae', '#ffb347'], ['hcg', 'Hickson groups', '#ff8fb8'], ['arp', 'Arp galaxies', '#7bd88f'],
-     ['cl', 'Galaxy clusters', '#ff4040'], ['rm', 'redMaPPer clusters', '#ff9a3c'], ['std', 'Standard stars', '#e6e9ff']].forEach(function (L) { mkToggle(g.tog, L); });
-    g.togLb.rm.title = 'redMaPPer: 26,111 optical clusters in the SDSS area (triangles), with richness \u03bb and redshift; Rykoff et al. 2014, 2016. In wide views only the richest (all of them below 6\u00b0). ' +
-      'With the galaxy clusters on, one that is also an SZ, X-ray or Abell cluster is drawn only as that one, whose names include its redMaPPer name';
-    g.togLb.cl.title = 'Optical (Abell, ACO: diamonds), SZ and X-ray clusters (circles); in wide views only the most massive (all of them below 6\u00b0)';
+     ['cl', 'Galaxy clusters', '#ff4040'], ['std', 'Standard stars', '#e6e9ff']].forEach(function (L) { mkToggle(g.tog, L); });
+    g.togLb.cl.title = 'Optical (Abell, ACO: diamonds; redMaPPer, SDSS: orange triangles), SZ and X-ray clusters (circles); in wide views only the most massive, and the richest redMaPPer clusters (all of them below 6\u00b0). ' +
+      'A redMaPPer cluster that is also an SZ, X-ray or Abell cluster is drawn as that one, whose names include its redMaPPer name';
     // menus of the ticked sources: cluster catalogue, standard-star list (GRB and GW add theirs in _trUI)
     function srcMenu(name, aria) { var w = el('label', 'eus-gsr1', g.sub); el('span', '', w, name); var m = el('select', 'eus-gsel2', w); m.setAttribute('aria-label', aria); w.style.display = 'none'; m.addEventListener('change', function () { self._srcPick(g); }); return m; }
     g.clSel = srcMenu('Clusters', 'Cluster catalogue'); g.clSel.dataset.view = 'cluster-catalogue'; this._clMenu(g);
@@ -220,21 +219,18 @@
       });
       if (unit) el('span', 'eus-gfu', w, unit); return out;
     }
-    g.fcl = fltRow(g.clSel, 'Clusters without a known redshift or mass are left out when that filter is set (Abell and ACO have no masses)');
-    var fz = fltPair(g.fcl, 'z', 'z'), fm = fltPair(g.fcl, 'M500', 'M500', '\u00d710\u00b9\u2074 M\u2609');
+    g.fcl = fltRow(g.clSel, 'Clusters without a known redshift, mass or richness are left out when that filter is set (Abell, ACO and redMaPPer have no masses, only redMaPPer has a richness \u03bb); redMaPPer z: spectroscopic where known, else z\u03bb');
+    var fz = fltPair(g.fcl, 'z', 'z'), fm = fltPair(g.fcl, 'M500', 'M500', '\u00d710\u00b9\u2074 M\u2609'), fl = fltPair(g.fcl, '\u03bb', 'Richness lambda', 'redMaPPer');
     g.clCnt = el('div', 'eus-gcln'); g.fcl.parentNode.insertBefore(g.clCnt, g.fcl.nextSibling); g.clCnt.style.display = 'none';
-    g.frm = el('div', 'eus-gfr'); g.sub.insertBefore(g.frm, g.clCnt.nextSibling); el('span', 'eus-gfn', g.frm, 'redMaPPer'); g.frm.title = 'Redshift (spectroscopic where known, else z\u03bb) and richness \u03bb of the redMaPPer clusters';
-    var frz = fltPair(g.frm, 'z', 'redMaPPer z'), frl = fltPair(g.frm, '\u03bb', 'Richness lambda');
-    g.rmCnt = el('div', 'eus-gcln'); g.frm.parentNode.insertBefore(g.rmCnt, g.frm.nextSibling); g.rmCnt.style.display = 'none';
-    g.fst = fltRow(g.stdSel, 'Magnitude as given in the star list'); var fs = fltPair(g.fst, 'mag', 'Magnitude'), fAll = fz.concat(fm, fs, frz, frl);
-    var fclr = [fz.concat(fm), fs, frz.concat(frl)].map(function (set) {                                        // a clear button per source, shown when one of its boxes is filled
+    g.fst = fltRow(g.stdSel, 'Magnitude as given in the star list'); var fs = fltPair(g.fst, 'mag', 'Magnitude'), fAll = fz.concat(fm, fs, fl);
+    var fclr = [fz.concat(fm, fl), fs].map(function (set) {                                        // a clear button per source, shown when one of its boxes is filled
       var b = el('button', 'eus-gdesel', set[0].parentNode, 'Clear'); b.type = 'button'; b.title = 'Clear this filter';
       b.addEventListener('click', function () { set.forEach(function (i) { i.value = ''; }); readFlt(); }); b._set = set; b.style.visibility = 'hidden'; return b;
     });
     var fT = 0;
     function readFlt() {
       var n = fAll.map(function (i) { var t = i.value.trim().replace(',', '.').replace('\u2212', '-'), v = t === '' ? NaN : +t; i.classList.toggle('eus-gbad', t !== '' && !isFinite(v)); return isFinite(v) ? v : null; });
-      g.flt = n.every(function (v) { return v === null; }) ? null : { zmin: n[0], zmax: n[1], mmin: n[2], mmax: n[3], smin: n[4], smax: n[5], rzmin: n[6], rzmax: n[7], lmin: n[8], lmax: n[9] };
+      g.flt = n.every(function (v) { return v === null; }) ? null : { zmin: n[0], zmax: n[1], mmin: n[2], mmax: n[3], smin: n[4], smax: n[5], lmin: n[6], lmax: n[7] };
       fclr.forEach(function (b) { b.style.visibility = b._set.some(function (i) { return i.value; }) ? '' : 'hidden'; }); self._srcPick(g);
     }
     fAll.forEach(function (i) { i.addEventListener('input', function () { clearTimeout(fT); fT = setTimeout(readFlt, 250); }); });
@@ -773,12 +769,12 @@
   // is the object shown? cluster catalogue / star list chosen under Sources, and the filters; noCat: filters only
   P._srcKeep = function (g, grp, o, noCat) {
     var f = g.flt;
-    if (!g.layers[grp === 'sz' ? 'cl' : grp]) return true;                                     // source not ticked: its menu and filters are hidden and off
+    if (!g.layers[grp === 'sz' || grp === 'rm' ? 'cl' : grp]) return true;                                     // source not ticked: its menu and filters are hidden and off
     if (grp === 'std') { var v = noCat ? '' : g.stdSel.value; return (!v || o[0].slice(-v.length - 2) === '(' + v + ')') && (!f || within(o[3], f.smin, f.smax)); }
-    if (grp === 'rm') return !f || within(o[10], f.rzmin, f.rzmax) && within(o[13], f.lmin, f.lmax);
-    if (grp !== 'cl' && grp !== 'sz') return true;
-    if (f && !(within(o[10], f.zmin, f.zmax) && within(o[11], f.mmin, f.mmax))) return false;
+    if (grp !== 'cl' && grp !== 'sz' && grp !== 'rm') return true;
+    if (f && !(within(o[10], f.zmin, f.zmax) && within(o[11], f.mmin, f.mmax) && within(grp === 'rm' ? o[13] : null, f.lmin, f.lmax))) return false;
     var c = noCat ? '' : g.clSel.value; if (!c) return true;
+    if (c === 'rm' || grp === 'rm') return c === 'rm' && grp === 'rm';
     if (c === 'opt') return grp === 'cl';
     if (c === 'abell' || c === 'aco') return grp === 'cl' && (parseInt(o[0].slice(4), 10) <= 2712) === (c === 'abell');      // Abell (1958): 1-2712; ACO (1989) adds 2713-4076 and the supplement S
     var i = (g.cats || []).indexOf(c); return i >= 0 && !!((o[12] >> i) & 1);
@@ -786,13 +782,13 @@
   P._clMenu = function (g) {                                                               // cluster catalogues, by kind; the SZ and X-ray ones as listed in the data file
     var S = g.clSel, cur = S.value, G = {}; S.textContent = ''; var o0 = el('option', '', S, 'All catalogues'); o0.value = '';
     function add(kind, val, name, title) { var p = G[kind]; if (!p) { p = G[kind] = el('optgroup', '', S); p.label = kind; } var o = el('option', '', p, name); o.value = val; if (title) o.title = title; }
-    add('Optical', 'opt', 'Abell + ACO'); add('Optical', 'abell', 'Abell', 'Abell (1958), numbers 1 to 2712'); add('Optical', 'aco', 'ACO', 'Abell, Corwin & Olowin (1989): southern clusters 2713 to 4076 and the supplement S');
+    add('Optical', 'opt', 'Abell + ACO'); add('Optical', 'abell', 'Abell', 'Abell (1958), numbers 1 to 2712'); add('Optical', 'aco', 'ACO', 'Abell, Corwin & Olowin (1989): southern clusters 2713 to 4076 and the supplement S'); add('Optical', 'rm', 'redMaPPer (SDSS)', 'redMaPPer, SDSS DR8 (Rykoff et al. 2014, 2016): 26,111 clusters with richness \u03bb');
     (g.cats && g.cats.length ? g.cats : Object.keys(CL_KIND)).forEach(function (c) { if (c !== 'ACO') add(CL_KIND[c] || 'Other', c, c); });
     S.value = cur; if (S.selectedIndex < 0) S.value = '';
   };
   P._srcSub = function (g) {                                                               // menus and filters of the ticked sources; without the tick neither has an effect (tile list)
     if (g.clSel) g.clSel.parentNode.style.display = g.layers.cl ? '' : 'none'; if (g.stdSel) g.stdSel.parentNode.style.display = g.layers.std ? '' : 'none';
-    if (g.fcl) { g.fcl.style.display = g.layers.cl ? '' : 'none'; g.fst.style.display = g.layers.std ? '' : 'none'; g.frm.style.display = g.layers.rm ? '' : 'none'; if (!g.layers.rm) g.rmCnt.style.display = 'none'; if (!g.layers.cl) g.clCnt.style.display = 'none'; }
+    if (g.fcl) { g.fcl.style.display = g.layers.cl ? '' : 'none'; g.fst.style.display = g.layers.std ? '' : 'none'; if (!g.layers.cl) g.clCnt.style.display = 'none'; }
     if (g.twRes && FILT[g.twRes.cls]) this._globeTilesList(g, g.twRes.cls);
   };
   // the lock of the sources: closed, a choice in their menus (a stream, a dwarf, a GW event) does not turn or zoom the globe; by hand it moves as always
@@ -1518,7 +1514,7 @@
         o[13] = r[5]; o[14] = r[6]; o[15] = r[3]; o[16] = r[4]; o[17] = r[7]; o[18] = r[8]; if (r[8]) nm.push(['WHL J' + r[8], r[1], r[2], 'rm']); return o;
       });
       self._globeMerge(g, { dso: { rm: objs }, names: nm }); g.rmOk = true; self._globeDraw();
-    }).catch(function () { g.rmOk = false; if (g.rmCnt) { g.rmCnt.textContent = 'redmapper.json could not be loaded'; g.rmCnt.style.display = ''; } }));
+    }).catch(function () { g.rmOk = false; self._globeDraw(); }));
   };
   // skyextra.json -> the globe: objects per group, the optional PGC blob, alias names, and per-object attributes (redshift, M500 [1e14 Msun], catalogue mask) at o[10..12]
   P._globeMerge = function (g, j) {
@@ -1621,7 +1617,7 @@
   };
   // ---- tiles that contain objects of one class
   var TW_EUCLID = { exp: 1, mis: 1 };                                                        // classes that only make sense for Euclid's tiles
-  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['clusters', 'Galaxy clusters', 'galaxy cluster'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['rm', 'redMaPPer clusters', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Minimum number of exposures', 'exposure depth'], ['mis', 'Other-mission footprints (those ticked)', 'footprint of another mission'], ['grb', 'GRBs', 'gamma-ray burst']];
+  var TW_CLASSES = [['pn', 'Planetary nebulae', 'planetary nebula'], ['clusters', 'Galaxy clusters', 'galaxy cluster'], ['cl', 'Galaxy clusters (Abell/ACO)', 'galaxy cluster'], ['gc', 'Globular clusters', 'globular cluster'], ['nb', 'Galactic nebulae', 'galactic nebula'], ['gal', 'Galaxies (to mag 14)', 'galaxy'], ['hcg', 'Hickson compact groups', 'Hickson compact group'], ['arp', 'Arp galaxies', 'Arp galaxy'], ['sz', 'SZ / X-ray clusters', 'SZ / X-ray cluster'], ['std', 'Standard stars', 'standard star'], ['r-hlwas_wide', 'Roman HLWAS wide', 'Roman HLWAS wide pointing'], ['r-hlwas_medium', 'Roman HLWAS medium', 'Roman HLWAS medium pointing'], ['r-hlwas_deep', 'Roman HLWAS deep', 'Roman HLWAS deep pointing'], ['r-hltds', 'Roman HLTDS', 'Roman HLTDS pointing'], ['r-gps', 'Roman Galactic Plane', 'Roman Galactic Plane pointing'], ['r-gbtds', 'Roman Galactic Bulge TDS', 'Roman bulge pointing'], ['exp', 'Minimum number of exposures', 'exposure depth'], ['mis', 'Other-mission footprints (those ticked)', 'footprint of another mission'], ['grb', 'GRBs', 'gamma-ray burst']];
   // -> [{ id, parents: [survey, ...], n, names: [first objects], ra, dec, t, k }] sorted as in _relFilter; the footprint polygons are tested, with a declination-band index
   // releases the list covers: up to the highest ticked one (DR2 contains DR1, ...); DR1 when none is ticked
   P._relRange = function (g) {
@@ -1643,10 +1639,11 @@
   };
   // the objects of a class, with the catalogue and the filters chosen under Sources
   P._twObjs = function (g, grp, maglim) {
-    var self = this, D = g.sky.dso, isSz = grp === 'clusters' ? new Set(D.sz || []) : null;
-    return (isSz ? (D.cl || []).concat(D.sz || []) : grp === 'mis' ? this._misObjs(g) : grp === 'grb' ? this._trObjs(g) : /^r-/.test(grp) ? [] : D[grp] || []).filter(function (o) {
+    var self = this, D = g.sky.dso, isSz = grp === 'clusters' ? new Map() : null;
+    if (isSz) ['cl', 'sz', 'rm'].forEach(function (k) { (D[k] || []).forEach(function (o) { isSz.set(o, k); }); });
+    return (isSz ? Array.from(isSz.keys()) : grp === 'mis' ? this._misObjs(g) : grp === 'grb' ? this._trObjs(g) : /^r-/.test(grp) ? [] : D[grp] || []).filter(function (o) {
       if (grp === 'gal' && (o[3] === null || o[3] > maglim)) return false;
-      return !FILT[grp] || self._srcKeep(g, isSz ? (isSz.has(o) ? 'sz' : 'cl') : grp, o, grp === 'cl' || grp === 'sz');
+      return !FILT[grp] || self._srcKeep(g, isSz ? isSz.get(o) : grp, o, grp === 'cl' || grp === 'sz');
     });
   };
   P._tilesWith = function (g, grp, maglim) {
@@ -1704,7 +1701,7 @@
       var t0 = Date.now();
       (function wait() {
         var g = self._gd;
-        if (g && g.sky) return (grp === 'exp' ? self._depthLoad(g) : /^r-/.test(grp) ? self._romanLoad(g) : grp === 'rm' ? self._rmLoad(g) : self._globeExtra(g)).then(function () {
+        if (g && g.sky) return (grp === 'exp' ? self._depthLoad(g) : /^r-/.test(grp) ? self._romanLoad(g) : grp === 'clusters' ? self._rmLoad(g) : self._globeExtra(g)).then(function () {
           resolve(self._tilesWith(g, grp, maglim === undefined ? 14 : maglim).map(function (r) { return { id: r.id, parents: r.parents, n: r.n, names: r.names, objs: r.objs, ra: r.ra, dec: r.dec }; }));
         });
         if (Date.now() - t0 > 15000) return reject(new Error('Sky map data not available'));
@@ -1742,7 +1739,7 @@
     if (g.twNew === k) return; g.twNew = k; clearTimeout(g.twT); g.twT = setTimeout(function () { g.twT = 0; g.twNew = null; if (g.twRes) self._globeTilesList(g, g.twRes.cls); }, 400);      // not while the date is playing
   };
   P._twLoad = function (g, grp) {                                                            // the data of the ticked telescopes and of the class; a telescope that fails is left out
-    var self = this, on = this._twOn(g), W = [grp === 'exp' ? this._depthLoad(g) : grp === 'rm' ? this._rmLoad(g) : this._globeExtra(g)]; if (/^r-/.test(grp) || on.indexOf('roman') >= 0) W.push(this._romanLoad(g)); if (grp === 'grb') W.push(this._trLoad(g));
+    var self = this, on = this._twOn(g), W = [grp === 'exp' ? this._depthLoad(g) : grp === 'clusters' ? this._rmLoad(g) : this._globeExtra(g)]; if (/^r-/.test(grp) || on.indexOf('roman') >= 0) W.push(this._romanLoad(g)); if (grp === 'grb') W.push(this._trLoad(g));
     on.forEach(function (m) { if (m === 'spherex') { self._sphLoad(g); W.push(g.sphP); } else if (MIS_COL[m]) W.push(Promise.resolve(self._misLoad(g, m)).then(function () { return self._misOutl(g, m); })); });
     return Promise.all(W);
   };
@@ -1993,7 +1990,7 @@
     var overD = onDepth(g);
     function drawDso() {
       if (!sky.dso) return;
-      var clCount = {}, clDrawn = new Set(), trackCl = g.layers.rm && g.layers.cl;
+      var clCount = {}, clDrawn = new Set(), trackCl = !!g.layers.cl;
       var host = self0, mlim = fov > 100 ? 9 : fov > 50 ? 11 : fov > 25 ? 12.5 : 99, lab = fov < 10;
       var v0 = PJ.cull.v[0], v1 = PJ.cull.v[1], v2 = PJ.cull.v[2], vmin = PJ.cull.cos;     // view centre (equatorial); cosine of the angular radius of the canvas
       ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.lineWidth = 1;
@@ -2009,7 +2006,7 @@
        ['rm', '#ff9a3c', function (x, y) { ctx.moveTo(x, y - 5.5); ctx.lineTo(x + 5, y + 3.5); ctx.lineTo(x - 5, y + 3.5); ctx.lineTo(x, y - 5.5); }]].forEach(function (G) {
         if (G[0] === 'rm' && g.layers.rm && !g.rmP && g.sky) host._rmLoad(g);
         if (!g.layers[G[0]] || !sky.dso[G[0]]) return;
-        var lk = G[0] === 'rm' && g.layers.cl ? rmLinks(g) : null;                               // with the galaxy clusters on: a redMaPPer cluster drawn as its SZ / Abell cluster
+        var lk = G[0] === 'rm' ? rmLinks(g) : null;                                              // a redMaPPer cluster that is also an SZ / Abell cluster: drawn as that one
         var nomag = !!NOMAG[G[0]], flt = !!FILT[G[0]];
         var isCl = G[0] === 'cl' || G[0] === 'sz' || G[0] === 'rm', bud = isCl ? clBudget(fov) * (G[0] === 'cl' ? 0.5 : 1) : Infinity, nd = 0, nv = 0;   // clusters: the most massive (richest) first, up to a budget
         var gc = overD ? bright(G[1]) : G[1]; ctx.strokeStyle = gc; ctx.fillStyle = gc; ctx.beginPath(); var names = [], arr = bud < Infinity ? clRanked(g, G[0]) : sky.dso[G[0]];
@@ -2032,9 +2029,10 @@
       });
       if (!g.ro && g.clCnt) {                                                                  // on screen: how many clusters are left out
         var a = (clCount.sz || [0, 0])[0] + (clCount.cl || [0, 0])[0], b = (clCount.sz || [0, 0])[1] + (clCount.cl || [0, 0])[1];
-        g.clCnt.textContent = a < b ? 'Showing the ' + a.toLocaleString('en') + ' most massive of ' + b.toLocaleString('en') + ' clusters in view; zoom in or filter for more' : '';
-        g.clCnt.style.display = a < b && g.layers.cl ? '' : 'none';
-        var rc = clCount.rm; if (rc || g.rmOk !== false) { g.rmCnt.textContent = rc && rc[0] < rc[1] ? 'Showing the ' + rc[0].toLocaleString('en') + ' richest of ' + rc[1].toLocaleString('en') + ' redMaPPer clusters in view; zoom in or filter for more' : ''; g.rmCnt.style.display = rc && rc[0] < rc[1] && g.layers.rm ? '' : 'none'; }
+        var rc = clCount.rm || [0, 0], T = [], fm = function (v) { return v.toLocaleString('en'); };
+        if (a < b) T.push('the ' + fm(a) + ' most massive of ' + fm(b) + ' clusters'); if (rc[0] < rc[1]) T.push('the ' + fm(rc[0]) + ' richest of ' + fm(rc[1]) + ' redMaPPer clusters');
+        g.clCnt.textContent = T.length ? 'Showing ' + T.join(' and ') + ' in view; zoom in or filter for more' : g.rmOk === false ? 'redmapper.json could not be loaded' : '';
+        g.clCnt.style.display = g.clCnt.textContent && g.layers.cl ? '' : 'none';
       }
     }
     // constellations
@@ -3960,7 +3958,7 @@
     this._legHere(g); this._globeDraw();
   };
   P.setLayer = function (name, on) {
-    if (name === 'sz') name = 'cl';                                                          // SZ / X-ray clusters: part of the galaxy clusters
+    if (name === 'sz' || name === 'rm') name = 'cl';                                                          // SZ / X-ray clusters: part of the galaxy clusters
     if (name === 'con') name = 'stars';
     var g = this._gd, cb = g.root.querySelector('input[data-layer="' + name + '"]');
     if (!cb) throw new Error("Unknown layer '" + name + "'");
