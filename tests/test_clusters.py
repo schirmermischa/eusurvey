@@ -39,3 +39,18 @@ def test_merge():
     al = [n[0] for n in names if n[1] == 3.5727]
     assert set(al) == {'1eRASS J001418.9-302250', 'MCXC J0014.3-3023', 'RXC J0014.3-3023', 'ACO 2744'}
     assert all(n[3] == 'sz' for n in names)
+
+
+def test_read_tsv_and_optical_names():
+    from eusurvey.clusters import optical_names, read_tsv
+    text = ('#comment\nName\tRAJ2000\tDEJ2000\tzlambda\tzspec\n \tdeg\tdeg\t \t \n----\t----\t----\t----\t----\n'
+            'RMJ001418.0-302300.0\t3.575\t-30.3833\t0.30\t\nRMJ100000.0+100000.0\t150.0\t10.0\t0.5\t0.52\n')
+    rows = read_tsv(text, ['Name', 'RAJ2000', 'DEJ2000', 'zlambda', 'zspec'])
+    assert [r[0] for r in rows] == ['RMJ001418.0-302300.0', 'RMJ100000.0+100000.0']
+    cat = [(r[0], float(r[1]), float(r[2]), float(r[4] or r[3])) for r in rows]
+    ren = lambda n: 'RM J' + n[3:]
+    ours = [('sz', 'J0014-3022', 3.5727, -30.3831, 0.307),          # 0.15' away, z agrees
+            ('cl', 'ACO 1', 150.02, 10.0, 0.2),                       # 1.2' away, z disagrees
+            ('cl', 'ACO 2', 150.0, 10.02, None)]                      # 1.2' away, no z: more than 1'
+    assert optical_names(ours, cat, ren) == [['RM J001418.0-302300.0', 3.5727, -30.3831, 'sz']]
+

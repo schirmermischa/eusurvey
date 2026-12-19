@@ -116,6 +116,11 @@ A106), from VizieR (CDS, Strasbourg); MCXC (Piffaretti et al. 2011, A&A 534, A10
 it contains (Ebeling et al. 2007, 2010), from HEASARC (table mcxc). Clusters within 2 arcmin of each other are merged; the viewer
 links an SZ / X-ray cluster to an Abell / ACO cluster by MCXC's Abell names, else by position (within 3', redshifts agreeing).
 
+More names for these clusters (`eusurvey clusters`): redMaPPer SDSS DR8 (Rykoff et al.
+2014, ApJ 785, 104; Rykoff et al. 2016, ApJS 224, 1; VizieR J/ApJS/224/1) and WHL (Wen, Han & Liu 2012, ApJS 199, 34; VizieR
+J/ApJS/199/34), from VizieR (CDS, Strasbourg; fetched from its mirror at the Harvard-Smithsonian CfA). A cluster takes the name of the
+nearest redMaPPer or WHL cluster within 1.5 arcmin when the redshifts agree (5 % of 1 + z), within 1 arcmin when one is unknown.
+
 ## Standard stars (skyextra.json, group "std")
 
 HST CALSPEC standards (Bohlin, Gordon & Tremblay 2014, PASP 126, 711; https://www.stsci.edu/hst/instrumentation/reference-data-for-calibration-and-tools/astronomical-catalogs/calspec),

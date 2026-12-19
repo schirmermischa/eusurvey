@@ -13,6 +13,12 @@ The catalogues are merged as in EuZoom: the same cluster within 2 arcmin (friend
 first catalogue in the order SPT-SZ, SPT-ECS, ACT, PSZ2, MCXC, eRASS1, MACS that has them; the other names are kept as search aliases at
 the cluster's position (group "sz"). Abell numbers in MCXC ("A2744", "S0405") are written as the optical layer has them ("ACO 2744",
 "ACO S 405"), so the viewer finds the optical cluster by name.
+
+Optical cluster catalogues give more names (not more clusters): redMaPPer SDSS DR8 (Rykoff et al. 2014, 2016; VizieR J/ApJS/224/1) and
+WHL (Wen, Han & Liu 2012; VizieR J/ApJS/199/34), from a VizieR site (the CfA mirror first: the CDS site itself was down in December 2026).
+Each of our clusters (SZ / X-ray and Abell / ACO) takes the name of the nearest one within 1.5 arcmin when both redshifts agree
+(5 % of 1 + z), within 1 arcmin when one is unknown; by chance (positions shifted by 0.5 deg) about 1 % and 2 % of the matches.
+The tables are kept in data/raw/ (redmapper_dr8.tsv, whl12.tsv) and fetched only when missing.
 """
 import csv
 import json
@@ -23,6 +29,12 @@ import re
 CATS = ['ACO', 'SPT-SZ', 'SPT-ECS', 'PSZ2', 'ACT', 'MCXC', 'MACS', 'eRASS1']     # bit i of a cluster's catalogue mask = CATS[i] (as the viewer expects)
 PRIORITY = ['SPT-SZ', 'SPT-ECS', 'ACT', 'PSZ2', 'MCXC', 'eRASS1', 'MACS']
 MERGE_ARCSEC = 120
+VIZIER = ['https://vizier.cfa.harvard.edu', 'http://vizieridia.saao.ac.za', 'http://vizier.idia.ac.za', 'https://vizier.cds.unistra.fr']
+OPTICAL = [('redMaPPer', 'J/ApJS/224/1/cat_dr8', 'redmapper_dr8.tsv', ['Name', 'RAJ2000', 'DEJ2000', 'zlambda', 'zspec'], lambda n: 'RM J' + n[3:] if n.startswith('RMJ') else n),
+           ('WHL', 'J/ApJS/199/34/table1', 'whl12.tsv', ['WHL', 'RAJ2000', 'DEJ2000', 'zph', 'zsp'], lambda n: 'WHL ' + n)]
+OPT_PREFIX = ('RM J', 'WHL J')
+OPT_R, OPT_R_NOZ, OPT_DZ = 1.5, 1.0, 0.05
+CREDIT_OPT = ('names from redMaPPer SDSS DR8 (Rykoff et al. 2014, ApJ 785, 104; 2016, ApJS 224, 1) and WHL (Wen, Han & Liu 2012, ApJS 199, 34), from VizieR (CDS)')
 CREDIT = ('SZ and X-ray clusters: SPT-SZ (Bleem et al. 2015, ApJS 216, 27), SPT-ECS (Bleem et al. 2020, ApJS 247, 25), PSZ2 (Planck Collaboration '
           '2016, A&A 594, A27), ACT DR5 (Hilton et al. 2021, ApJS 253, 3), eRASS1 (Bulbul et al. 2024, A&A 685, A106), from VizieR (CDS); '
           'MCXC (Piffaretti et al. 2011, A&A 534, A109) and its MACS clusters, from HEASARC')
@@ -138,6 +150,70 @@ def fetch_mcxc(log=print):
     return rows, alias
 
 
+def fetch_vizier(source, cols, path, log=print):
+    """A VizieR table as tab-separated text (the first site that answers); kept at path, fetched only when it is missing."""
+    import urllib.parse
+    import urllib.request
+    if os.path.exists(path) and os.path.getsize(path) > 1000:
+        t = open(path).read()
+        head = next((l for l in t.splitlines() if l.strip() and not l.startswith('#')), '').split('\t')
+        if all(c in head for c in cols):
+            return t
+        log('  %s: columns missing, fetching again' % path)
+    q = '/viz-bin/asu-tsv?' + urllib.parse.urlencode({'-source': source, '-out': ','.join(cols), '-out.max': 'unlimited', '-oc.form': 'd'})
+    last = None
+    for base in VIZIER:
+        try:
+            t = urllib.request.urlopen(urllib.request.Request(base + q, headers={'User-Agent': 'eusurvey (sky viewer)'}), timeout=300).read().decode('utf-8', 'replace')
+            if '\t' not in t[:5000] or 'Page unavailable' in t[:5000]:
+                raise ValueError('not a table')
+            log('  %s from %s' % (source, base))
+            os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+            open(path, 'w').write(t)
+            return t
+        except Exception as e:                                   # noqa: BLE001 (network: the next site)
+            last = e
+            log('  %s: %s' % (base, str(e)[:100]))
+    raise RuntimeError('no VizieR site answered for %s: %s' % (source, last))
+
+
+def read_tsv(text, cols):
+    """VizieR asu-tsv -> rows of the given columns (strings); the header line, units and dashes skipped"""
+    L = [l.rstrip('\n').split('\t') for l in text.splitlines() if l.strip() and not l.startswith('#')]
+    if not L:
+        return []
+    ix = [L[0].index(c) for c in cols]
+    return [[x[i].strip() if i < len(x) else '' for i in ix] for x in L[1:] if not set(x[0]) <= set('- ') and x[ix[1]].strip()[:1] not in ('d', '')]
+
+
+def optical_names(ours, cat, rename):
+    """ours: [(group, name, ra, dec, z)], cat: [(name, ra, dec, z)] -> [[new name, ra, dec, group]]: per cluster of ours the nearest of cat
+    within OPT_R arcmin with redshifts agreeing, within OPT_R_NOZ when one is unknown."""
+    import numpy as np
+    from scipy.spatial import cKDTree
+    if not ours or not cat:
+        return []
+    vec = lambda ra, de: np.c_[np.cos(np.radians(de)) * np.cos(np.radians(ra)), np.cos(np.radians(de)) * np.sin(np.radians(ra)), np.sin(np.radians(de))]
+    T = cKDTree(vec(np.array([c[1] for c in cat], float), np.array([c[2] for c in cat], float)))
+    ch = 2 * math.sin(math.radians(OPT_R / 60) / 2)
+    out = []
+    for (grp, _, ra, dec, z), nb in zip(ours, T.query_ball_point(vec(np.array([o[2] for o in ours], float), np.array([o[3] for o in ours], float)), ch)):
+        best, bd = None, 9.0
+        for j in nb:
+            c = cat[j]
+            d = math.degrees(math.acos(max(-1.0, min(1.0, math.sin(math.radians(dec)) * math.sin(math.radians(c[2])) + math.cos(math.radians(dec)) * math.cos(math.radians(c[2])) * math.cos(math.radians(ra - c[1])))))) * 60
+            if z and c[3]:
+                if abs(z - c[3]) > OPT_DZ * (1 + z):
+                    continue
+            elif d > OPT_R_NOZ:
+                continue
+            if d < bd:
+                best, bd = c, d
+        if best:
+            out.append([rename(best[0]), ra, dec, grp])
+    return out
+
+
 def update(skyextra, table, log=print):
     """Replace the sz group of skyextra.json (objects, attributes, aliases) by the merge of `table` and MCXC; everything else stays."""
     rows = read_csv(table)
@@ -145,12 +221,30 @@ def update(skyextra, table, log=print):
     objs, attr, names = merge(rows + mrows, alias)
     d = json.load(open(skyextra))
     old = len(d['dso'].get('sz', []))
+    az = lambda grp, n: ((attr if grp == 'sz' else d.get('attr', {}).get('cl', {})).get(n) or [None])[0]
+    ours = [('sz', o[0], o[1], o[2], az('sz', o[0])) for o in objs] + [('cl', o[0], o[1], o[2], az('cl', o[0])) for o in d['dso'].get('cl', [])]
+    raw = os.path.dirname(os.path.abspath(table))
+    opt = []
+    for key, src, fn, cols, rename in OPTICAL:
+        try:
+            rows_ = read_tsv(fetch_vizier(src, cols, os.path.join(raw, fn), log), cols)
+        except Exception as e:                                       # noqa: BLE001 (keep going without these names)
+            log('  %s: %s' % (key, e))
+            continue
+        cat = [(r[0], float(r[1]), float(r[2]), _num(r[4]) or _num(r[3])) for r in rows_ if r[0]]
+        n = optical_names(ours, cat, rename)
+        log('  %s: %d clusters, names for %d of ours (%d SZ / X-ray, %d Abell / ACO)' % (key, len(cat), len(n), sum(x[3] == 'sz' for x in n), sum(x[3] == 'cl' for x in n)))
+        opt += n
+    names = names + opt
     d['dso']['sz'] = objs
     d.setdefault('attr', {})['sz'] = attr
-    d['names'] = [n for n in d.get('names', []) if not (len(n) > 3 and n[3] == 'sz')] + names
+    d['names'] = [n for n in d.get('names', []) if not (len(n) > 3 and (n[3] == 'sz' or n[3] == 'cl' and n[0].startswith(OPT_PREFIX)))] + names
     d['cats'] = CATS
-    if CREDIT not in d.get('credit', ''):
-        d['credit'] = re.sub(r'\s*$', ' ', d.get('credit', '')) + CREDIT + '.'
+    for c in (CREDIT, CREDIT_OPT):
+        c = c[0].upper() + c[1:] + '.'
+        d['credit'] = d.get('credit', '').replace(' ' + c, '').replace(c, '').strip()                # once, at the end
+        if c.startswith('SZ') or opt:
+            d['credit'] = (d['credit'] + ' ' + c).strip()
     tmp = skyextra + '.tmp'
     with open(tmp, 'w') as f:
         json.dump(d, f, separators=(',', ':'))

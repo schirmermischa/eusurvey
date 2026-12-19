@@ -686,8 +686,8 @@
   // ---- the names of a galaxy cluster. skyextra.json has the optical clusters (group cl: 'ACO 2744', 'ACO S 1063') apart from the SZ / X-ray clusters (group sz: one
   // name per cluster, the others as aliases at the same position; SPT and ACT names without their prefix). An SZ / X-ray cluster and an Abell / ACO cluster are taken
   // to be the same within 3' when both redshifts agree (2 % of 1 + z), within 2' when one is unknown (by chance: about 3 % and 1.5 % of the pairs).
-  // Shown first: Abell (numbers to 2712), ACO, then MACS, PSZ2, SPT, ACT, MCXC, eRASS1.
-  var CL_ORDER = [/^Abell /, /^ACO /, /^MACS/, /^PSZ2/, /^SPT/, /^ACT/, /^MCXC/, /^RXC/, /^1eRASS/];
+  // Shown first: Abell, ACO, then MACS, PSZ2, SPT, ACT, MCXC, RXC, eRASS1, redMaPPer, WHL.
+  var CL_ORDER = [/^Abell /, /^ACO /, /^MACS/, /^PSZ2/, /^SPT/, /^ACT/, /^MCXC/, /^RXC/, /^1eRASS/, /^RM J/, /^WHL /];
   function clFull(n) {                                                                     // the designations of a name: Abell clusters under both names (Abell: the usual one; ACO: the catalogue's)
     var m = /^ACO (S )?(\d+)$/.exec(n);
     if (m) return m[1] ? ['Abell S' + m[2], 'ACO S' + m[2]] : ['Abell ' + m[2], 'ACO ' + m[2]];
