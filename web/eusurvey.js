@@ -437,6 +437,9 @@
     var PJ = g.P, st = g.ro ? (GI ? Math.max(1, Math.min(2, 360 / GI.w * D2R * R * rk)) : 2) / rk : GI ? Math.max(g.fast ? 4 : 2, Math.min(4, Math.round(360 / GI.w * D2R * R))) : (g.fast ? 6 : 3), sw = Math.ceil(w / st), sh = Math.ceil(h / st);      // offline: a sample per pixel of the frame (smooth maps: per 2)
     var BC = g.ro && g.ro.bgc, CK = BC && JSON.stringify([g.st, g.st2, g.mode, g.frame, g.link, PJ.x0, w, h, st, bk, GI && GI.w, !!m, useEcl, useMc, !!useEbv]);   // movie: the same view in every frame
     if (BC && BC[CK]) { ctx.imageSmoothingEnabled = true; ctx.drawImage(BC[CK], 0, 0, sw * st, sh * st); return; }
+    var GV = g.ro && g.ro.gpu ? mwGpu(g, PJ, st, sw, sh, GI, m, useEcl, useMc, useEbv ? E : null) : null;          // movie, drawn on the GPU (fails: on the CPU, below)
+    if (GV) { if (g.ro) g.ro.gpuOn = true; if (BC) { var gc = document.createElement('canvas'); gc.width = sw; gc.height = sh; gc.getContext('2d').drawImage(GV, 0, 0); BC[CK] = gc; }
+      ctx.imageSmoothingEnabled = true; ctx.drawImage(GV, 0, 0, sw * st, sh * st); GV.close(); return; }
     var cv = g.mwCv || (g.mwCv = document.createElement('canvas'));
     if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; g.mwId = cv.getContext('2d').createImageData(sw, sh); }
     var id = g.mwId, d = id.data; d.fill(0); var W = m ? m.w : 0, H = m ? m.h : 0, bmax = m ? m.bmax * D2R : 0;
@@ -491,6 +494,144 @@
     if (BC) { var cc = document.createElement('canvas'); cc.width = sw; cc.height = sh; cc.getContext('2d').drawImage(cv, 0, 0); BC[CK] = cc; }   // BC, not C: the loop of the Magellanic Clouds has a C of its own
     ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st);
   };
+  // ---- GPU (WebGL2) drawing of the per-pixel sky maps for movies (option in the movie dialog): the same samples, layers and colours as the loop in _globeMW,
+  // computed per pixel in a fragment shader; the result is drawn onto the frame like the CPU's raster, so everything else is drawn as before. Fails: null, the CPU draws
+  var MWG = { cv: null, gl: null, err: null, tx: typeof WeakMap !== 'undefined' ? new WeakMap() : null };
+  var MWG_FS = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n' +
+    'uniform vec2 uWH; uniform float uSt, uCx, uCy, uHy, uR, uX0, uX1, uBmax, uMwW, uMwH, uEw, uEh; uniform int uHam, uGi, uMw, uEbv, uEcl, uMc; uniform mat3 uB;\n' +
+    'uniform sampler2D tGi, tMw, tE, tLut; uniform vec4 uCl[2]; uniform vec3 uClV[2]; uniform vec4 uCc[4];\n' +
+    'out vec4 o; vec4 A; const float TP = 6.283185307, PI = 3.1415927;\n' +
+    'void lay(vec3 c, float a) { if (a <= 0.002) return; float na = a + A.a * (1.0 - a); A.rgb = (c * a + A.rgb * A.a * (1.0 - a)) / na; A.a = na; }\n' +
+    'float r8(sampler2D t, int u, int v) { return floor(texelFetch(t, ivec2(u, v), 0).r * 255.0 + 0.5); }\n' +
+    'void main() {\n' +
+    ' float px = gl_FragCoord.x * uSt, py = (uWH.y - gl_FragCoord.y) * uSt; o = vec4(0.0); A = vec4(0.0); if (px < uX0 || px >= uX1) return; vec3 v;\n' +
+    ' if (uHam == 1) { float X = (uCx - px) / uR, Y = (uCy + uHy - py) / uR; if (X * X / 8.0 + Y * Y / 2.0 > 1.0) return;\n' +
+    '  float z = sqrt(max(0.0, 1.0 - X * X / 16.0 - Y * Y / 4.0)), dl = 2.0 * atan(z * X, 2.0 * (2.0 * z * z - 1.0)), sb = clamp(z * Y, -1.0, 1.0), cb = sqrt(1.0 - sb * sb);\n' +
+    '  v = uB * vec3(cb * cos(dl), cb * sin(dl), sb); }\n' +
+    ' else { float xs = (uCx - px) / uR, ys = (uCy - py) / uR, r2 = xs * xs + ys * ys; if (r2 >= 1.0) return; v = uB * vec3(sqrt(1.0 - r2), xs, ys); }\n' +
+    ' float x = v.x, y = v.y, z = v.z;\n' +
+    ' float b = asin(clamp(-0.8676661490 * x - 0.1980763734 * y + 0.4559837762 * z, -1.0, 1.0)), l = atan(0.4941094279 * x - 0.4448296300 * y + 0.7469822445 * z, -0.0548755604 * x - 0.8734370902 * y - 0.4838350155 * z); if (l < 0.0) l += TP;\n' +
+    ' if (uGi == 1) { A = vec4(texture(tGi, vec2(0.5 - l / TP, (1.5707963 - b) / PI)).rgb * 255.0, 1.0); }\n' +
+    ' if (uEbv == 1) { int W = int(uEw), H = int(uEh); float eu = l / TP * uEw - 0.5, ev = (1.5707963 - b) / PI * uEh - 0.5, fu = eu - floor(eu), fv = ev - floor(ev); int u0 = int(floor(eu)), v0 = int(floor(ev));\n' +
+    '  int u1 = (u0 + 1 + W) % W; u0 = (u0 + W) % W; int v1 = min(H - 1, max(0, v0 + 1)); v0 = max(0, min(H - 1, v0));\n' +
+    '  float ec = (r8(tE, u0, v0) * (1.0 - fu) + r8(tE, u1, v0) * fu) * (1.0 - fv) + (r8(tE, u0, v1) * (1.0 - fu) + r8(tE, u1, v1) * fu) * fv; vec4 L = texelFetch(tLut, ivec2(int(clamp(floor(ec + 0.5), 0.0, 255.0)), 0), 0);\n' +
+    '  lay(floor(L.rgb * 255.0 + 0.5), L.a); }\n' +
+    ' if (uEcl == 1) { float be = degrees(asin(clamp(z * 0.9174820621 - y * 0.3977771559, -1.0, 1.0))) / ' + ECL_B0.toFixed(4) + '; lay(vec3(128.0, 165.0, 230.0), ' + ECL_ALPHA.toFixed(4) + ' * pow(1.0 + be * be, -' + ECL_P.toFixed(4) + ')); }\n' +
+    ' if (uMw == 1) { float m = 0.0; if (b > -uBmax && b < uBmax) { int W = int(uMwW), H = int(uMwH); float u = l / TP * uMwW - 0.5, vv = (uBmax - b) / (2.0 * uBmax) * uMwH - 0.5, fu = u - floor(u), fv = vv - floor(vv);\n' +
+    '  int u0 = int(floor(u)), v0 = int(floor(vv)), u1 = (u0 + 1 + W) % W; u0 = (u0 + W) % W; int v1 = min(H - 1, v0 + 1); v0 = max(0, v0);\n' +
+    '  m = (r8(tMw, u0, v0) * (1.0 - fu) + r8(tMw, u1, v0) * fu) * (1.0 - fv) + (r8(tMw, u0, v1) * (1.0 - fu) + r8(tMw, u1, v1) * fu) * fv; } lay(vec3(165.0, 175.0, 190.0), m / 510.0); }\n' +
+    ' if (uMc == 1) { float dec = asin(clamp(z, -1.0, 1.0)), ra = atan(y, x), cd = cos(dec); for (int q = 0; q < 2; q++) { if (dot(v, uClV[q]) < 0.9848) continue; vec4 M = uCl[q];\n' +
+    '  float dr = ra - M.x, den = M.y * sin(dec) + M.z * cd * cos(dr), xi = degrees(cd * sin(dr) / den), et = degrees((M.z * sin(dec) - M.y * cd * cos(dr)) / den), a = 0.0;\n' +
+    '  for (int k = 0; k < 2; k++) { if (float(k) >= M.w) break; vec4 C = uCc[q * 2 + k]; float pa = C.z, uu = xi * sin(pa) + et * cos(pa), vq = xi * cos(pa) - et * sin(pa); a += C.w * exp(-0.5 * (uu * uu / (C.x * C.x) + vq * vq / (C.y * C.y))); }\n' +
+    '  lay(vec3(216.0, 216.0, 232.0), min(0.6, a)); } }\n' +
+    ' o = vec4(A.rgb / 255.0 * A.a, A.a);\n' +                                                                          // premultiplied, as a canvas keeps it
+    '}\n';
+  function mwgInit() {
+    if (MWG.gl || MWG.err) return MWG.gl;
+    try {
+      if (typeof OffscreenCanvas === 'undefined') throw new Error('this browser has no OffscreenCanvas');
+      var cv = new OffscreenCanvas(16, 16), gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false, depth: false, alpha: true });     // each picture handed over as an ImageBitmap: a copy of its own
+      if (!gl) throw new Error('WebGL2 is not available in this browser');
+      var bf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      var pr = mwgProg(gl, MWG_FS); MWG.pr = pr; MWG.gwPr = mwgProg(gl, GWG_FS); gl.useProgram(pr);
+      var U = {}; ['uWH', 'uSt', 'uCx', 'uCy', 'uHy', 'uR', 'uX0', 'uX1', 'uBmax', 'uMwW', 'uMwH', 'uEw', 'uEh', 'uHam', 'uGi', 'uMw', 'uEbv', 'uEcl', 'uMc', 'uB', 'tGi', 'tMw', 'tE', 'tLut', 'uCl', 'uClV', 'uCc'].forEach(function (n) { U[n] = gl.getUniformLocation(pr, n); });
+      gl.uniform1i(U.tGi, 0); gl.uniform1i(U.tMw, 1); gl.uniform1i(U.tE, 2); gl.uniform1i(U.tLut, 3);
+      var cl = [], cv3 = [], cc = [];
+      CLOUDS.forEach(function (M, q) { cl.push(M.ra * D2R, M.sd, M.cd, M.c.length); cv3.push(M.v[0], M.v[1], M.v[2]); for (var k = 0; k < 2; k++) { var C = M.c[k] || [1, 1, 0, 0]; cc.push(C[0], C[1], C[2] * D2R, C[3]); } });
+      gl.uniform4fv(U.uCl, cl); gl.uniform3fv(U.uClV, cv3); gl.uniform4fv(U.uCc, cc);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      MWG.cv = cv; MWG.gl = gl; MWG.U = U; MWG.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      MWG.renderer = (function () { var e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); })();
+      cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); MWG.gl = null; MWG.err = 'the GPU context was lost'; });
+    } catch (e) { MWG.err = e.message || String(e); MWG.gl = null; }
+    return MWG.gl;
+  }
+  function mwgProg(gl, fs) {                                                                // a program: one triangle over the canvas, the fragment shader fs
+    function sh(t, src) { var s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s)); return s; }
+    var pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.bindAttribLocation(pr, 0, 'p'); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('program: ' + gl.getProgramInfoLog(pr));
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); return pr;
+  }
+  // GW maps of several events (as _gwHeatMany): the order-6 maps in an atlas (64 x 768 each: 12 faces of 64 x 64), per pixel HEALPix face and position, the largest of the faded values
+  var GWG_FS = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n' +
+    'uniform vec2 uWH; uniform float uSt, uCx, uCy, uHy, uR, uX0, uX1, uPeak; uniform int uHam, uN; uniform mat3 uB; uniform vec3 uCol; uniform sampler2D tA, tL;\n' +
+    'out vec4 o; const float PI = 3.14159265;\n' +
+    'float at(int s, int F, int x, int y) { return floor(texelFetch(tA, ivec2((s % 64) * 64 + x, (s / 64) * 768 + F * 64 + y), 0).r * 255.0 + 0.5); }\n' +
+    'void main() {\n' +
+    ' float px = gl_FragCoord.x * uSt, py = (uWH.y - gl_FragCoord.y) * uSt; o = vec4(0.0); if (px < uX0 || px >= uX1) return; vec3 v;\n' +
+    ' if (uHam == 1) { float X = (uCx - px) / uR, Y = (uCy + uHy - py) / uR; if (X * X / 8.0 + Y * Y / 2.0 > 1.0) return;\n' +
+    '  float z = sqrt(max(0.0, 1.0 - X * X / 16.0 - Y * Y / 4.0)), dl = 2.0 * atan(z * X, 2.0 * (2.0 * z * z - 1.0)), sb = clamp(z * Y, -1.0, 1.0), cb = sqrt(1.0 - sb * sb);\n' +
+    '  v = uB * vec3(cb * cos(dl), cb * sin(dl), sb); }\n' +
+    ' else { float xs = (uCx - px) / uR, ys = (uCy - py) / uR, r2 = xs * xs + ys * ys; if (r2 >= 1.0) return; v = uB * vec3(sqrt(1.0 - r2), xs, ys); }\n' +
+    ' float t = atan(v.y, v.x) / (PI / 2.0), a = abs(v.z), hx, hy; int F; if (t < 0.0) t += 4.0; if (t >= 4.0) t = 0.0;\n' +
+    ' if (a <= 2.0 / 3.0) { float p = 0.5 + t - 0.75 * v.z, m = 0.5 + t + 0.75 * v.z; int i = int(floor(p)), j = int(floor(m)); F = i == j ? (i & 3) + 4 : i < j ? i & 3 : (j & 3) + 8; hx = m - float(j); hy = 1.0 - (p - float(i)); }\n' +
+    ' else { int i = min(3, int(floor(t))); t -= float(i); float s = sqrt(3.0 * (1.0 - a)), p = t * s, m = (1.0 - t) * s; if (v.z > 0.0) { F = i; hx = 1.0 - m; hy = 1.0 - p; } else { F = i + 8; hx = p; hy = m; } }\n' +
+    ' float X = hx * 64.0 - 0.5, Y = hy * 64.0 - 0.5, fx = X - floor(X), fy = Y - floor(Y), top = 0.0; int x0 = int(floor(X)), y0 = int(floor(Y)), x1 = min(63, x0 + 1), y1 = min(63, y0 + 1); x0 = max(0, x0); y0 = max(0, y0);\n' +
+    ' for (int k = 0; k < uN; k++) { vec4 e = texelFetch(tL, ivec2(k, 0), 0); int s = int(e.x);\n' +
+    '  float q = ((at(s, F, x0, y0) * (1.0 - fx) + at(s, F, x1, y0) * fx) * (1.0 - fy) + (at(s, F, x0, y1) * (1.0 - fx) + at(s, F, x1, y1) * fx) * fy) * e.y; top = max(top, q); }\n' +
+    ' if (top > 0.5) { float al = floor(min(255.0, uPeak * top) + 0.5) / 255.0; o = vec4(uCol * al, al); }\n' +
+    '}\n';
+  function gwGpu(g, PJ, st, sw, sh, L, peak, col) {
+    var gl = mwgInit(); if (!gl) return null;
+    try {
+      var A = MWG.gwA || (MWG.gwA = { slot: {}, n: 0, cap: 0, tex: null, maps: [] }), k, need = 0;
+      L.forEach(function (l) { if (A.slot[l[2]] == null) need++; });
+      if (A.n + need > A.cap) {                                                                     // a bigger atlas: all maps again
+        var cap = Math.max(64, Math.ceil((A.n + need) / 64) * 64 * 2); if (cap / 64 * 768 > MWG.max) return null;
+        if (A.tex) gl.deleteTexture(A.tex); A.tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, A.tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 4096, cap / 64 * 768, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+        [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(function (q) { gl.texParameteri(gl.TEXTURE_2D, q, gl.NEAREST); });
+        A.cap = cap; var old = A.maps; A.maps = []; A.slot = {}; A.n = 0; old.forEach(function (m) { put(m[0], m[1]); });
+      }
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, A.tex);
+      function put(id, a) { var s = A.n++; A.slot[id] = s; A.maps.push([id, a]); gl.texSubImage2D(gl.TEXTURE_2D, 0, (s % 64) * 64, Math.floor(s / 64) * 768, 64, 768, gl.RED, gl.UNSIGNED_BYTE, a); }
+      L.forEach(function (l) { if (A.slot[l[2]] == null) put(l[2], l[0].a); });
+      var E = new Float32Array(L.length * 4); for (k = 0; k < L.length; k++) { E[k * 4] = A.slot[L[k][2]]; E[k * 4 + 1] = L[k][1]; }
+      var lt = MWG.gwL || (MWG.gwL = gl.createTexture()); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, lt);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, Math.max(1, L.length), 1, 0, gl.RGBA, gl.FLOAT, L.length ? E : new Float32Array(4));
+      [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(function (q) { gl.texParameteri(gl.TEXTURE_2D, q, gl.NEAREST); });
+      var pr = MWG.gwPr, U = MWG.gwU || (MWG.gwU = {}); gl.useProgram(pr);
+      ['uWH', 'uSt', 'uCx', 'uCy', 'uHy', 'uR', 'uX0', 'uX1', 'uPeak', 'uHam', 'uN', 'uB', 'uCol', 'tA', 'tL'].forEach(function (n) { if (!(n in U)) U[n] = gl.getUniformLocation(pr, n); });
+      var cv = MWG.cv; if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; } gl.viewport(0, 0, sw, sh);
+      var B = PJ.basis; gl.uniformMatrix3fv(U.uB, false, [].concat(B[0], B[1], B[2]));
+      gl.uniform2f(U.uWH, sw, sh); gl.uniform1f(U.uSt, st); gl.uniform1f(U.uCx, PJ.cx); gl.uniform1f(U.uCy, PJ.cy); gl.uniform1f(U.uHy, PJ.mode === 'hammer' ? (g.st.hy || 0) : 0); gl.uniform1f(U.uR, PJ.R);
+      gl.uniform1f(U.uX0, PJ.x0); gl.uniform1f(U.uX1, PJ.x1); gl.uniform1f(U.uPeak, peak); gl.uniform1i(U.uHam, PJ.mode === 'hammer' ? 1 : 0); gl.uniform1i(U.uN, L.length);
+      gl.uniform3f(U.uCol, col[0] / 255, col[1] / 255, col[2] / 255); gl.uniform1i(U.tA, 4); gl.uniform1i(U.tL, 5);
+      gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      var er = gl.getError(); gl.useProgram(MWG.pr); if (er) throw new Error('GL error ' + er);
+      return cv.transferToImageBitmap();
+    } catch (e) { MWG.err = e.message || String(e); try { gl.useProgram(MWG.pr); } catch (x) { /* lost */ } return null; }
+  }
+  function mwgTex(gl, unit, key, w, h, fmt, data, lin, rep) {            // a texture per data array, uploaded once
+    var T = MWG.tx && MWG.tx.get(key); gl.activeTexture(gl.TEXTURE0 + unit);
+    if (T) { gl.bindTexture(gl.TEXTURE_2D, T); return; }
+    T = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, T);
+    if (fmt === 'rgba') gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data.buffer, data.byteOffset, data.length));
+    else { var a = data instanceof Uint8Array ? data : Uint8Array.from(data); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, a); }
+    var f = lin ? gl.LINEAR : gl.NEAREST; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (MWG.tx) MWG.tx.set(key, T);
+  }
+  // draws the maps of one globe (pass PJ) on the GPU (sw x sh, a sample every st px) and returns them as an ImageBitmap (to be closed); null: not possible, the CPU draws
+  function mwGpu(g, PJ, st, sw, sh, GI, m, useEcl, useMc, E) {
+    var gl = mwgInit(); if (!gl) return null;
+    if (GI && GI.w > MWG.max) return null;
+    try {
+      gl.useProgram(MWG.pr); var cv = MWG.cv, U = MWG.U; if (cv.width !== sw || cv.height !== sh) { cv.width = sw; cv.height = sh; } gl.viewport(0, 0, sw, sh);
+      if (GI) mwgTex(gl, 0, GI.a, GI.w, GI.h, 'rgba', GI.a, true, true);
+      if (m) mwgTex(gl, 1, m.a, m.w, m.h, 'r', m.a, false, false);
+      if (E) { mwgTex(gl, 2, E.a, E.w, E.h, 'r', E.a, false, false); mwgTex(gl, 3, E.lut, 256, 1, 'rgba', E.lut, false, false); }
+      var B = PJ.basis; gl.uniformMatrix3fv(U.uB, false, [].concat(B[0], B[1], B[2]));                  // columns: view centre, east, north, already equatorial
+      gl.uniform2f(U.uWH, sw, sh); gl.uniform1f(U.uSt, st); gl.uniform1f(U.uCx, PJ.cx); gl.uniform1f(U.uCy, PJ.cy); gl.uniform1f(U.uHy, PJ.mode === 'hammer' ? (g.st.hy || 0) : 0); gl.uniform1f(U.uR, PJ.R);
+      gl.uniform1f(U.uX0, PJ.x0); gl.uniform1f(U.uX1, PJ.x1); gl.uniform1f(U.uBmax, m ? m.bmax * D2R : 0); gl.uniform1f(U.uMwW, m ? m.w : 1); gl.uniform1f(U.uMwH, m ? m.h : 1);
+      gl.uniform1f(U.uEw, E ? E.w : 1); gl.uniform1f(U.uEh, E ? E.h : 1);
+      gl.uniform1i(U.uHam, PJ.mode === 'hammer' ? 1 : 0); gl.uniform1i(U.uGi, GI ? 1 : 0); gl.uniform1i(U.uMw, m ? 1 : 0);
+      gl.uniform1i(U.uEbv, E ? 1 : 0); gl.uniform1i(U.uEcl, useEcl ? 1 : 0); gl.uniform1i(U.uMc, useMc ? 1 : 0);
+      gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      var er = gl.getError(); if (er) throw new Error('GL error ' + er);
+      return cv.transferToImageBitmap();
+    } catch (e) { MWG.err = e.message || String(e); return null; }
+  }
   // later data releases (skyextra.json "releases", scripts/filter_releases.py): EWS tiles of DR2 / DR3 as extra tile layers g.sky.tiles.DR2 / DR3 (centres only, drawn as default squares)
   var REL = { DR2: ['#00bbee', 'rgba(0,187,238'], DR3: ['#a5ecff', 'rgba(165,236,255'] };               // name -> [checkbox colour, canvas colour]
   P._globeReleases = function (g, R) {
@@ -3343,6 +3484,8 @@
     var r = parseInt(GW_COL.substr(1, 2), 16), gr = parseInt(GW_COL.substr(3, 2), 16), bl = parseInt(GW_COL.substr(5, 2), 16), nl = L.length, k;
     if (cv.width !== sw || cv.height !== sh || !cv._id) { cv.width = sw; cv.height = sh; cv._id = cv.getContext('2d').createImageData(sw, sh); }
     var d = cv._id.data; for (var i = 0, o = 0; i < sw * sh; i++, o += 4) { d[o] = r; d[o + 1] = gr; d[o + 2] = bl; d[o + 3] = 0; }
+    var GV = g.ro && g.ro.gpu ? gwGpu(g, PJ, st, sw, sh, L, peak, [r, gr, bl]) : null;                   // movie on the GPU
+    if (GV) { var gx = cv.getContext('2d'); gx.clearRect(0, 0, sw, sh); gx.drawImage(GV, 0, 0); GV.close(); ctx.save(); ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st); ctx.restore(); return; }
     var fmAll = 0; for (k = 0; k < nl; k++) fmAll |= L[k][0].fm;
     for (var j = 0; j < sh; j++) for (i = 0; i < sw; i++) {
       var px = (i + 0.5) * st; if (px < PJ.x0 || px >= PJ.x1) continue; var v = PJ.unvec(px, (j + 0.5) * st); if (!v) continue; hpix(v[0], v[1], v[2]); if (!(fmAll >> hpF & 1)) continue;
@@ -3384,8 +3527,9 @@
         if (!vis || !pts.length) return; f.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (q) { f.lineTo(q[0], q[1]); }); f.closePath(); });
       (e.c90 || []).forEach(function (r) { ringPath(o, r, proj, w, true); });
       ctx.globalAlpha = (one ? 1 : 0.8) * (one ? 1 : self._trAlpha(g, e.tm)); ctx.fillStyle = rgba(GW_COL, one ? 0.28 : isMovie(g) ? 0.36 : 0.12); if (vis && !heat && PJ.mode === 'globe' && !(g.gwLow && g.gwLow[e.id])) ctx.fill(f, 'evenodd');      // flat: only until its map is there
-      ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 0.8 : 0.6; ctx.stroke(o);                                // 90 %: thin; 50 %, where it most likely was: thick
-      { var o5 = path2d(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.lineWidth = one ? 1.8 : 1.2; ctx.stroke(o5); }
+      var mv = isMovie(g), c90 = !mv || !g.mvC90 || g.mvC90.checked, c50 = !mv || !g.mvC50 || g.mvC50.checked;                   // movie: the lines chosen in its panel
+      ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 0.8 : 0.6; if (c90) ctx.stroke(o);                       // 90 %: thin; 50 %, where it most likely was: thick
+      if (c50) { var o5 = path2d(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.lineWidth = one ? 1.8 : 1.2; ctx.stroke(o5); }
     });
     var ov = onDepth(g); g.trPts = []; var ORD = { hist: 0, gbm: 0, lat: 1, swift: 9 };
     grbs = grbs.slice().sort(function (a, b) { return (ORD[a.det] == null ? 5 : ORD[a.det]) - (ORD[b.det] == null ? 5 : ORD[b.det]); });          // coarse below, Swift on top
@@ -4391,17 +4535,25 @@
     var rr = row('Rotate', 'Turn the view at a steady speed: degrees per second of the movie (360: one full turn a second; 0: no turning). Positive: the view centre moves east, to larger right ascension ' +
       '(longitude in the ecliptic and galactic frames), so the sky drifts to the right, as the stars do over a night seen facing south; negative: the other way. Globe and Front + back: the globe spins about its pole, ' +
       'the tilt stays; All sky: the centre of the map moves along');
-    m.rot = el('input', 'eus-gfi eus-trwin', rr); m.rot.type = 'number'; m.rot.step = 1; m.rot.min = -3600; m.rot.max = 3600; m.rot.value = lsGet('eusurvey.mvrot', 0); m.rot.style.flex = '0 0 56px'; el('span', '', rr, '\u00b0/s');
+    m.rot = el('input', 'eus-gfi eus-trwin', rr); m.rot.type = 'number'; m.rot.step = 1; m.rot.min = -3600; m.rot.max = 3600; m.rot.value = lsGet('eusurvey.mvrot', 0); m.rot.style.flex = '0 0 46px'; el('span', 'eus-mvu', rr, '\u00b0/s');
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) { m.rot.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     m.rot.addEventListener('change', function () { var v = +m.rot.value; if (!isFinite(v)) v = 0; v = Math.max(-3600, Math.min(3600, v)); m.rot.value = v; lsSet('eusurvey.mvrot', v); info(); });
     m.hgt = sel(row('Size', 'Height of the movie; the width follows the shape of the view, as it is on the screen'), MV_H, lsGet('eusurvey.mvh', 1080));
     m.br = sel(row('Bit rate', 'Mbit per second (H.264, VP9): higher is sharper and larger'), MV_MBPS.map(function (v) { return [v, v + ' Mbit/s']; }), lsGet('eusurvey.mvbr', 12));
     var fm = [['avc', 'MP4, H.264'], ['vp9', 'MP4, VP9'], ['png', 'PNG frames (for ffmpeg)']];
     m.fmt = sel(row('Format', 'H.264 plays everywhere; VP9 is sharper at the same bit rate; PNG frames are lossless, to be joined with ffmpeg'), fm, lsGet('eusurvey.mvfmt', 'avc'));
+    m.gpu = sel(row('Drawing', 'Where the sky maps (Gaia, SPHEREx, E(B-V), the Milky Way, the zodiacal light, the Magellanic Clouds) are computed for each frame. CPU: always works. ' +
+      'GPU: WebGL2 on the graphics card, much faster for long, large or turning movies; if the browser or the graphics card cannot do it, the movie is drawn on the CPU and the message says so. ' +
+      'Everything else (tiles, footprints, objects, labels) is drawn the same way either way'), [['cpu', 'CPU'], ['gpu', 'GPU (WebGL2)']], lsGet('eusurvey.mvgpu', 'cpu'));
+    var cr = row('GW lines', 'The outlines of the region where each gravitational-wave event most likely was: 50 % (thick) and 90 % (thin) probability, in the movie. ' +
+      'GRBs have a single error circle, shaded, with no such lines; the GW probability maps are shaded either way'), cb2 = function (key, lab, on) {
+      var b = el('input', 'eus-cb', cr); b.type = 'checkbox'; b.checked = lsGet(key, on); b.style.setProperty('--c', GW_COL); el('span', 'eus-mvu', cr, lab);
+      b.addEventListener('change', function () { lsSet(key, b.checked); }); return b; };
+    g.mvC50 = cb2('eusurvey.mvc50', '50 %', true); g.mvC90 = cb2('eusurvey.mvc90', '90 %', false);
     var fr = row('GRB, GW', 'Each GRB and GW event appears at its date at full brightness for this many frames, then fades out over this many seconds of the movie. Fade 0: it stays one second'), u;
-    g.trHold = el('input', 'eus-gfi eus-trwin', fr); el('span', '', fr, 'frames, fade'); g.trFade = el('input', 'eus-gfi eus-trwin', fr); el('span', '', fr, 's');
+    g.trHold = el('input', 'eus-gfi eus-trwin', fr); el('span', 'eus-mvu', fr, 'frames, fade'); g.trFade = el('input', 'eus-gfi eus-trwin', fr); el('span', 'eus-mvu', fr, 's');
     [[g.trHold, 'eusurvey.trhold', 10, 0, 300, 1], [g.trFade, 'eusurvey.trfades', 1, 0, 60, 0.1]].forEach(function (c) {
-      var i = c[0]; i.type = 'number'; i.min = c[3]; i.max = c[4]; i.step = c[5]; i.value = lsGet(c[1], c[2]); i.style.flex = '0 0 46px';
+      var i = c[0]; i.type = 'number'; i.min = c[3]; i.max = c[4]; i.step = c[5]; i.value = lsGet(c[1], c[2]); i.style.flex = '0 0 40px';
       ['keydown', 'keyup', 'keypress'].forEach(function (ev) { i.addEventListener(ev, function (e) { e.stopPropagation(); }); });
       i.addEventListener('change', function () { var v = Math.max(c[3], Math.min(c[4], +i.value)); if (!isFinite(v)) v = c[2]; v = Math.round(v / c[5]) * c[5]; i.value = +v.toFixed(1); lsSet(c[1], +i.value); });
     });
@@ -4420,7 +4572,7 @@
     }
     m.infoF = info;
     [m.spd, m.fps, m.hgt, m.br, m.fmt].forEach(function (i) { i.addEventListener('change', info); });
-    [['fps', 'mvfps'], ['hgt', 'mvh'], ['br', 'mvbr'], ['fmt', 'mvfmt']].forEach(function (k) { m[k[0]].addEventListener('change', function () { lsSet('eusurvey.' + k[1], isNaN(+m[k[0]].value) ? m[k[0]].value : +m[k[0]].value); }); });
+    [['fps', 'mvfps'], ['hgt', 'mvh'], ['br', 'mvbr'], ['fmt', 'mvfmt'], ['gpu', 'mvgpu']].forEach(function (k) { m[k[0]].addEventListener('change', function () { lsSet('eusurvey.' + k[1], isNaN(+m[k[0]].value) ? m[k[0]].value : +m[k[0]].value); }); });
     m.date.addEventListener('change', function () { lsSet('eusurvey.mvdate', m.date.checked); });
     x.addEventListener('click', function () { if (g.mvRun) return; p.style.display = 'none'; });
     m.go.addEventListener('click', function () { self._mvRun(g); });
@@ -4456,12 +4608,14 @@
     function say(t) { m.msg.textContent = t; }
     function busy(on) { m.go.style.display = on ? 'none' : ''; m.stop.style.display = on ? '' : 'none'; m.bar.style.display = on ? '' : 'none'; g.mv.classList.toggle('eus-mvbusy', on); g.ctl.classList.toggle('eus-mvlock', on); m.lock.style.display = on ? '' : 'none'; [m.from, m.to, m.spd, m.fps, m.hgt, m.br, m.fmt, m.date, g.trHold, g.trFade].forEach(function (i) { i.disabled = on; }); }
     function done(msg) {
-      if (run.unlock) run.unlock(); g.mvRun = null; busy(false); say(msg);
+      if (run.unlock) run.unlock(); g.mvRun = null; busy(false); say(msg + (/^Saved/.test(msg) ? gpuTxt() : ''));
       self._globeDraw();
     }
     var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var cx = cv.getContext('2d', { alpha: false });
+    var gpu = m.gpu.value === 'gpu' && !!mwgInit();                                         // the sky maps on the GPU: asked for, and WebGL2 works
+    function gpuTxt() { return m.gpu.value !== 'gpu' ? '' : MWG.err ? ' GPU not used (' + MWG.err + '): drawn on the CPU.' : ' Sky maps on the GPU' + (MWG.renderer ? ' (' + MWG.renderer + ')' : '') + '.'; }
     var bgc = rot ? null : {};                                                             // the maps of the background: the view does not move, so they are drawn once (turning: every frame)
-    function mk() { return { ctx: cx, w: W / k, h: h, k: k, rk: k, vec: false, print: false, date: wantDate, speed: sp, fps: fps, bgc: bgc, t0: R.t0 + t0 * 1000, t1: R.t0 + t1 * 1000 }; }   // t0, t1: the movie's range of transients
+    function mk() { return { ctx: cx, w: W / k, h: h, k: k, rk: k, vec: false, print: false, date: wantDate, speed: sp, fps: fps, bgc: bgc, gpu: gpu, t0: R.t0 + t0 * 1000, t1: R.t0 + t1 * 1000 }; }   // t0, t1: the movie's range of transients
     var enc = null, samples = [], cfgs = [], encErr = null, codec = null;
     var start = fmt === 'png' ? (win.showDirectoryPicker ? win.showDirectoryPicker({ mode: 'readwrite' }).then(function (d) { dir = d; }, function (e) { if (e && e.name === 'AbortError') throw e; }) : Promise.resolve()) :
       pickCodec(fmt, W, H, fps, bps).then(function (cfg) {
@@ -4627,7 +4781,8 @@
     '.eus-prmi{background:none;border:0;color:#d5dbe3;text-align:left;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;border-radius:3px;white-space:nowrap}.eus-prmi:hover{background:#ffffff18;color:#fff}' +
     '.eus-mv{position:absolute;left:10px;top:30px;z-index:20;width:290px;background:#0e141bf2;border:1px solid #ffffff40;border-radius:6px;box-shadow:0 6px 24px #000a;padding:8px 10px;font-size:12.5px}' +
     '.eus-mvh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.eus-mvf{display:grid;grid-template-columns:1fr;gap:4px}' +
-    '.eus-mvr{display:flex;align-items:center;gap:8px}.eus-mvl{width:64px;color:#9fb0c3}.eus-mvr select,.eus-mvr input[type=date]{flex:1}' +
+    '.eus-mvr{display:flex;align-items:center;gap:8px}.eus-mvl{width:64px;color:#9fb0c3}.eus-mvu{color:#9fb0c3;white-space:nowrap}' +
+    '.eus-mv input[type=number]{width:auto;min-width:0;margin:0;background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#d0d6dd;font:11px sans-serif;padding:2px 4px;color-scheme:dark}.eus-mvr select,.eus-mvr input[type=date]{flex:1}' +
     '.eus-mv input.eus-rsdd{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px;color-scheme:dark}.eus-mv select:disabled,.eus-mv input:disabled{opacity:.55}' +
     '.eus-mvi{margin-top:7px;color:#9fb0c3}.eus-mvm{margin-top:4px;color:#d5dbe3;word-break:break-word;user-select:text}.eus-mvb{margin-top:7px;display:flex;gap:6px}' +
     '.eus-mvlock{opacity:.6;pointer-events:none}.eus-mvlock .eus-rsdt{pointer-events:auto}' +
