@@ -129,7 +129,7 @@
     return versions(dir).then(function (F) { var v = F[bare.slice(dir.length)]; return v ? [bare + '?v=' + v, true] : [url, url !== bare]; });
   }
   function dfetch(self, url) {                                                             // counted in PEND until the body is read (an offline frame waits for it)
-    var done = false; PEND++; function fin() { if (!done) { done = true; PEND--; } }
+    var done = false; PEND++; function fin() { if (!done) { done = true; PEND--; pendWake(); } }
     return dataUrl(self, url).then(function (u) { return u[1] ? fetch(u[0]) : fetch(u[0], { cache: 'no-cache' }); }).then(function (r) {
       if (!r.ok) { fin(); return r; }
       ['json', 'arrayBuffer', 'text', 'blob'].forEach(function (k) { var f = r[k]; r[k] = function () { var q = f.apply(r, arguments); q.then(fin, fin); return q; }; });
@@ -3089,7 +3089,7 @@
   // data/transients/ (eusurvey missions update --only transients, weekly): grb.json (positions to 10"), gw.json (50 / 90 % regions of the
   // LVK sky maps), euclid_grb.json (GRBs inside a Euclid pointing of the survey plan, within a year). On load, the matches within the
   // window (default 30 days) after a burst that Euclid has observed by now come up in a note; "don't show again" remembers those GRBs.
-  var GRB_COL = '#ffd34d', GW_COL = '#ff6bd6';
+  var GRB_COL = '#ffd34d', GW_COL = '#ff6bd6', GW_DREF = 0.01;                                // GW maps of all events: full colour from 1 % of the probability per square degree
   // GRB detectors: key, name, colour, file in transients/ (another detector: one more entry and its grb_<key>.json). Swift is grb.json (the Euclid matches,
   // the lists); the others are drawn only
   // grb_web.json: the bursts of GRBweb (P. Coppin, IceCube) that the other files do not have, one detector each by the source of the position
@@ -3297,6 +3297,55 @@
     N = 1 << H.Kd; k = (hpF * N + Math.min(N - 1, Math.floor(hpY * N))) * N + Math.min(N - 1, Math.floor(hpX * N));
     if (H.d[k]) { var m = H.lo * Math.pow(H.hi / H.lo, (H.d[k] - 1) / 254), s = m * H.e[k] / 255; o.r = Math.max(0, Math.round(m - s)) + '\u2013' + Math.round(m + s) + ' Mpc'; } return o;
   };
+  // all events in view (a movie; the screen when no single event is chosen): each map reduced to HEALPix order 6 (0.9 deg), as probability per square
+  // degree on one scale for all events, 255 sqrt(density / GW_DREF) at most 255: a well localised event is bright, one spread over half the sky faint.
+  // With the faces and the box on each face where it is not zero. g.gwLow[id]: { a, fm, bb }; loaded once, kept.
+  P._gwLow = function (g, e) {
+    var L = g.gwLow || (g.gwLow = {}), Pd = g.gwLowP || (g.gwLowP = {}), self = this; if (L[e.id] || Pd[e.id] || !e.heat || !root.DecompressionStream) return L[e.id] || null;
+    Pd[e.id] = 1;
+    track(dfetch(this, trBase(this) + 'gw/' + e.id + '.bin').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return new Response(r.body.pipeThrough(new root.DecompressionStream('gzip'))).arrayBuffer(); }).then(function (b) {
+      var v = new DataView(b), n = v.getUint32(16, true), m = v.getUint32(20, true), o = 24, K = v.getUint8(1), Q = o + 4 * n + 4 * m, N = 64, sh = Math.pow(4, Math.max(0, K - 6)), i, p, pk = v.getFloat32(4, true);
+      if (v.getUint8(0) !== 1) throw new Error('unknown format');
+      function even(x) { x &= 0x55555555; x = (x | x >> 1) & 0x33333333; x = (x | x >> 2) & 0x0f0f0f0f; x = (x | x >> 4) & 0x00ff00ff; return (x | x >> 8) & 0xffff; }
+      var S = new Float32Array(12 * N * N), a = new Uint8Array(12 * N * N), fm = 0, bb = [];
+      for (i = p = 0; i < n; i++, o += 4) {
+        p += v.getUint32(o, true); var q = v.getUint8(Q + i), p6 = Math.floor(p / sh), f = Math.floor(p6 / 4096), r6 = p6 % 4096;
+        S[(f * N + even(r6 >> 1)) * N + even(r6)] += q * q;
+      }
+      for (i = 0; i < S.length; i++) if (S[i] > 0) {
+        var val = Math.round(255 * Math.min(1, Math.sqrt(pk * S[i] / sh / 65025 / GW_DREF))); if (!val) continue; a[i] = val;
+        var f2 = Math.floor(i / 4096), y = Math.floor(i / N) % N, x = i % N, B = bb[f2] || (bb[f2] = [x, x, y, y]); fm |= 1 << f2;
+        if (x < B[0]) B[0] = x; if (x > B[1]) B[1] = x; if (y < B[2]) B[2] = y; if (y > B[3]) B[3] = y;
+      }
+      L[e.id] = { a: a, fm: fm, bb: bb }; self._globeDraw();
+    })).catch(function () { L[e.id] = null; });
+    return null;
+  };
+  // the maps of several events in one raster (as _gwHeatDraw): per pixel the sky position once, then each event whose face and box hold it; where they
+  // overlap the most probable one shows (no piling up). L: [[map, fade 0..1, id], ...], peak: the opacity at a map's largest probability.
+  // The raster is kept while the view, the events and their fading stay the same (a redraw for a popup, a hover, the next movie frame of a still view).
+  P._gwHeatMany = function (g, ctx, L, w, h, peak) {
+    var PJ = g.P, st = g.ro ? 2 / g.ro.rk : g.fast ? 7 : 3, sw = Math.ceil(w / st), sh = Math.ceil(h / st), N = 64;
+    var key = [PJ.st.lam, PJ.st.phi, PJ.st.hy, PJ.R, PJ.mode, PJ.cx, PJ.x0, PJ.x1, w, h, g.frame, st, peak, L.map(function (l) { return l[2] + ':' + l[1].toFixed(3); }).join()].join('|');
+    var C = g.gwMany || (g.gwMany = {}), slot = (g.ro ? 'o' : 's') + PJ.x0, cv = C[slot] && C[slot].cv || document.createElement('canvas');
+    if (C[slot] && C[slot].key === key) { ctx.save(); ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st); ctx.restore(); return; }
+    C[slot] = { key: key, cv: cv };
+    var r = parseInt(GW_COL.substr(1, 2), 16), gr = parseInt(GW_COL.substr(3, 2), 16), bl = parseInt(GW_COL.substr(5, 2), 16), nl = L.length, k;
+    if (cv.width !== sw || cv.height !== sh || !cv._id) { cv.width = sw; cv.height = sh; cv._id = cv.getContext('2d').createImageData(sw, sh); }
+    var d = cv._id.data; for (var i = 0, o = 0; i < sw * sh; i++, o += 4) { d[o] = r; d[o + 1] = gr; d[o + 2] = bl; d[o + 3] = 0; }
+    var fmAll = 0; for (k = 0; k < nl; k++) fmAll |= L[k][0].fm;
+    for (var j = 0; j < sh; j++) for (i = 0; i < sw; i++) {
+      var px = (i + 0.5) * st; if (px < PJ.x0 || px >= PJ.x1) continue; var v = PJ.unvec(px, (j + 0.5) * st); if (!v) continue; hpix(v[0], v[1], v[2]); if (!(fmAll >> hpF & 1)) continue;
+      var X = hpX * N - 0.5, Y = hpY * N - 0.5, x0 = Math.floor(X), y0 = Math.floor(Y), fx = X - x0, fy = Y - y0, x1 = Math.min(N - 1, x0 + 1), y1 = Math.min(N - 1, y0 + 1), F = hpF * N, top = 0; x0 = Math.max(0, x0); y0 = Math.max(0, y0);
+      for (k = 0; k < nl; k++) {
+        var M = L[k][0], B = M.bb[hpF]; if (!B || X < B[0] - 1 || X > B[1] + 1 || Y < B[2] - 1 || Y > B[3] + 1) continue; var A = M.a;
+        var a = (A[(F + y0) * N + x0] * (1 - fx) + A[(F + y0) * N + x1] * fx) * (1 - fy) + (A[(F + y1) * N + x0] * (1 - fx) + A[(F + y1) * N + x1] * fx) * fy;
+        a *= L[k][1]; if (a > top) top = a;
+      }
+      if (top > 0.5) d[(j * sw + i) * 4 + 3] = peak * top;
+    }
+    cv.getContext('2d').putImageData(cv._id, 0, 0); ctx.save(); ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, 0, 0, sw * st, sh * st); ctx.restore();
+  };
   P._gwOne = function (g) { var v = g.tr && g.trOn.gw && g.gwSel.value; return v ? g.tr.gw.filter(function (e) { return e.id === v; })[0] : null; };
   P._gwHeatDraw = function (g, ctx, e, w, h) {                                                // like the Milky Way: a coarse raster, enlarged smoothly; false: nothing to draw (yet)
     var H = g.gwHeat && g.gwHeat[e.id]; if (!H || !H.ok) return false;
@@ -3314,13 +3363,17 @@
   P._trDraw = function (g, ctx, proj, w, h) {
     if (!g.tr) return; var PJ = g.P, one; if (g.trOn.gw && !g.ro) this._gwFill(g); one = !!g.gwSel.value && !isMovie(g);
     var gws = this._trGws(g), grbs = this._trGrbs(g);
-    ctx.save(); var many = gws.length > 15, heat = false, self = this; if (one && gws.length) { this._gwHeatLoad(g, gws[0]); heat = this._gwHeatDraw(g, ctx, gws[0], w, h); }
+    ctx.save(); var many = gws.length > 15, heat = false, self = this, lows = []; if (one && gws.length) { this._gwHeatLoad(g, gws[0]); heat = this._gwHeatDraw(g, ctx, gws[0], w, h); }
+    else if (gws.length) {                                                                   // every event: its probability map, faded with the event (movie: brighter, as before)
+      gws.forEach(function (e) { var M = self._gwLow(g, e), al = self._trAlpha(g, e.tm); if (M && al > 0.01) lows.push([M, al, e.id]); });
+      if (lows.length) this._gwHeatMany(g, ctx, lows, w, h, isMovie(g) ? 0.85 : many ? Math.max(0.12, 0.6 * Math.sqrt(15 / gws.length)) : 0.6);     // many at once (all years): fainter
+    }
     gws.forEach(function (e) {
       var f = path2d(), o = path2d(), vis = true;
       (e.c50 || []).forEach(function (r) { var pts = []; for (var k = 0; k < r.length; k += 2) { var q = proj(r[k], r[k + 1]); if (!q[2]) { vis = false; return; } pts.push(q); }
         if (!vis || !pts.length) return; f.moveTo(pts[0][0], pts[0][1]); pts.forEach(function (q) { f.lineTo(q[0], q[1]); }); f.closePath(); });
       (e.c90 || []).forEach(function (r) { ringPath(o, r, proj, w, true); });
-      ctx.globalAlpha = (one ? 1 : 0.8) * (one ? 1 : self._trAlpha(g, e.tm)); ctx.fillStyle = rgba(GW_COL, one ? 0.28 : isMovie(g) ? 0.36 : 0.12); if (vis && !heat && PJ.mode === 'globe') ctx.fill(f, 'evenodd');
+      ctx.globalAlpha = (one ? 1 : 0.8) * (one ? 1 : self._trAlpha(g, e.tm)); ctx.fillStyle = rgba(GW_COL, one ? 0.28 : isMovie(g) ? 0.36 : 0.12); if (vis && !heat && PJ.mode === 'globe' && !(g.gwLow && g.gwLow[e.id])) ctx.fill(f, 'evenodd');      // flat: only until its map is there
       ctx.strokeStyle = rgba(GW_COL, many ? 0.35 : 0.9); ctx.lineWidth = one ? 0.8 : 0.6; ctx.stroke(o);                                // 90 %: thin; 50 %, where it most likely was: thick
       { var o5 = path2d(); (e.c50 || []).forEach(function (r) { ringPath(o5, r, proj, w, true); }); ctx.lineWidth = one ? 1.8 : 1.2; ctx.stroke(o5); }
     });
@@ -3333,12 +3386,18 @@
       var oc = g.gbmCv || (g.gbmCv = document.createElement('canvas')), ow = Math.ceil(w / 2), oh = Math.ceil(h / 2); if (oc.width !== ow || oc.height !== oh) { oc.width = ow; oc.height = oh; }
       var c = oc.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, ow, oh); c.setTransform(0.5, 0, 0, 0.5, 0, 0); c.fillStyle = 'rgb(255,230,120)'; return c;
     }
+    function disk(q, rr, col, P2) {                                                          // the error circle shaded: brightest at the centre, fading out to the edge (PDF: flat)
+      var a = mv ? 0.4 : 0.22, f;
+      if (ctx.createRadialGradient) { f = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rr); f.addColorStop(0, rgba(col, a)); f.addColorStop(0.5, rgba(col, a * 0.55)); f.addColorStop(1, rgba(col, a * 0.12)); }
+      else f = rgba(col, a * 0.4);
+      ctx.fillStyle = f; if (P2) ctx.fill(P2); else ctx.fill();
+    }
     ctx.lineWidth = 1; ctx.setLineDash([4, 3]);                                              // the error circles, dashed, where they are larger than the symbol
     vis.forEach(function (v) {
       var x = v[0], q = v[1]; if (!x.rad || x.rad * cpx <= 6 || WEBD[x.det] && x.rad > WEB_MAX) return; ctx.globalAlpha = v[2]; ctx.strokeStyle = DET[x.det].col;
       if (x.rad < 1800) {                                                                    // small: a circle on the canvas
         var q2 = proj(x.ra, x.dec + (x.dec > 0 ? -1 : 1) * x.rad / 3600), rr = q2[2] ? Math.hypot(q2[0] - q[0], q2[1] - q[1]) : 0;
-        if (rr <= 6 || q[0] < -rr || q[0] > w + rr || q[1] < -rr || q[1] > h + rr) return; ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.2832); ctx.stroke(); return;
+        if (rr <= 6 || q[0] < -rr || q[0] > w + rr || q[1] < -rr || q[1] > h + rr) return; ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.2832); disk(q, rr, DET[x.det].col); ctx.stroke(); return;
       }
       var ring = capRing(x), pts, pq = null, P2, j;                                          // degrees (Fermi GBM): the small circle on the sky, projected once per view
       if (x.pk === vk) pts = x.pp; else {
@@ -3357,6 +3416,7 @@
         if (fill1) { if (!g.fast) { GS.addPath(P2); nS++; } return; }                                  // all outlines in one stroke below; turning, zooming, playing: they follow when it stops
         ctx.globalAlpha = v[2] * 0.55;
       }
+      if (pts && x.det !== 'gbm') { var rr2 = 0; pts.forEach(function (p2) { rr2 = Math.max(rr2, Math.hypot(p2[0] - q[0], p2[1] - q[1])); }); disk(q, rr2, DET[x.det].col, P2); }   // large (IPN, ...): the projected circle
       ctx.stroke(P2);
     });
     if (fill1 && nG) {                                                                       // where they overlap, one flat pale area
@@ -3972,8 +4032,14 @@
   // offline drawing: _globePaint draws into g.ro = { ctx, w, h, k, rk, vec, print, date, speed } in place of the screen canvas: w, h the view in CSS px (as on the
   // screen, so that the frame shows what the screen shows), k device px per CSS px, rk samples per CSS px of the raster layers (maps, depth, GW heat)
   var PEND = 0;                                                                             // data loads under way (dfetch, images): an offline frame waits for them
-  function track(p) { PEND++; var d = false; function f() { if (!d) { d = true; PEND--; } } p.then(f, f); return p; }
-  function settle(maxMs) { var t0 = Date.now(); return new Promise(function (ok) { (function chk() { if (!PEND || Date.now() - t0 > maxMs) setTimeout(ok, 0); else setTimeout(chk, 25); })(); }); }
+  function track(p) { PEND++; var d = false; function f() { if (!d) { d = true; PEND--; pendWake(); } } p.then(f, f); return p; }
+  // wait until no data load is under way (or maxMs): woken by the loads themselves, not by polling with timers, which a hidden page slows to once a second
+  // or even once a minute (a movie rendered in a background tab or window)
+  var PW = [];
+  function pendWake() { if (PEND) return; var L = PW; PW = []; L.forEach(function (f) { f(); }); }
+  function settle(maxMs) {
+    return new Promise(function (ok) { var fin = false; function go() { if (!fin) { fin = true; yieldTask().then(ok); } } if (!PEND) return go(); PW.push(go); setTimeout(go, maxMs); });
+  }
   var YQ = [], YC = null;                                                                   // yield to the event loop; not throttled in a background tab like setTimeout
   function yieldTask() { return new Promise(function (ok) { if (!YC && typeof MessageChannel !== 'undefined') { YC = new MessageChannel(); YC.port1.onmessage = function () { var f = YQ.shift(); if (f) f(); }; } if (YC) { YQ.push(ok); YC.port2.postMessage(0); } else setTimeout(ok, 0); }); }
   function saveBlob(win, blob, name) {
@@ -4303,6 +4369,12 @@
     m.from = date(row('From', 'First frame')); m.to = date(row('Until', 'Last frame'));
     m.spd = sel(row('Speed', 'Time that passes per second of the movie'), SPEEDS.map(function (v) { return [v[1], v[0] + '/s']; }), g.rsdSpd.value);
     m.fps = sel(row('Frames', 'Frames per second'), MV_FPS.map(function (v) { return [v, v + ' per s']; }), lsGet('eusurvey.mvfps', 30));
+    var rr = row('Rotate', 'Turn the view at a steady speed: degrees per second of the movie (360: one full turn a second; 0: no turning). Positive: the view centre moves east, to larger right ascension ' +
+      '(longitude in the ecliptic and galactic frames), so the sky drifts to the right, as the stars do over a night seen facing south; negative: the other way. Globe and Front + back: the globe spins about its pole, ' +
+      'the tilt stays; All sky: the centre of the map moves along');
+    m.rot = el('input', 'eus-gfi eus-trwin', rr); m.rot.type = 'number'; m.rot.step = 1; m.rot.min = -3600; m.rot.max = 3600; m.rot.value = lsGet('eusurvey.mvrot', 0); m.rot.style.flex = '0 0 56px'; el('span', '', rr, '\u00b0/s');
+    ['keydown', 'keyup', 'keypress'].forEach(function (ev) { m.rot.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+    m.rot.addEventListener('change', function () { var v = +m.rot.value; if (!isFinite(v)) v = 0; v = Math.max(-3600, Math.min(3600, v)); m.rot.value = v; lsSet('eusurvey.mvrot', v); info(); });
     m.hgt = sel(row('Size', 'Height of the movie; the width follows the shape of the view, as it is on the screen'), MV_H, lsGet('eusurvey.mvh', 1080));
     m.br = sel(row('Bit rate', 'Mbit per second (H.264, VP9): higher is sharper and larger'), MV_MBPS.map(function (v) { return [v, v + ' Mbit/s']; }), lsGet('eusurvey.mvbr', 12));
     var fm = [['avc', 'MP4, H.264'], ['vp9', 'MP4, VP9'], ['png', 'PNG frames (for ffmpeg)']];
@@ -4322,7 +4394,8 @@
       var R = g.rsd, w = g.cv.clientWidth, h = g.cv.clientHeight; if (!R || !h) return; var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2);
       var t0 = Date.parse(m.from.value + 'T00:00:00Z'), t1 = Date.parse(m.to.value + 'T23:59:59Z'), sp = +m.spd.value, fps = +m.fps.value;
       var n = isFinite(t0) && isFinite(t1) && t1 > t0 ? Math.floor((t1 - t0) / 864e5 / sp * fps) + 1 : 0, s = n / fps;
-      m.info.textContent = W + ' \u00d7 ' + H + ' px \u00b7 ' + n + ' frames \u00b7 ' + (s >= 90 ? (s / 60).toFixed(1) + ' min' : s.toFixed(1) + ' s') + (m.fmt.value === 'png' ? '' : ' \u00b7 about ' + Math.max(1, Math.round(s * m.br.value / 8)) + ' MB');
+      var rot = +m.rot.value || 0, tr = Math.abs(rot) * s;
+      m.info.textContent = W + ' \u00d7 ' + H + ' px \u00b7 ' + n + ' frames \u00b7 ' + (s >= 90 ? (s / 60).toFixed(1) + ' min' : s.toFixed(1) + ' s') + (rot ? ' \u00b7 turns ' + (tr >= 720 ? (tr / 360).toFixed(1) + ' times' : Math.round(tr) + '\u00b0') : '') + (m.fmt.value === 'png' ? '' : ' \u00b7 about ' + Math.max(1, Math.round(s * m.br.value / 8)) + ' MB');
       m.go.disabled = !n || n > 100000;
       ['br'].forEach(function (k) { m[k].parentNode.style.display = m.fmt.value === 'png' ? 'none' : ''; });
     }
@@ -4351,6 +4424,8 @@
     var SW = ['st', 'st2', 'mode', 'frame', 'link', 'rsdT', 'rsdCur', 'rsdLive', 'misL', 'P', 'proj', 'Ps', 'objs', 'view', 'nowAt', 'trPts', 'fast', 'lastDraw', 'refT', 'gwKey'];
     function cp(v) { return v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v; }
     var mine = { st: cp(g.st), st2: cp(g.st2), mode: g.mode, frame: g.frame, link: g.link, rsdLive: false, misL: null };
+    var rot = (+m.rot.value || 0) * D2R / fps, lam0 = mine.st.lam, lam20 = mine.st2 && mine.st2.lam, TAU = 2 * Math.PI;              // turning: radians per frame, from the view at the start
+    function turn(i) { if (!rot) return; mine.st.lam = ((lam0 + rot * i) % TAU + TAU) % TAU; mine.st.turn = null; if (mine.st2 && lam20 != null) { mine.st2.lam = ((lam20 + rot * i) % TAU + TAU) % TAU; mine.st2.turn = null; } }
     function paintFrame(O1) {
       var user = {}; SW.forEach(function (k) { user[k] = g[k]; }); SW.forEach(function (k) { if (k in mine) g[k] = mine[k]; });
       try { self._offPaint(g, O1); } finally {
@@ -4361,11 +4436,11 @@
     function say(t) { m.msg.textContent = t; }
     function busy(on) { m.go.style.display = on ? 'none' : ''; m.stop.style.display = on ? '' : 'none'; m.bar.style.display = on ? '' : 'none'; g.mv.classList.toggle('eus-mvbusy', on); g.ctl.classList.toggle('eus-mvlock', on); m.lock.style.display = on ? '' : 'none'; [m.from, m.to, m.spd, m.fps, m.hgt, m.br, m.fmt, m.date, g.trHold, g.trFade].forEach(function (i) { i.disabled = on; }); }
     function done(msg) {
-      g.mvRun = null; busy(false); say(msg);
+      if (run.unlock) run.unlock(); g.mvRun = null; busy(false); say(msg);
       self._globeDraw();
     }
     var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var cx = cv.getContext('2d', { alpha: false });
-    var bgc = {};                                                                          // the maps of the background: the view does not move, so they are drawn once
+    var bgc = rot ? null : {};                                                             // the maps of the background: the view does not move, so they are drawn once (turning: every frame)
     function mk() { return { ctx: cx, w: W / k, h: h, k: k, rk: k, vec: false, print: false, date: wantDate, speed: sp, fps: fps, bgc: bgc, t0: R.t0 + t0 * 1000, t1: R.t0 + t1 * 1000 }; }   // t0, t1: the movie's range of transients
     var enc = null, samples = [], cfgs = [], encErr = null, codec = null;
     var start = fmt === 'png' ? (win.showDirectoryPicker ? win.showDirectoryPicker({ mode: 'readwrite' }).then(function (d) { dir = d; }, function (e) { if (e && e.name === 'AbortError') throw e; }) : Promise.resolve()) :
@@ -4379,12 +4454,14 @@
         enc.configure(cfg);
       });
     busy(true); say('Starting …');
+    var unlock = null; try { if (win.navigator.locks) win.navigator.locks.request('eusurvey-movie', function () { return new Promise(function (ok) { unlock = ok; }); }); } catch (e) { /* no locks */ }   // a tab that holds a lock is not frozen in the background
+    run.unlock = function () { if (unlock) unlock(); unlock = null; };
     start.then(function () {
       return (function frame(i) {
         if (run.stop) throw new Error('cancelled');
         if (encErr) throw encErr;
         if (i >= N) return null;
-        var tf = Math.max(R.from, Math.min(R.end, t0 + i * dt)); mine.rsdT = tf; mine.rsdCur = self._rsdPointingAt(g, tf);
+        var tf = Math.max(R.from, Math.min(R.end, t0 + i * dt)); mine.rsdT = tf; turn(i); mine.rsdCur = self._rsdPointingAt(g, tf);
         var td = performance.now(); return self._offRender(g, mk, paintFrame).then(function () { run.draw = (run.draw || 0) + performance.now() - td;
           var el0 = (performance.now() - started) / 1000, eta = el0 / (i + 1) * (N - i - 1);
           m.bar.firstChild.style.width = (100 * (i + 1) / N).toFixed(1) + '%'; say('Frame ' + (i + 1) + ' of ' + N + ' \u00b7 ' + (eta >= 60 ? Math.round(eta / 60) + ' min' : Math.round(eta) + ' s') + ' to go');
@@ -4397,7 +4474,10 @@
             });
           }
           var vf = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(vf, { keyFrame: i % (2 * fps) === 0 }); vf.close();
-          return (function drain() { return enc.encodeQueueSize > 2 ? new Promise(function (ok) { setTimeout(ok, 5); }).then(drain) : yieldTask(); })();
+          return (function drain() {                                                       // the encoder behind: wait for its 'dequeue' event (a timer would crawl in a hidden page)
+            if (enc.encodeQueueSize <= 2) return yieldTask();
+            return new Promise(function (ok) { if ('ondequeue' in enc) { var f = function () { enc.removeEventListener('dequeue', f); ok(); }; enc.addEventListener('dequeue', f); } else setTimeout(ok, 5); }).then(drain);
+          })();
         }).then(function () { return frame(i + 1); });
       })(0);
     }).then(function () {
