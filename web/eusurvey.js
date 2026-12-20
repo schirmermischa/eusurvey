@@ -1946,9 +1946,9 @@
     // sphere limb + graticule
     if (PJ.mode !== 'globe' || R * 1.0 < Math.max(w, h)) { PJ.limb(ctx); ctx.fillStyle = '#0a0f15'; ctx.fill(); ctx.strokeStyle = '#ffffff30'; ctx.lineWidth = 1; ctx.stroke(); }
     var step = !g.layers.grid ? 0 : fov > 120 ? 30 : fov > 50 ? 15 : fov > 20 ? 5 : fov > 6 ? 1 : 0.5;
-    ctx.strokeStyle = '#ffffff1c'; ctx.lineWidth = 1; ctx.beginPath();
+    var GP = path2d(), gp = GP;                                                           // the grid: built here, drawn over the background maps (Gaia, SPHEREx are opaque)
     if (!step) step = 1e9;
-    function path(pts) { var on = false, pq = null; pts.forEach(function (q) { if (q[2]) { if (on && !PJ.jump(pq, q)) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; pq = q; } else on = false; }); }
+    function path(pts) { var P2 = gp || ctx, on = false, pq = null; pts.forEach(function (q) { if (q[2]) { if (on && !PJ.jump(pq, q)) P2.lineTo(q[0], q[1]); else P2.moveTo(q[0], q[1]); on = true; pq = q; } else on = false; }); }      // the grid, then (gp null) the canvas
     var d, r2, pts;
     if (g.layers.grid) {                                                         // only the part of the graticule that can be on screen
       var vr = PJ.mode !== 'globe' ? 180 : Math.asin(Math.min(1, Math.hypot(w, h) / 2 / R)) * R2D + step, dc = s.phi * R2D, dlo = Math.max(-90, dc - vr), dhi = Math.min(90, dc + vr);
@@ -1965,10 +1965,11 @@
         pts = []; for (d = m0; d < m1; d += ds) pts.push(projF(r2, d)); pts.push(projF(r2, m1)); path(pts);
       }
     }
-    ctx.stroke();
-    if (!sky) { if (clip) ctx.restore(); continue; }
+    gp = null;
+    function gridDraw() { if (!g.layers.grid) return; ctx.save(); ctx.strokeStyle = bgOn(g) ? '#ffffff38' : '#ffffff1c'; ctx.lineWidth = 1; ctx.stroke(GP); ctx.restore(); }   // over a map: a little brighter
+    if (!sky) { gridDraw(); if (clip) ctx.restore(); continue; }
     // Milky Way: galactic brightness raster (see scripts/make_tiling.py), sampled per screen pixel
-    this._globeMW(g, ctx, w, h, cx, cy, R);
+    this._globeMW(g, ctx, w, h, cx, cy, R); gridDraw();
     // g.objs: what is drawn (screen x, y, kind, ref): for hover and click
     // stars (brightest first; the magnitude limit follows the field of view)
     if (g.layers.stars && g.stars) {
