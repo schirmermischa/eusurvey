@@ -2239,6 +2239,15 @@
   function bright(hex) { return '#' + [1, 3, 5].map(function (i) { var v = parseInt(hex.substr(i, 2), 16); return ('0' + Math.round(v + (255 - v) * 0.38).toString(16)).slice(-2); }).join(''); }
   var DEPTH_RGB = [[40, 52, 120], [45, 90, 170], [40, 130, 200], [35, 165, 200], [40, 190, 170], [70, 205, 130], [120, 215, 90], [165, 220, 60], [205, 215, 50], [235, 200, 50], [250, 175, 50], [255, 145, 55], [255, 115, 70], [250, 90, 100], [240, 80, 150], [235, 110, 210]];
   function rsdUrl(self) { return self.opts.rsd || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + 'rsd.bin'; }
+  function todayIso() { return new Date().toISOString().slice(0, 10); }
+  // a typed date completed to YYYY-MM-DD: the first day of the year or month given, or with end the last; 'now' / 'today': today; else null
+  function smartDay(t, end) {
+    t = String(t || '').trim().toLowerCase(); if (t === 'now' || t === 'today') return todayIso();
+    var m = t.match(/^(\d{4})(?:[-\/.](\d{1,2}))?(?:[-\/.](\d{1,2}))?$/); if (!m) return null;
+    var y = +m[1], mo = m[2] ? +m[2] : end ? 12 : 1, last = new Date(Date.UTC(y, mo, 0)).getUTCDate(), d = m[3] ? +m[3] : end ? last : 1;
+    if (mo < 1 || mo > 12 || d < 1 || d > last) return null;
+    return y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
+  }
   function isoDay(t0, s) { return new Date(t0 + s * 1000).toISOString().slice(0, 10); }
   function isoMin(t0, s) { return new Date(t0 + s * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
   function parseRsd(buf) {
@@ -4366,7 +4375,16 @@
     function sel(r, opts, v) { var s = el('select', 'eus-gsel2', r); opts.forEach(function (o) { el('option', '', s, o[1]).value = o[0]; }); s.value = v; return s; }
     function date(r) { var d = el('input', 'eus-gfi eus-rsdd', r); d.type = 'date'; ['keydown', 'keyup', 'keypress'].forEach(function (ev) { d.addEventListener(ev, function (e) { e.stopPropagation(); }); }); return d; }
     var m = g.mvc = {};
-    m.from = date(row('From', 'First frame')); m.to = date(row('Until', 'Last frame'));
+    // From / Until: typed dates, completed: '1999' -> 1999-01-01 (From) or 1999-12-31 (Until), '2004-02' -> 2004-02-01 or 2004-02-29; 'now' -> today
+    function day(r, end, tip) {
+      var d = el('input', 'eus-gfi eus-rsdd', r); d.type = 'text'; d.placeholder = 'YYYY[-MM[-DD]]'; d.autocomplete = 'off'; d.spellcheck = false; d.style.width = '92px'; r.title = tip;
+      ['keydown', 'keyup', 'keypress'].forEach(function (ev) { d.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') d.blur(); }); });
+      d.addEventListener('change', function () { var v = smartDay(d.value, end); d.classList.toggle('eus-gbad', !v); if (v) d.value = v; info(); });
+      return d;
+    }
+    m.from = day(row('From'), false, 'First frame: a year (1999: from 1 January), a month (2004-02: from the 1st) or a day');
+    var tr0 = row('Until'); m.to = day(tr0, true, 'Last frame: a year (2026: to 31 December), a month (2012-07: to the 31st), a day, or now');
+    var nb = el('button', 'eus-gqb', tr0, 'Now'); nb.type = 'button'; nb.title = 'Until today'; nb.addEventListener('click', function (e) { e.preventDefault(); m.to.value = todayIso(); m.to.classList.remove('eus-gbad'); info(); });
     m.spd = sel(row('Speed', 'Time that passes per second of the movie'), SPEEDS.map(function (v) { return [v[1], v[0] + '/s']; }), g.rsdSpd.value);
     m.fps = sel(row('Frames', 'Frames per second'), MV_FPS.map(function (v) { return [v, v + ' per s']; }), lsGet('eusurvey.mvfps', 30));
     var rr = row('Rotate', 'Turn the view at a steady speed: degrees per second of the movie (360: one full turn a second; 0: no turning). Positive: the view centre moves east, to larger right ascension ' +
@@ -4392,15 +4410,15 @@
     m.bar = el('div', 'eus-mvbar', p); m.bar.appendChild(el('i')); m.bar.style.display = 'none';
     function info() {
       var R = g.rsd, w = g.cv.clientWidth, h = g.cv.clientHeight; if (!R || !h) return; var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2);
-      var t0 = Date.parse(m.from.value + 'T00:00:00Z'), t1 = Date.parse(m.to.value + 'T23:59:59Z'), sp = +m.spd.value, fps = +m.fps.value;
+      var t0 = Date.parse(smartDay(m.from.value, false) + 'T00:00:00Z'), t1 = Date.parse(smartDay(m.to.value, true) + 'T23:59:59Z'), sp = +m.spd.value, fps = +m.fps.value;
       var n = isFinite(t0) && isFinite(t1) && t1 > t0 ? Math.floor((t1 - t0) / 864e5 / sp * fps) + 1 : 0, s = n / fps;
       var rot = +m.rot.value || 0, tr = Math.abs(rot) * s;
-      m.info.textContent = W + ' \u00d7 ' + H + ' px \u00b7 ' + n + ' frames \u00b7 ' + (s >= 90 ? (s / 60).toFixed(1) + ' min' : s.toFixed(1) + ' s') + (rot ? ' \u00b7 turns ' + (tr >= 720 ? (tr / 360).toFixed(1) + ' times' : Math.round(tr) + '\u00b0') : '') + (m.fmt.value === 'png' ? '' : ' \u00b7 about ' + Math.max(1, Math.round(s * m.br.value / 8)) + ' MB');
+      m.info.textContent = (n ? smartDay(m.from.value, false) + ' to ' + smartDay(m.to.value, true) + ' (UTC) \u00b7 ' : 'From / Until: a year, a month (2004-02) or a day \u00b7 ') + W + ' \u00d7 ' + H + ' px \u00b7 ' + n + ' frames \u00b7 ' + (s >= 90 ? (s / 60).toFixed(1) + ' min' : s.toFixed(1) + ' s') + (rot ? ' \u00b7 turns ' + (tr >= 720 ? (tr / 360).toFixed(1) + ' times' : Math.round(tr) + '\u00b0') : '') + (m.fmt.value === 'png' ? '' : ' \u00b7 about ' + Math.max(1, Math.round(s * m.br.value / 8)) + ' MB');
       m.go.disabled = !n || n > 100000;
       ['br'].forEach(function (k) { m[k].parentNode.style.display = m.fmt.value === 'png' ? 'none' : ''; });
     }
     m.infoF = info;
-    [m.from, m.to, m.spd, m.fps, m.hgt, m.br, m.fmt].forEach(function (i) { i.addEventListener('change', info); });
+    [m.spd, m.fps, m.hgt, m.br, m.fmt].forEach(function (i) { i.addEventListener('change', info); });
     [['fps', 'mvfps'], ['hgt', 'mvh'], ['br', 'mvbr'], ['fmt', 'mvfmt']].forEach(function (k) { m[k[0]].addEventListener('change', function () { lsSet('eusurvey.' + k[1], isNaN(+m[k[0]].value) ? m[k[0]].value : +m[k[0]].value); }); });
     m.date.addEventListener('change', function () { lsSet('eusurvey.mvdate', m.date.checked); });
     x.addEventListener('click', function () { if (g.mvRun) return; p.style.display = 'none'; });
@@ -4410,13 +4428,14 @@
   };
   P._mvOpen = function (g) {
     var m = g.mvc, R = g.rsd; if (!R) return; if (g.mv.style.display !== 'none' && !g.mvRun) { g.mv.style.display = 'none'; return; }
-    m.from.value = g.rsdFrom.value; m.to.value = isoDay(R.t0, R.end); m.spd.value = g.rsdSpd.value; m.msg.textContent = '';
+    m.from.value = g.rsdFrom.value; m.to.value = todayIso(); [m.from, m.to].forEach(function (d) { d.classList.remove('eus-gbad'); }); m.spd.value = g.rsdSpd.value; m.msg.textContent = '';
     g.mv.style.display = ''; m.infoF();
   };
   P._mvRun = function (g) {
     var self = this, m = g.mvc, R = g.rsd, w = g.cv.clientWidth, h = g.cv.clientHeight; if (!R || g.mvRun || !h) return;
     var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2), k = H / h, fps = +m.fps.value, sp = +m.spd.value, fmt = m.fmt.value, bps = +m.br.value * 1e6, wantDate = m.date.checked;
-    var t0 = (Date.parse(m.from.value + 'T00:00:00Z') - R.t0) / 1000, t1 = (Date.parse(m.to.value + 'T23:59:59Z') - R.t0) / 1000, dt = sp * DAY / fps, N = Math.floor((t1 - t0) / dt) + 1;
+    var d0 = smartDay(m.from.value, false), d1 = smartDay(m.to.value, true); if (!d0 || !d1) return;
+    var t0 = (Date.parse(d0 + 'T00:00:00Z') - R.t0) / 1000, t1 = (Date.parse(d1 + 'T23:59:59Z') - R.t0) / 1000, dt = sp * DAY / fps, N = Math.floor((t1 - t0) / dt) + 1;
     if (!(N > 0)) return;
     var run = g.mvRun = { stop: false }, started = performance.now(), win = g.win || root, dir = null, files = [], bytes = 0;
     // the movie has a state of its own (view as at the start, its own date), swapped in only while a frame is painted and swapped back at once:
@@ -4481,7 +4500,7 @@
         }).then(function () { return frame(i + 1); });
       })(0);
     }).then(function () {
-      var stem = 'survey_' + m.from.value + '_' + m.to.value, cmd = 'ffmpeg -framerate ' + fps + ' -i frame_%06d.png -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p movie.mp4';
+      var stem = 'survey_' + d0 + '_' + d1, cmd = 'ffmpeg -framerate ' + fps + ' -i frame_%06d.png -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p movie.mp4';
       if (fmt === 'png') {
         var te = new TextEncoder(), sh = te.encode('#!/bin/sh\n# ' + N + ' frames, ' + W + ' x ' + H + ', ' + fps + ' per second\n' + cmd + '\n');
         if (dir) return dir.getFileHandle('make_movie.sh', { create: true }).then(function (fh) { return fh.createWritable(); }).then(function (ws) { return ws.write(sh).then(function () { return ws.close(); }); }).then(function () { done(N + ' PNG frames written; to make the movie: ' + cmd); });
