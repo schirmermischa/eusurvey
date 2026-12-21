@@ -99,13 +99,13 @@ its header. In short:
 - Gaia DR4 image: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO; SPHEREx all-sky image: NASA/JPL-Caltech, CC BY 4.0;
   E(B-V): ESA/Planck, Planck Collaboration 2014, A&A 571, A11.
 - Sky map overlays: constellations, stars and the Milky Way from d3-celestial (Olaf Frohn, BSD 3-Clause); NGC/IC/Messier from
-  OpenNGC (Mattia Verga, CC BY-SA 4.0); planetary and galactic nebulae, Hickson groups and Arp galaxies from the Stellarium deep-sky
-  catalogue; PGC galaxies from SIMBAD (CDS); Euclid DR1 tiles from the ESA Euclid archive.
+  OpenNGC (Mattia Verga, CC BY-SA 4.0); planetary and galactic nebulae from OpenNGC and the Stellarium deep-sky catalogue;
+  Hickson groups and Arp galaxies from Stellarium; PGC galaxies from SIMBAD (CDS); Euclid DR1 tiles from the ESA Euclid archive.
 - Mission pointings and schedules: MAST (JWST, Hubble), HEASARC (XMM-Newton, Chandra, NuSTAR), ESASky (Herschel), IRSA (SPHEREx),
   STScI roman_notebooks (Roman, BSD 3-Clause); schedules from STScI, ESA, the CXC and the NuSTAR SOC.
 - Transients: Swift and Fermi GBM/LAT catalogues at HEASARC, GRBweb (IceCube), GraceDB and GWOSC (LIGO, Virgo, KAGRA).
 - Nearby objects and catalogues: galstreams (BSD 3-Clause), the Local Volume Database (CC0), NED; galaxy clusters from VizieR (CDS)
-  and HEASARC (SPT-SZ, SPT-ECS, PSZ2, ACT DR5, eRASS1, MCXC, redMaPPer, WHL) and Stellarium (Abell/ACO); standard stars from CALSPEC
+  and HEASARC (SPT-SZ, SPT-ECS, PSZ2, ACT DR5, eRASS1, MCXC, redMaPPer, WHL) and Stellarium and SIMBAD (Abell/ACO); standard stars from CALSPEC
   and the lists of Narayan et al., Suzuki & Fukugita and Cooke et al.
 
 Acknowledgements: this uses data and metadata from MAST at the Space Telescope Science Institute; data from HEASARC, a service of

@@ -434,7 +434,7 @@
   var ABOUT = [
     ['Constellations, stars, Milky Way', [['d3-celestial', 'https://github.com/ofrohn/d3-celestial'], ' (Olaf Frohn), BSD 3-Clause.']],
     ['NGC/IC/Messier', [['OpenNGC', 'https://github.com/mattiaverga/OpenNGC'], ' (Mattia Verga), ', ['CC BY-SA 4.0', CC_BYSA], '.']],
-    ['Nebulae, Hickson groups, Arp galaxies', ['The ', ['Stellarium', 'https://stellarium.org'], ' deep-sky catalogue (compiled from SIMBAD, NED and VizieR); PGC galaxies from ', ['SIMBAD', 'https://simbad.cds.unistra.fr'], ' (CDS).']],
+    ['Nebulae, Hickson groups, Arp galaxies', ['OpenNGC and the ', ['Stellarium', 'https://stellarium.org'], ' deep-sky catalogue (compiled from SIMBAD, NED and VizieR); PGC galaxies from ', ['SIMBAD', 'https://simbad.cds.unistra.fr'], ' (CDS).']],
     ['Euclid DR1 tiles', [['ESA Euclid archive', 'https://eas.esac.esa.int'], '.']],
     ['Gaia DR4 image', ['ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, ', ['CC BY-SA 4.0 IGO', CC_BYSA], '. Resampled to galactic plate carr\u00e9e and scaled; shared under the same licence.']],
     ['SPHEREx infrared image', ['NASA/JPL-Caltech, ', ['CC BY 4.0', CC_BY], '; ', ['NOIRLab', 'https://noirlab.edu/public/images/IR-SPHEREx-2025-10K/'], '. Scaled.']],
@@ -449,7 +449,7 @@
     ['Gravitational waves', [['GraceDB', 'https://gracedb.ligo.org'], ' and ', ['GWOSC', 'https://gwosc.org'], ' (LIGO, Virgo, KAGRA); GWTC-1 sky maps.']],
     ['Stellar streams', [['galstreams', 'https://github.com/cmateu/galstreams'], ' (Mateu 2023, MNRAS 520, 5225), BSD 3-Clause.']],
     ['Dwarf galaxies', [['Local Volume Database', 'https://github.com/apace7/local_volume_database'], ' (Pace 2025, OJAp 8, 142), CC0 1.0; names from ', ['NED', 'https://ned.ipac.caltech.edu'], '.']],
-    ['Galaxy clusters', ['Abell/ACO from Stellarium; SPT-SZ, SPT-ECS, PSZ2, ACT DR5, eRASS1, redMaPPer and WHL from ', VIZIER, ' (CDS); MCXC from ', HEASARC, '.']],
+    ['Galaxy clusters', ['Abell/ACO from Stellarium and SIMBAD; SPT-SZ, SPT-ECS, PSZ2, ACT DR5, eRASS1, redMaPPer and WHL from ', VIZIER, ' (CDS); MCXC from ', HEASARC, '.']],
     ['Standard stars', ['CALSPEC (Bohlin et al. 2014), Narayan et al. 2019, Suzuki & Fukugita 2018, Cooke et al.']],
     ['Euclid spacecraft icon', ['ESA/C. Carreau.']]
   ];
