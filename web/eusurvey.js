@@ -13,6 +13,7 @@
   'use strict';
   var D2R = Math.PI / 180, R2D = 180 / Math.PI;
   var CSS_ID = 'eusurvey-css';
+  var VERSION = '0.1.0';
   var NED_LOOKUP_URL = 'https://ned.ipac.caltech.edu/srs/ObjectLookup';
   function el(tag, cls, parent, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; }
   function centroid(pts) {                     // mean direction of [[ra, dec], ...] (degrees) -> [ra, dec]
@@ -289,6 +290,23 @@
     });
     pb.addEventListener('click', function (e) { e.stopPropagation(); var r = pb.getBoundingClientRect(), r0 = g.root.getBoundingClientRect(); pm.style.top = (r.bottom - r0.top + 2) + 'px'; pm.style.right = Math.max(4, r0.right - r.right) + 'px'; pm.style.display = pm.style.display === 'none' ? '' : 'none'; });
     g.root.addEventListener('pointerdown', function (e) { if (pm.style.display !== 'none' && !pm.contains(e.target) && e.target !== pb && !pb.contains(e.target)) pm.style.display = 'none'; });
+    // About: code licence and data credits (ABOUT), a panel under the header like the PDF menu; inside the page, so it works in frames, embedded and popped out
+    var ab = el('button', 'eus-dx eus-dabout', bx, 'i'); ab.type = 'button'; ab.title = 'About: licence, data credits and acknowledgements'; ab.setAttribute('aria-label', 'About'); ab.setAttribute('aria-expanded', 'false');
+    var ap = g.about = el('div', 'eus-about', g.root); ap.style.display = 'none'; ap.setAttribute('role', 'dialog'); ap.setAttribute('aria-label', 'About');
+    var aph = el('div', 'eus-abh', ap); el('b', '', aph, 'About'); var apx = el('button', 'eus-dx', aph, '\u2715'); apx.type = 'button'; apx.title = 'Close'; apx.setAttribute('aria-label', 'Close');
+    function aLink(p, t, u) { var a = el('a', '', p, t); a.href = u; a.target = '_blank'; a.rel = 'noopener'; return a; }
+    function aParts(p, parts) { parts.forEach(function (x) { if (typeof x === 'string') p.appendChild(document.createTextNode(x)); else aLink(p, x[0], x[1]); }); }
+    var ab0 = el('p', '', ap); aParts(ab0, ['Space survey viewer (eusurvey ' + VERSION + '), ', ['MIT licence', REPO + '/blob/main/LICENSE'], '. Source: ', ['github.com/schirmermischa/eusurvey', REPO], '.']);
+    el('div', 'eus-abs', ap, 'Data credits');
+    var adl = el('dl', 'eus-abl', ap); ABOUT.forEach(function (r) { el('dt', '', adl, r[0]); aParts(el('dd', '', adl), r[1]); });
+    el('div', 'eus-abs', ap, 'Acknowledgements'); el('p', '', ap, ABOUT_ACK);
+    aParts(el('p', 'eus-abf', ap), ['Data files keep their own licences. Details, references and changes: ', ['CREDITS.md', REPO + '/blob/main/web/data/CREDITS.md'], '.']);
+    function aboutShow(on) { ap.style.display = on ? '' : 'none'; ab.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { pm.style.display = 'none'; ap.scrollTop = 0; } }
+    ab.addEventListener('click', function (e) { e.stopPropagation(); aboutShow(ap.style.display === 'none'); });
+    apx.addEventListener('click', function () { aboutShow(false); ab.focus(); });
+    g.root.addEventListener('pointerdown', function (e) { if (ap.style.display !== 'none' && !ap.contains(e.target) && e.target !== ab) aboutShow(false); });
+    ap.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape') { aboutShow(false); ab.focus(); } });
+    ['wheel', 'dblclick'].forEach(function (ev) { ap.addEventListener(ev, function (e) { e.stopPropagation(); }); });
     bx.appendChild(xb);
     if (coarse) g.popBtn.style.display = 'none';
     g.popBtn.addEventListener('click', function () { if (g.win) self._globeDock(g); else self._globePop(g); });
@@ -409,6 +427,34 @@
   var BG = { gaia: { file: 'gaia_dr4.jpg', credit: 'Image: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho', lic: ['CC BY-SA 4.0 IGO', 'https://creativecommons.org/licenses/by-sa/4.0/'] },
     sphir: { file: 'spherex_ir.jpg', credit: 'Image: NASA/JPL-Caltech', lic: ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'] } };
   var EBV_CREDIT = { credit: 'Map: ESA/Planck, Planck Collaboration', lic: ['A&A 571, A11 (2014)', 'https://doi.org/10.1051/0004-6361/201323195'] };
+  // the About panel (button in the header): code licence and a short version of data/CREDITS.md, which has the details. Each entry: [what, parts];
+  // a part is text or [text, url]
+  var REPO = 'https://github.com/schirmermischa/eusurvey', CC_BYSA = 'https://creativecommons.org/licenses/by-sa/4.0/', CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
+  var MAST = ['MAST', 'https://mast.stsci.edu'], HEASARC = ['HEASARC', 'https://heasarc.gsfc.nasa.gov'], VIZIER = ['VizieR', 'https://vizier.cds.unistra.fr'];
+  var ABOUT = [
+    ['Constellations, stars, Milky Way', [['d3-celestial', 'https://github.com/ofrohn/d3-celestial'], ' (Olaf Frohn), BSD 3-Clause.']],
+    ['NGC/IC/Messier', [['OpenNGC', 'https://github.com/mattiaverga/OpenNGC'], ' (Mattia Verga), ', ['CC BY-SA 4.0', CC_BYSA], '.']],
+    ['Nebulae, Hickson groups, Arp galaxies', ['OpenNGC and the ', ['Stellarium', 'https://stellarium.org'], ' deep-sky catalogue (compiled from SIMBAD, NED and VizieR); PGC galaxies from ', ['SIMBAD', 'https://simbad.cds.unistra.fr'], ' (CDS).']],
+    ['Euclid DR1 tiles', [['ESA Euclid archive', 'https://eas.esac.esa.int'], '.']],
+    ['Gaia DR4 image', ['ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, ', ['CC BY-SA 4.0 IGO', CC_BYSA], '. Resampled to galactic plate carr\u00e9e and scaled; shared under the same licence.']],
+    ['SPHEREx infrared image', ['NASA/JPL-Caltech, ', ['CC BY 4.0', CC_BY], '; ', ['NOIRLab', 'https://noirlab.edu/public/images/IR-SPHEREx-2025-10K/'], '. Scaled.']],
+    ['E(B\u2212V) map', ['ESA/Planck, Planck Collaboration, ', ['A&A 571, A11 (2014)', 'https://doi.org/10.1051/0004-6361/201323195'], '. Averaged to a coarser raster.']],
+    ['JWST, Hubble', [MAST, ' at STScI; schedules from ', ['STScI', 'https://www.stsci.edu/jwst/science-execution/observing-schedules'], '.']],
+    ['XMM-Newton, Chandra, NuSTAR', [HEASARC, ' (NASA/GSFC); schedules from ESA, the ', ['CXC', 'https://cxc.harvard.edu/target_lists/stscheds/'], ' and the NuSTAR SOC (Caltech).']],
+    ['Herschel', [['ESASky', 'https://sky.esa.int'], ' (ESA).']],
+    ['SPHEREx exposures', [['IRSA', 'https://irsa.ipac.caltech.edu'], ' (NASA/IPAC).']],
+    ['Roman (planned)', ['STScI ', ['roman_notebooks', 'https://github.com/spacetelescope/roman_notebooks'], ', BSD 3-Clause.']],
+    ['Gamma-ray bursts', ['Swift and Fermi GBM/LAT tables at ', HEASARC, ' (GBM: von Kienlin et al. 2020 and earlier; positions: Connaughton et al. 2015; LAT: Ajello et al. 2019); ',
+      ['GRBweb', 'https://user-web.icecube.wisc.edu/~grbweb_public/'], ' (P. Coppin, IceCube).']],
+    ['Gravitational waves', [['GraceDB', 'https://gracedb.ligo.org'], ' and ', ['GWOSC', 'https://gwosc.org'], ' (LIGO, Virgo, KAGRA); GWTC-1 sky maps.']],
+    ['Stellar streams', [['galstreams', 'https://github.com/cmateu/galstreams'], ' (Mateu 2023, MNRAS 520, 5225), BSD 3-Clause.']],
+    ['Dwarf galaxies', [['Local Volume Database', 'https://github.com/apace7/local_volume_database'], ' (Pace 2025, OJAp 8, 142), CC0 1.0; names from ', ['NED', 'https://ned.ipac.caltech.edu'], '.']],
+    ['Galaxy clusters', ['Abell/ACO from Stellarium and SIMBAD; SPT-SZ, SPT-ECS, PSZ2, ACT DR5, eRASS1, redMaPPer and WHL from ', VIZIER, ' (CDS); MCXC from ', HEASARC, '.']],
+    ['Standard stars', ['CALSPEC (Bohlin et al. 2014), Narayan et al. 2019, Suzuki & Fukugita 2018, Cooke et al.']],
+    ['Euclid spacecraft icon', ['ESA/C. Carreau.']]
+  ];
+  var ABOUT_ACK = 'This uses data and metadata from MAST at the Space Telescope Science Institute; data from HEASARC, a service of the Astrophysics Science Division at NASA/GSFC; ' +
+    'data from GraceDB, a service of the LIGO Scientific Collaboration, the Virgo Collaboration and KAGRA; data from the NASA/IPAC Infrared Science Archive; the SIMBAD database and the VizieR catalogue access tool, CDS, Strasbourg.';
   var MAPS = ['gaia', 'sphir', 'ebv'];                                                     // the maps in the menu that exclude each other
   function bgUrl(self, k) { return self.opts[k] || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + BG[k].file; }
   function bgHiUrl(self, k) { return self.opts[k + 'Hi'] != null ? self.opts[k + 'Hi'] : bgUrl(self, k).replace(/(\.[a-z]+)$/i, '_8k$1'); }
@@ -1503,7 +1549,7 @@
   P._globeLayout = function (g) {
     var self = this, hd = g.root.firstChild, main = el('div', 'eus-main'), left = el('div', 'eus-left', main), ctl = el('div', 'eus-ctl', main), under = el('div', 'eus-under');
     Array.prototype.slice.call(g.root.children).forEach(function (c) {
-      if (c === hd) return;
+      if (c === hd || c === g.about) return;                                              // the About panel floats over everything
       if (c === g.body) left.appendChild(c); else if (c === g.rd || c === g.rsdTxt || c === g.misNowTxt) under.appendChild(c); else ctl.appendChild(c);
     });
     [g.viewRow, g.maps, g.sr, g.src, g.rsdTime].reverse().forEach(function (c) { if (c) ctl.insertBefore(c, ctl.firstChild); });       // global settings first, then the surveys
@@ -4844,6 +4890,10 @@
     '.eus-dlg a{color:#6cc4ff}' +
     '.eus-dprint{display:inline-flex;align-items:center;padding:0 5px!important}.eus-dprint svg{display:block}' +
     '.eus-prm{position:absolute;z-index:30;background:#0e141bf8;border:1px solid #ffffff40;border-radius:5px;box-shadow:0 6px 20px #000a;padding:4px;display:flex;flex-direction:column}' +
+    '.eus-dabout{font:italic 700 15px Georgia,serif!important;width:18px;height:18px;padding:0!important;margin:0 3px;border:1.4px solid currentColor!important;border-radius:50%;line-height:15px;text-align:center}' +
+    '.eus-about{position:absolute;z-index:30;right:6px;top:32px;width:min(430px,calc(100% - 12px));max-height:calc(100% - 44px);overflow:auto;box-sizing:border-box;background:#0e141bf8;border:1px solid #ffffff40;border-radius:6px;box-shadow:0 6px 24px #000a;padding:4px 12px 10px;font-size:12px;line-height:1.4;color:#d5dbe3;user-select:text;-webkit-user-select:text;overscroll-behavior:contain}' +
+    '.eus-about a{color:#6cc4ff}.eus-about p{margin:6px 0}.eus-abh{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-4px;background:#0e141b;padding:6px 0 4px;font-size:13px}' +
+    '.eus-abs{margin:10px 0 3px;color:#9fb0c3;font-size:11px;text-transform:uppercase;letter-spacing:.06em}.eus-abl{margin:0}.eus-abl dt{color:#e8eef5;font-weight:600;margin-top:5px}.eus-abl dd{margin:0 0 0 10px;color:#b9c3cf}.eus-abf{color:#9fb0c3;margin-top:10px}' +
     '.eus-prmi{background:none;border:0;color:#d5dbe3;text-align:left;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;border-radius:3px;white-space:nowrap}.eus-prmi:hover{background:#ffffff18;color:#fff}' +
     '.eus-mv{position:absolute;left:10px;top:30px;z-index:20;width:290px;background:#0e141bf2;border:1px solid #ffffff40;border-radius:6px;box-shadow:0 6px 24px #000a;padding:8px 10px;font-size:12.5px}' +
     '.eus-mvh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.eus-mvf{display:grid;grid-template-columns:1fr;gap:4px}' +
@@ -4866,5 +4916,5 @@
     });
   }
   if (document.readyState !== 'loading') autoInit(); else document.addEventListener('DOMContentLoaded', autoInit);
-  root.EuSurvey = { create: create, init: autoInit, version: '0.1.0' };
+  root.EuSurvey = { create: create, init: autoInit, version: VERSION };
 })(typeof window !== 'undefined' ? window : globalThis);

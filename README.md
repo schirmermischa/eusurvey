@@ -90,6 +90,29 @@ Pass `rsd: false` to leave the reference survey out.
 
 MIT
 
+## Acknowledgements and data credits
+
+The code is under the MIT licence; the data files keep their own licences. `web/data/CREDITS.md` lists every source with its
+credit line, licence, reference and the changes made, and the viewer shows a short version of it under the "i" (About) button in
+its header. In short:
+
+- Gaia DR4 image: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO; SPHEREx all-sky image: NASA/JPL-Caltech, CC BY 4.0;
+  E(B-V): ESA/Planck, Planck Collaboration 2014, A&A 571, A11.
+- Sky map overlays: constellations, stars and the Milky Way from d3-celestial (Olaf Frohn, BSD 3-Clause); NGC/IC/Messier from
+  OpenNGC (Mattia Verga, CC BY-SA 4.0); planetary and galactic nebulae from OpenNGC and the Stellarium deep-sky catalogue;
+  Hickson groups and Arp galaxies from Stellarium; PGC galaxies from SIMBAD (CDS); Euclid DR1 tiles from the ESA Euclid archive.
+- Mission pointings and schedules: MAST (JWST, Hubble), HEASARC (XMM-Newton, Chandra, NuSTAR), ESASky (Herschel), IRSA (SPHEREx),
+  STScI roman_notebooks (Roman, BSD 3-Clause); schedules from STScI, ESA, the CXC and the NuSTAR SOC.
+- Transients: Swift and Fermi GBM/LAT catalogues at HEASARC, GRBweb (IceCube), GraceDB and GWOSC (LIGO, Virgo, KAGRA).
+- Nearby objects and catalogues: galstreams (BSD 3-Clause), the Local Volume Database (CC0), NED; galaxy clusters from VizieR (CDS)
+  and HEASARC (SPT-SZ, SPT-ECS, PSZ2, ACT DR5, eRASS1, MCXC, redMaPPer, WHL) and Stellarium and SIMBAD (Abell/ACO); standard stars from CALSPEC
+  and the lists of Narayan et al., Suzuki & Fukugita and Cooke et al.
+
+Acknowledgements: this uses data and metadata from MAST at the Space Telescope Science Institute; data from HEASARC, a service of
+the Astrophysics Science Division at NASA/GSFC; data from GraceDB, a service of the LIGO Scientific Collaboration, the Virgo
+Collaboration and KAGRA; data from the NASA/IPAC Infrared Science Archive;
+the SIMBAD database and the VizieR catalogue access tool, CDS, Strasbourg.
+
 ## Gaia DR4 and SPHEREx backgrounds
 
 "Gaia" under Overlays puts the Gaia DR4 all-sky image behind the map, in place of the shaded Milky Way and

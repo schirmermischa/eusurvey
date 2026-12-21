@@ -107,9 +107,22 @@ Field Instrument (`eusurvey roman`) from the simulated survey pointings of the S
 Copyright (c) 2023, Space Telescope Science Institute, BSD 3-Clause License. Field names in the tooltips come from
 those tables. The tables themselves are not in this repository.
 
+## Sky map overlays (skymap.json; skyextra.json, groups "gal", "gc", "pn", "nb", "hcg", "arp")
+
+Constellation lines and names, stars, the Milky Way outline and the base deep-sky list in `skymap.json`: d3-celestial
+(Olaf Frohn, BSD 3-Clause; https://github.com/ofrohn/d3-celestial). Euclid DR1 tiles: ESA Euclid archive (tile table).
+
+NGC/IC/Messier objects with their common names: OpenNGC (Mattia Verga, CC BY-SA 4.0; https://github.com/mattiaverga/OpenNGC).
+Planetary nebulae and galactic nebulae (HII regions, emission and reflection nebulae, supernova remnants): OpenNGC and the
+Stellarium deep-sky catalogue (Stellarium project, https://stellarium.org; `nebulae/default/catalog.txt` in
+https://github.com/Stellarium/stellarium; compiled from SIMBAD, NED and VizieR). Hickson compact groups and Arp galaxies: the
+Stellarium catalogue alone. Abell/ACO clusters: the Stellarium catalogue and SIMBAD (positions and redshifts). PGC galaxies
+brighter than B or V = 15: SIMBAD (CDS, Strasbourg). Positions of d3-celestial objects are replaced by the
+OpenNGC or Stellarium ones where the object is in those catalogues.
+
 ## Galaxy clusters (skyextra.json, groups "cl" and "sz"; redmapper.json)
 
-Abell and ACO clusters (group "cl") from the Stellarium deep-sky catalogue (compiled from SIMBAD, NED and VizieR). SZ and X-ray
+Abell and ACO clusters (group "cl") from the Stellarium deep-sky catalogue (compiled from SIMBAD, NED and VizieR) and SIMBAD. SZ and X-ray
 clusters (group "sz", `eusurvey clusters`): SPT-SZ (Bleem et al. 2015, ApJS 216, 27), SPT-ECS (Bleem et al. 2020, ApJS 247, 25),
 PSZ2 (Planck Collaboration 2016, A&A 594, A27), ACT DR5 (Hilton et al. 2021, ApJS 253, 3) and eRASS1 (Bulbul et al. 2024, A&A 685,
 A106), from VizieR (CDS, Strasbourg); MCXC (Piffaretti et al. 2011, A&A 534, A109), with its alternative names and the MACS clusters
