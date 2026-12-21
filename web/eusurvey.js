@@ -3558,8 +3558,14 @@
       var oc = g.gbmCv || (g.gbmCv = document.createElement('canvas')), ow = Math.ceil(w / 2), oh = Math.ceil(h / 2); if (oc.width !== ow || oc.height !== oh) { oc.width = ow; oc.height = oh; }
       var c = oc.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, ow, oh); c.setTransform(0.5, 0, 0, 0.5, 0, 0); c.fillStyle = 'rgb(255,230,120)'; return c;
     }
+    var gau = mv && (!g.mvGrb || g.mvGrb.value === 'gauss');                                  // movie: a Gaussian profile (its option)
     function disk(q, rr, col, P2) {                                                          // the error circle shaded: brightest at the centre, fading out to the edge (PDF: flat)
       var a = mv ? 0.4 : 0.22, f;
+      if (gau && ctx.createRadialGradient) {                                                   // 2-D Gaussian, rr the 90 % radius (2.146 sigma), drawn out to 1.5 rr (3.2 sigma)
+        var R = 1.5 * rr, sg = rr / 2.146; f = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], R);
+        for (var k = 0; k <= 12; k++) { var r = R * k / 12; f.addColorStop(k / 12, rgba(col, k === 12 ? 0 : a * Math.exp(-r * r / (2 * sg * sg)))); }
+        ctx.fillStyle = f; ctx.beginPath(); ctx.arc(q[0], q[1], R, 0, 6.2832); ctx.fill(); if (!P2) { ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.2832); } return;
+      }
       if (ctx.createRadialGradient) { f = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rr); f.addColorStop(0, rgba(col, a)); f.addColorStop(0.5, rgba(col, a * 0.55)); f.addColorStop(1, rgba(col, a * 0.12)); }
       else f = rgba(col, a * 0.4);
       ctx.fillStyle = f; if (P2) ctx.fill(P2); else ctx.fill();
@@ -4586,6 +4592,8 @@
       var b = el('input', 'eus-cb', cr); b.type = 'checkbox'; b.checked = lsGet(key, on); b.style.setProperty('--c', GW_COL); el('span', 'eus-mvu', cr, lab);
       b.addEventListener('change', function () { lsSet(key, b.checked); }); return b; };
     g.mvC50 = cb2('eusurvey.mvc50', '50 %', true); g.mvC90 = cb2('eusurvey.mvc90', '90 %', false);
+    m.grb = sel(row('GRB shade', 'How the error circle of each GRB is shaded. Gaussian: brightest at the burst, the circle (90 %) at a tenth of that, fading out to 1.5 times its radius, ' +
+      'as the probability of the position falls off. Graded: the earlier look, a soft fill that ends at the circle'), [['gauss', 'Gaussian'], ['grad', 'Graded']], lsGet('eusurvey.mvgrb', 'gauss')); g.mvGrb = m.grb;
     var fr = row('GRB, GW', 'Each GRB and GW event appears at its date at full brightness for this many frames, then fades out over this many seconds of the movie. Fade 0: it stays one second'), u;
     g.trHold = el('input', 'eus-gfi eus-trwin', fr); el('span', 'eus-mvu', fr, 'frames, fade'); g.trFade = el('input', 'eus-gfi eus-trwin', fr); el('span', 'eus-mvu', fr, 's');
     [[g.trHold, 'eusurvey.trhold', 10, 0, 300, 1], [g.trFade, 'eusurvey.trfades', 1, 0, 60, 0.1]].forEach(function (c) {
@@ -4608,7 +4616,7 @@
     }
     m.infoF = info;
     [m.fps, m.hgt, m.br, m.fmt].forEach(function (i) { i.addEventListener('change', info); });
-    [['fps', 'mvfps'], ['hgt', 'mvh'], ['br', 'mvbr'], ['fmt', 'mvfmt'], ['gpu', 'mvgpu']].forEach(function (k) { m[k[0]].addEventListener('change', function () { lsSet('eusurvey.' + k[1], isNaN(+m[k[0]].value) ? m[k[0]].value : +m[k[0]].value); }); });
+    [['fps', 'mvfps'], ['hgt', 'mvh'], ['br', 'mvbr'], ['fmt', 'mvfmt'], ['gpu', 'mvgpu'], ['grb', 'mvgrb']].forEach(function (k) { m[k[0]].addEventListener('change', function () { lsSet('eusurvey.' + k[1], isNaN(+m[k[0]].value) ? m[k[0]].value : +m[k[0]].value); }); });
     m.date.addEventListener('change', function () { lsSet('eusurvey.mvdate', m.date.checked); });
     x.addEventListener('click', function () { if (g.mvRun) return; p.style.display = 'none'; });
     m.go.addEventListener('click', function () { self._mvRun(g); });
