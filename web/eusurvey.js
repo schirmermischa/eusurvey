@@ -432,6 +432,10 @@
   var REPO = 'https://github.com/schirmermischa/eusurvey', CC_BYSA = 'https://creativecommons.org/licenses/by-sa/4.0/', CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
   var MAST = ['MAST', 'https://mast.stsci.edu'], HEASARC = ['HEASARC', 'https://heasarc.gsfc.nasa.gov'], VIZIER = ['VizieR', 'https://vizier.cds.unistra.fr'];
   var ABOUT = [
+    ['Constellations, stars, Milky Way', [['d3-celestial', 'https://github.com/ofrohn/d3-celestial'], ' (Olaf Frohn), BSD 3-Clause.']],
+    ['NGC/IC/Messier', [['OpenNGC', 'https://github.com/mattiaverga/OpenNGC'], ' (Mattia Verga), ', ['CC BY-SA 4.0', CC_BYSA], '.']],
+    ['Nebulae, Hickson groups, Arp galaxies', ['The ', ['Stellarium', 'https://stellarium.org'], ' deep-sky catalogue (compiled from SIMBAD, NED and VizieR); PGC galaxies from ', ['SIMBAD', 'https://simbad.cds.unistra.fr'], ' (CDS).']],
+    ['Euclid DR1 tiles', [['ESA Euclid archive', 'https://eas.esac.esa.int'], '.']],
     ['Gaia DR4 image', ['ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, ', ['CC BY-SA 4.0 IGO', CC_BYSA], '. Resampled to galactic plate carr\u00e9e and scaled; shared under the same licence.']],
     ['SPHEREx infrared image', ['NASA/JPL-Caltech, ', ['CC BY 4.0', CC_BY], '; ', ['NOIRLab', 'https://noirlab.edu/public/images/IR-SPHEREx-2025-10K/'], '. Scaled.']],
     ['E(B\u2212V) map', ['ESA/Planck, Planck Collaboration, ', ['A&A 571, A11 (2014)', 'https://doi.org/10.1051/0004-6361/201323195'], '. Averaged to a coarser raster.']],
@@ -450,7 +454,7 @@
     ['Euclid spacecraft icon', ['ESA/C. Carreau.']]
   ];
   var ABOUT_ACK = 'This uses data and metadata from MAST at the Space Telescope Science Institute; data from HEASARC, a service of the Astrophysics Science Division at NASA/GSFC; ' +
-    'data from GraceDB, a service of the LIGO Scientific Collaboration, the Virgo Collaboration and KAGRA; data from the NASA/IPAC Infrared Science Archive; and the VizieR catalogue access tool, CDS, Strasbourg.';
+    'data from GraceDB, a service of the LIGO Scientific Collaboration, the Virgo Collaboration and KAGRA; data from the NASA/IPAC Infrared Science Archive; the SIMBAD database and the VizieR catalogue access tool, CDS, Strasbourg.';
   var MAPS = ['gaia', 'sphir', 'ebv'];                                                     // the maps in the menu that exclude each other
   function bgUrl(self, k) { return self.opts[k] || (self.opts.skymap || SKYMAP_URL).replace(/[^\/]*$/, '') + BG[k].file; }
   function bgHiUrl(self, k) { return self.opts[k + 'Hi'] != null ? self.opts[k + 'Hi'] : bgUrl(self, k).replace(/(\.[a-z]+)$/i, '_8k$1'); }

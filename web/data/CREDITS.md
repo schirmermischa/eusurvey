@@ -107,6 +107,18 @@ Field Instrument (`eusurvey roman`) from the simulated survey pointings of the S
 Copyright (c) 2023, Space Telescope Science Institute, BSD 3-Clause License. Field names in the tooltips come from
 those tables. The tables themselves are not in this repository.
 
+## Sky map overlays (skymap.json; skyextra.json, groups "gal", "gc", "pn", "nb", "hcg", "arp")
+
+Constellation lines and names, stars, the Milky Way outline and the base deep-sky list in `skymap.json`: d3-celestial
+(Olaf Frohn, BSD 3-Clause; https://github.com/ofrohn/d3-celestial). Euclid DR1 tiles: ESA Euclid archive (tile table).
+
+NGC/IC/Messier objects with their common names: OpenNGC (Mattia Verga, CC BY-SA 4.0; https://github.com/mattiaverga/OpenNGC).
+Planetary nebulae, galactic nebulae (HII regions, emission and reflection nebulae, supernova remnants), Hickson compact groups,
+Arp galaxies and the positions and redshifts of the Abell/ACO clusters: the Stellarium deep-sky catalogue (Stellarium project,
+https://stellarium.org; `nebulae/default/catalog.txt` in https://github.com/Stellarium/stellarium; compiled from SIMBAD, NED and
+VizieR). PGC galaxies brighter than B or V = 15: SIMBAD (CDS, Strasbourg). Positions of d3-celestial objects are replaced by the
+OpenNGC or Stellarium ones where the object is in those catalogues.
+
 ## Galaxy clusters (skyextra.json, groups "cl" and "sz"; redmapper.json)
 
 Abell and ACO clusters (group "cl") from the Stellarium deep-sky catalogue (compiled from SIMBAD, NED and VizieR). SZ and X-ray
