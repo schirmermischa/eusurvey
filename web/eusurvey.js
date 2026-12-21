@@ -3993,7 +3993,7 @@
       var ne = hd.not_executed || [0, 0]; R.skip = function (i) { return R.ft[i] >= ne[0] && R.ft[i] < ne[1]; };      // planned, but never executed: the same
       for (i = 0; i < R.fsv.length; i++) if (R.shut[d.f.otype[i]] || R.skip(i)) R.fsv[i] = none;
       // ice age: what started in that time is a survey of its own here, with its own box (off at first); it never counts as pointings
-      R.ice = -1; if (hd.ice_age) { R.ice = R.surveys.length; R.surveys.push('ICE'); }
+      R.ice = -1; if (hd.ice_age) { R.ice = R.surveys.length; R.surveys.push('ICE'); R.iceEnd = hd.ice_age[1]; }
       if (R.ice >= 0) for (i = 0; i < R.ft.length; i++) if (R.fsv[i] !== none && R.ft[i] >= hd.ice_age[0] && R.ft[i] < hd.ice_age[1]) R.fsv[i] = R.ice;
       for (i = 0; i < np; i++) R.psv[i] = R.fsv[d.p.field[i]];
       R.son = R.surveys.map(function (s) { return s !== 'NONE' && s !== 'ICE'; });                            // SOPS slots (NONE): no observations, never drawn and without a checkbox; the 'Euclid now' line still reports them
@@ -4131,14 +4131,32 @@
         oc2 = g.rsdCv2 || (g.rsdCv2 = document.createElement('canvas')); var W2 = Math.round(w * dk), H2 = Math.round(h * dk); if (oc2.width !== W2 || oc2.height !== H2) { oc2.width = W2; oc2.height = H2; }
         ctx = oc2.getContext('2d'); ctx.setTransform(dk, 0, 0, dk, 0, 0); ctx.clearRect(0, 0, w, h); ctx.lineJoin = ctx0.lineJoin;
       }
+      // a movie: where the ice age was observed again later, the later fields cover it fully (the ice age is cut out there); on the screen it stays on top.
+      // Later: started after the ice age, of a survey drawn (with the depth map: of any survey, as in the map), observed by the date
+      var iceCut = null, iceAt = null;
+      if (isMovie(g) && R.ice >= 0 && groups[R.ice * 2 + 1]) {
+        iceCut = []; for (j = 0; j < nf; j++) { var s2 = R.fsv[j]; if (R.ft[j] >= R.iceEnd && R.ft[j] <= t && s2 !== R.ice && s2 !== none && (dep || R.son[s2]) && seen(R.fg, j)) iceCut.push(j); }
+        if (iceCut.length) { iceAt = g.rsdCv3 || (g.rsdCv3 = document.createElement('canvas')); var W3 = Math.round(w * dk), H3 = Math.round(h * dk); if (iceAt.width !== W3 || iceAt.height !== H3) { iceAt.width = W3; iceAt.height = H3; } } else iceCut = null;
+      }
+      function cut(c) { c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.fillStyle = '#000'; c.beginPath(); iceCut.forEach(function (j) { quad(R.fg, j, c); }); c.fill(); c.globalCompositeOperation = 'source-over'; }
       keys.forEach(function (key, nk) {
-        var sv = key >> 1, done = key & 1, col = RSD_COLORS[R.surveys[sv]] || '#9aa4ae';
+        var sv = key >> 1, done = key & 1, col = RSD_COLORS[R.surveys[sv]] || '#9aa4ae', ctxS = ctx, cutHere = iceCut && done && sv === R.ice, ic;
+        if (cutHere) {                                                                          // the ice age: on a canvas of its own, without the later fields, then put on the others
+          ic = iceAt.getContext('2d'); ic.setTransform(dk, 0, 0, dk, 0, 0); ic.clearRect(0, 0, w, h); ic.lineJoin = ctx.lineJoin;
+          if (lyr && nk) {                                                                      // what is below it is replaced, but not where it was observed again
+            ic.fillStyle = '#000'; ic.beginPath(); groups[key].forEach(function (j) { quad(R.fg, j, ic); }); ic.fill(); cut(ic);
+            ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(iceAt, 0, 0, w, h); ctx.restore();
+            ic.clearRect(0, 0, w, h);
+          }
+          ctx = ic; nk = 0;                                                                     // nk 0: nothing to replace on its own canvas
+        }
         ctx.beginPath(); groups[key].forEach(function (j) { quad(R.fg, j, ctx); });
         if (lyr && nk && done) { ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
         if (done && !dep) { ctx.globalAlpha = (big ? 0.28 : 0.45) + (R.surveys[sv] === 'WIDE_SURVEY' ? 0 : big ? 0.1 : 0.2); ctx.fillStyle = col; ctx.fill(); }
         if (done && dep && sv === R.ice) { ctx.globalAlpha = big ? 0.3 : 0.45; ctx.fillStyle = col; ctx.fill(); }      // not in the depth map: a veil over it
         ctx.globalAlpha = done ? (dep ? (big ? 0.6 : 0) : big ? 0.9 : 0.5) : 0.35; ctx.strokeStyle = col; ctx.lineWidth = 1; if (big || !done) ctx.stroke(); ctx.globalAlpha = 1;
         if (g.hlx === 'rsd-sv-' + svKey(R.surveys[sv])) { ctx.strokeStyle = HL_LINE; if (done) { ctx.fillStyle = HL_FILL; ctx.fill(); } if (big || !done) { ctx.globalAlpha = done ? 1 : 0.6; ctx.stroke(); ctx.globalAlpha = 1; } }
+        if (cutHere) { cut(ctx); ctx = ctxS; ctx.drawImage(iceAt, 0, 0, w, h); }
       });
       if (oc2) { ctx = ctx0; ctx.drawImage(oc2, 0, 0, w, h); } else if (lyr) ctx.endLayer();
     }
