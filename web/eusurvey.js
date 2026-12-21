@@ -3559,13 +3559,34 @@
       var c = oc.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, ow, oh); c.setTransform(0.5, 0, 0, 0.5, 0, 0); c.fillStyle = 'rgb(255,230,120)'; return c;
     }
     var gau = mv && (!g.mvGrb || g.mvGrb.value === 'gauss');                                  // movie: a Gaussian profile (its option)
+    // a 2-D Gaussian: E = [semi-axes of the projected circle (px), angle], the circle at k sigma; drawn out to 3.2 sigma
+    function gauss(q, E, k, col, a) {
+      ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(E[2]); ctx.scale(Math.max(0.01, E[0] / k), Math.max(0.01, E[1] / k));
+      var R = 3.2, f = ctx.createRadialGradient(0, 0, 0, 0, 0, R); for (var i = 0; i <= 12; i++) { var r = R * i / 12; f.addColorStop(i / 12, rgba(col, i === 12 ? 0 : a * Math.exp(-r * r / 2))); }
+      ctx.fillStyle = f; ctx.beginPath(); ctx.arc(0, 0, R, 0, 6.2832); ctx.fill(); ctx.restore();
+    }
+    function ell(q, pts) {                                                                   // the projected circle as an ellipse around q: from the spread of its points (a circle: variance r^2 / 2)
+      var xx = 0, yy = 0, xy = 0, n = pts.length; pts.forEach(function (p) { var dx = p[0] - q[0], dy = p[1] - q[1]; xx += dx * dx; yy += dy * dy; xy += dx * dy; }); xx /= n; yy /= n; xy /= n;
+      var tr = (xx + yy) / 2, d = Math.sqrt(Math.max(0, (xx - yy) * (xx - yy) / 4 + xy * xy)); return [Math.sqrt(2 * (tr + d)), Math.sqrt(2 * Math.max(0, tr - d)), 0.5 * Math.atan2(2 * xy, xx - yy)];
+    }
+    function ellC(P) {                                                                       // an ellipse from the spread of points about their own centre
+      var mx = 0, my = 0, n = P.length; P.forEach(function (p) { mx += p[0]; my += p[1]; }); return ell([mx / n, my / n], P);
+    }
+    // a circle on the edge of the globe or across the seam of the all-sky map: the whole circle projected (behind the edge too: an ellipse), its Gaussian cut at the edge.
+    // All sky: the points taken around the burst's side of the seam, and again around the other side, each piece where it is on the map
+    function edgeGauss(x, q, ring) {
+      var all = [], j, gb = x.det === 'gbm', k = gb ? 1.515 : 2.146, col = gb ? '#ffe678' : DET[x.det].col, a = gb ? 0.3 : 0.4; for (j = 0; j < ring.length; j += 2) all.push(proj(ring[j], ring[j + 1]));
+      ctx.save(); PJ.limb(ctx); ctx.clip();
+      if (PJ.mode !== 'hammer') gauss(q, ellC(all), k, col, a);
+      else [0, q[3] > 0 ? -2 * Math.PI : 2 * Math.PI].forEach(function (sh) {
+        var c0 = q[3] + sh, P = all.map(function (p) { var d = p[3]; while (d - c0 > Math.PI) d -= 2 * Math.PI; while (d - c0 < -Math.PI) d += 2 * Math.PI; return PJ.ham(d, Math.asin(Math.max(-1, Math.min(1, p[4])))); });
+        gauss(PJ.ham(c0, Math.asin(Math.max(-1, Math.min(1, q[4])))), ellC(P), k, col, a);
+      });
+      ctx.restore();
+    }
     function disk(q, rr, col, P2) {                                                          // the error circle shaded: brightest at the centre, fading out to the edge (PDF: flat)
       var a = mv ? 0.4 : 0.22, f;
-      if (gau && ctx.createRadialGradient) {                                                   // 2-D Gaussian, rr the 90 % radius (2.146 sigma), drawn out to 1.5 rr (3.2 sigma)
-        var R = 1.5 * rr, sg = rr / 2.146; f = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], R);
-        for (var k = 0; k <= 12; k++) { var r = R * k / 12; f.addColorStop(k / 12, rgba(col, k === 12 ? 0 : a * Math.exp(-r * r / (2 * sg * sg)))); }
-        ctx.fillStyle = f; ctx.beginPath(); ctx.arc(q[0], q[1], R, 0, 6.2832); ctx.fill(); if (!P2) { ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.2832); } return;
-      }
+      if (gau && ctx.createRadialGradient) { gauss(q, P2 ? ell(q, P2.pts) : [rr, rr, 0], 2.146, col, a); if (!P2) { ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.2832); } return; }   // rr: the 90 % radius
       if (ctx.createRadialGradient) { f = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rr); f.addColorStop(0, rgba(col, a)); f.addColorStop(0.5, rgba(col, a * 0.55)); f.addColorStop(1, rgba(col, a * 0.12)); }
       else f = rgba(col, a * 0.4);
       ctx.fillStyle = f; if (P2) ctx.fill(P2); else ctx.fill();
@@ -3583,11 +3604,12 @@
         x.pk = vk; x.pp = pts;
       }
       P2 = path2d();
-      if (pts) { P2.moveTo(pts[0][0], pts[0][1]); for (j = 1; j < pts.length; j++) P2.lineTo(pts[j][0], pts[j][1]); P2.closePath(); }
-      else ringPath(P2, ring, proj, w, true);                                                // on the edge of the globe or across the seam: in pieces, the outline only
+      if (pts) { P2.moveTo(pts[0][0], pts[0][1]); for (j = 1; j < pts.length; j++) P2.lineTo(pts[j][0], pts[j][1]); P2.closePath(); P2.pts = pts; }
+      else { ringPath(P2, ring, proj, w, true); if (gau && ctx.createRadialGradient && (x.det !== 'gbm' || !fill1)) edgeGauss(x, q, ring); }   // on the edge of the globe or across the seam: the outline in pieces; the movie: its Gaussian, cut at the edge
       if (x.det === 'gbm') {                                                                 // like the GW regions: a pale yellow area, the outline fainter
         if (pts) {
-          if (!fill1) { ctx.fillStyle = GBM_FILL(mv ? 0.24 : 0.08); ctx.fill(P2); }          // the movie: each by its own fade
+          if (!fill1 && gau && ctx.createRadialGradient) gauss(q, ell(q, pts), 1.515, '#ffe678', 0.3);   // the movie, Gaussian: the circle (stat. and syst.) as the 68 % radius
+          else if (!fill1) { ctx.fillStyle = GBM_FILL(mv ? 0.24 : 0.08); ctx.fill(P2); }   // the movie: each by its own fade
           else if (ctx.vec) { GF.addPath(P2); nG++; }                                        // PDF: one vector area
           else { if (!ox) ox = gbmLayer(); ox.beginPath(); ox.moveTo(pts[0][0], pts[0][1]); for (j = 1; j < pts.length; j++) ox.lineTo(pts[j][0], pts[j][1]); ox.fill(); nG++; }   // one by one: one big path is much slower   // screen: opaque, then laid on faintly
         }
