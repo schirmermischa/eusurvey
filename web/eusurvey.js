@@ -3266,7 +3266,7 @@
      ['gw', 'GW', GW_COL, 'Gravitational-wave events (LIGO / Virgo / KAGRA, significant). Thin line: the source is inside with 90 % probability; thick line: with 50 %, the most likely part']].forEach(function (L) {
       var lb = el('label', 'eus-gp', row), cb = el('input', 'eus-cb', lb); cb.type = 'checkbox'; cb.dataset.layer = 'tr-' + L[0]; cb.style.setProperty('--c', L[2]);
       el('span', '', lb, L[1]); lb.title = L[3]; g.trLab[L[0]] = lb; g.trCb = g.trCb || {}; g.trCb[L[0]] = cb;
-      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { if (L[0] === 'gw' && g.trOn.gw) self._gwLatest(g); self._globeDraw(); }); g.gwRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; el2.style.display = g.trOn.grb ? '' : 'none'; g.trDetBox.style.display = g.trOn.grb ? '' : 'none'; if (cb.checked && L[0] === 'grb') { Object.keys(g.trDetOn).forEach(function (k) { if (g.trDetOn[k]) self._trDetLoad(g, k); }); self._trLoad(g).then(function () { self._trNote(g, true); }); }
+      cb.addEventListener('change', function () { g.trOn[L[0]] = cb.checked; if (cb.checked) self._trLoad(g).then(function () { if (L[0] === 'gw' && g.trOn.gw) self._gwLatest(g); self._globeDraw(); }); g.gwRow.style.display = g.gwTerrRow.style.display = g.trOn.gw ? '' : 'none'; wl.style.display = g.trOn.grb ? '' : 'none'; el2.style.display = g.trOn.grb ? '' : 'none'; g.trDetBox.style.display = g.trOn.grb ? '' : 'none'; if (cb.checked && L[0] === 'grb') { Object.keys(g.trDetOn).forEach(function (k) { if (g.trDetOn[k]) self._trDetLoad(g, k); }); self._trLoad(g).then(function () { self._trNote(g, true); }); }
         if (!cb.checked && L[0] === 'grb') g.trNote.style.display = 'none'; self._globeDraw(); });
     });
     var wl = el('label', 'eus-gsr1 eus-trw', g.sub); wl.style.display = 'none'; el('span', '', wl, 'Euclid × GRB within'); g.trWin = el('input', 'eus-gfi eus-trwin', wl); g.trWin.type = 'number'; g.trWin.min = 1; g.trWin.max = 365;
@@ -3296,6 +3296,16 @@
       if (E && E.c90 && E.c90.length && !g.lock) self._gwGoTo(g, E);
       self._globeDraw();
     });
+    var tr = g.gwTerrRow = el('label', 'eus-gsr1 eus-trw', g.sub); tr.style.display = 'none'; el('span', '', tr, 'GW: hide if noise >');
+    tr.title = 'Hide the events that the alert classified as most likely terrestrial noise: above this probability (%). 100: show all. ' +
+      'Events confirmed in the GWTC catalogue are always shown (its analysis supersedes the alert\'s quick classification); events without a classification are hidden unless the limit is 100';
+    g.gwTerr = el('input', 'eus-gfi eus-trwin', tr); g.gwTerr.type = 'number'; g.gwTerr.min = 0; g.gwTerr.max = 100; g.gwTerr.step = 1; g.gwTerr.value = lsGet('eusurvey.gwterr', 50); el('span', '', tr, '%');
+    g.gwTerrN = el('small', 'eus-gwn', tr, '');
+    ['keydown', 'keyup', 'keypress'].forEach(function (ev) { g.gwTerr.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+    g.gwTerr.addEventListener('change', function () {
+      var v = Math.max(0, Math.min(100, Math.round(+g.gwTerr.value))); if (!isFinite(v)) v = 50; g.gwTerr.value = v; lsSet('eusurvey.gwterr', v);
+      self._gwTerrSet(g); g.gwKey = null; self._gwFill(g); self._globeDraw();
+    });
     function keepGw() { var y = g.gwYear.value, v = g.gwSel.value; return function () { g.gwYear.value = y; g.gwSel.value = ''; self._gwFill(g); g.gwSel.value = v; }; }
     this._liveMenu(g, g.gwYear, keepGw); this._liveMenu(g, g.gwSel, keepGw);
     g.trNote = el('div', 'eus-trnote', g.body); g.trNote.style.display = 'none';
@@ -3309,12 +3319,12 @@
       var G = a[0], W = a[1], C = G.cols, ix = {}; C.forEach(function (c, i) { ix[c] = i; });
       var grb = G.rows.map(function (r) { return { det: 'swift', name: r[ix.name], t: mjdMs(r[ix.t]), ra: r[ix.ra], dec: r[ix.dec], err: r[ix.err], rad: r[ix.err], src: r[ix.src], z: r[ix.z], sid: r[ix.sid], c: vec(r[ix.ra], r[ix.dec]) }; });
       var gw = W.events.map(function (e) { e.tm = mjdMs(e.t); ['c90', 'c50'].forEach(function (k) { if (e[k]) e[k] = e[k].map(ringFine); }); return e; });
-      g.tr = { grbAll: grb, grb: grb, gw: gw, updG: G.updated, updW: W.updated, cosmo: W.cosmology, byName: {} };
+      g.tr = { grbAll: grb, grb: grb, gwAll: gw, gw: gw, updG: G.updated, updW: W.updated, cosmo: W.cosmology, byName: {} };
       grb.forEach(function (x) { g.tr.byName[x.name] = x; }); self._trErrSet(g);
       var by = {}; grb.forEach(function (x) { (by[x.src] = by[x.src] || []).push(x.err); });                    // typical errors (10 to 90 %), from the data
       self._trDetTxt(g, 'swift', ['BAT', 'XRT', 'UVOT'].filter(function (k) { return by[k]; }).map(function (k) { return k + ' ' + spanTxt(by[k]); }).join(', ') + ' (90 %)');
       gw.forEach(function (e) { e.yr = new Date(e.tm).toISOString().slice(0, 4); });
-      self._gwFill(g);
+      self._gwTerrSet(g); self._gwFill(g);
       [['grb', G.updated], ['gw', W.updated]].forEach(function (L) {
         var lb = g.trLab[L[0]], age = (Date.now() - Date.parse(L[1].replace('Z', ':00Z'))) / 86400000;
         lb.title = lb.title.replace(/ · data as of.*$/, '') + ' · data as of ' + L[1].replace('T', ' ') + (age > 14 ? ' (not updated for ' + Math.floor(age) + ' days)' : ''); lb.classList.toggle('eus-stale', age > 14);
@@ -3391,6 +3401,14 @@
     if (on.swift) add(g.tr.grb); Object.keys(g.trX || {}).forEach(function (k) { if (on[k] && g.trX[k].all) add(g.trX[k].all); }); return L; };
   function isMovie(g) { return !!(g.ro && g.ro.fps); }
   function movieWin(self, g) { var F = self._trFade(g); return F ? F.all : (g.ro.speed || 1) * 864e5; }   // ms an event stays in a movie frame (no fading set: one second of the movie)                                  // a frame of the movie: only the events of its own time (the GW menus do not count)
+  // the GW events shown: those whose chance of being terrestrial noise (the alert's classification) is at most g.gwTerr %; GWTC events always; unclassified ones only at 100 %
+  function gwKeep(e, cut) { if (cut >= 100 || e.gwtc) return true; var c = e.cls; return !!c && (c.Terrestrial || 0) * 100 <= cut + 1e-9; }
+  P._gwTerrSet = function (g) {
+    if (!g.tr) return; var cut = g.gwTerr ? +g.gwTerr.value : 50; if (!isFinite(cut)) cut = 50;
+    g.tr.gw = g.tr.gwAll.filter(function (e) { return gwKeep(e, cut); });
+    if (g.gwSel && g.gwSel.value && !g.tr.gw.some(function (e) { return e.id === g.gwSel.value; })) g.gwSel.value = '';
+    if (g.gwTerrN) { var n = g.tr.gwAll.length - g.tr.gw.length; g.gwTerrN.textContent = n ? n + ' of ' + g.tr.gwAll.length + ' hidden' : ''; }
+  };
   P._trGws = function (g) {
     if (!g.tr || !g.trOn.gw) return [];
     var S = this._trSpan(g);
@@ -3834,6 +3852,19 @@
     });
     return names.join(' + ') + ' · planned coverage, outer envelope (STScI simulated pointings)';
   };
+  // the movie's speed, typed: '2 weeks', '10 d', '1.5 years/s', '30 min', a number alone: days -> days per second; null: not understood
+  var SPD_U = [[/^(m|min|mins|minute|minutes)$/, 1 / 1440], [/^(h|hr|hrs|hour|hours)$/, 1 / 24], [/^(d|day|days)$/, 1], [/^(w|wk|wks|week|weeks)$/, 7], [/^(mo|mon|month|months)$/, 30.4375], [/^(y|yr|yrs|year|years|a)$/, 365.25]];
+  function spdDays(t) {
+    t = String(t || '').trim().toLowerCase().replace(/\s*(\/\s*s(ec(ond)?)?|per\s+s(ec(ond)?)?)$/, ''); var m = t.match(/^(\d*\.?\d+(?:e[+-]?\d+)?)?\s*([a-z]*)$/); if (!m || (!m[1] && !m[2])) return null;
+    var n = m[1] ? +m[1] : 1, f = m[2] ? null : 1; if (m[2]) SPD_U.forEach(function (u) { if (u[0].test(m[2])) f = u[1]; }); if (f == null || !(n > 0)) return null;
+    var d = n * f; return d >= 1 / 86400 && d <= 365.25 * 1000 ? d : null;
+  }
+  function spdTxt(d) {                                                                      // days per second -> '1 month/s', '10 days/s'
+    for (var i = 0; i < SPEEDS.length; i++) if (Math.abs(SPEEDS[i][1] - d) < 1e-9 * d) return SPEEDS[i][0] + '/s';
+    var U = [['year', 365.25], ['month', 30.4375], ['week', 7], ['day', 1], ['hour', 1 / 24], ['minute', 1 / 1440], ['second', 1 / 86400]];
+    for (i = 0; i < U.length; i++) { var v = d / U[i][1]; if (v >= 1 && Math.abs(v - Math.round(v * 100) / 100) < 1e-9 * v) { v = Math.round(v * 100) / 100; return v + ' ' + U[i][0] + (v === 1 ? '' : 's') + '/s'; } }
+    return +d.toPrecision(4) + ' days/s';
+  }
   var SPEEDS = [['1 hour', 1 / 24], ['6 hours', 0.25], ['1 day', 1], ['1 week', 7], ['1 month', 30.4375], ['3 months', 91.3125], ['1 year', 365.25], ['3 years', 1095.75]];      // of the animation: days per second
   P._rsdUI = function (g) {
     var self = this, row0 = g.rsdRow = el('div', 'eus-gpar eus-rsd', g.root), row; g.root.insertBefore(row0, g.leg);
@@ -4530,7 +4561,12 @@
     m.from = day(row('From'), false, 'First frame: a year (1999: from 1 January), a month (2004-02: from the 1st) or a day');
     var tr0 = row('Until'); m.to = day(tr0, true, 'Last frame: a year (2026: to 31 December), a month (2012-07: to the 31st), a day, or now');
     var nb = el('button', 'eus-gqb', tr0, 'Now'); nb.type = 'button'; nb.title = 'Until today'; nb.addEventListener('click', function (e) { e.preventDefault(); m.to.value = todayIso(); m.to.classList.remove('eus-gbad'); info(); });
-    m.spd = sel(row('Speed', 'Time that passes per second of the movie'), SPEEDS.map(function (v) { return [v[1], v[0] + '/s']; }), g.rsdSpd.value);
+    var sr = row('Speed', 'Time that passes per second of the movie: pick one, or type a number and a unit, e.g. 2 weeks, 10 d, 1.5 years, 30 min, 4 h (per second; a number alone: days)');
+    m.spd = el('input', 'eus-gfi eus-rsdd', sr); m.spd.type = 'text'; m.spd.autocomplete = 'off'; m.spd.spellcheck = false; m.spd.style.flex = '1';
+    var dl = el('datalist', '', sr); dl.id = 'eus-mvspd-' + Math.random().toString(36).slice(2); SPEEDS.forEach(function (v) { el('option', '', dl).value = v[0] + '/s'; }); m.spd.setAttribute('list', dl.id);
+    ['keydown', 'keyup', 'keypress'].forEach(function (ev) { m.spd.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') m.spd.blur(); }); });
+    m.spd.addEventListener('input', function () { if (spdDays(m.spd.value)) info(); });
+    m.spd.addEventListener('change', function () { var v = spdDays(m.spd.value); m.spd.classList.toggle('eus-gbad', !v); if (v) m.spd.value = spdTxt(v); info(); });
     m.fps = sel(row('Frames', 'Frames per second'), MV_FPS.map(function (v) { return [v, v + ' per s']; }), lsGet('eusurvey.mvfps', 30));
     var rr = row('Rotate', 'Turn the view at a steady speed: degrees per second of the movie (360: one full turn a second; 0: no turning). Positive: the view centre moves east, to larger right ascension ' +
       '(longitude in the ecliptic and galactic frames), so the sky drifts to the right, as the stars do over a night seen facing south; negative: the other way. Globe and Front + back: the globe spins about its pole, ' +
@@ -4563,15 +4599,15 @@
     m.bar = el('div', 'eus-mvbar', p); m.bar.appendChild(el('i')); m.bar.style.display = 'none';
     function info() {
       var R = g.rsd, w = g.cv.clientWidth, h = g.cv.clientHeight; if (!R || !h) return; var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2);
-      var t0 = Date.parse(smartDay(m.from.value, false) + 'T00:00:00Z'), t1 = Date.parse(smartDay(m.to.value, true) + 'T23:59:59Z'), sp = +m.spd.value, fps = +m.fps.value;
-      var n = isFinite(t0) && isFinite(t1) && t1 > t0 ? Math.floor((t1 - t0) / 864e5 / sp * fps) + 1 : 0, s = n / fps;
+      var t0 = Date.parse(smartDay(m.from.value, false) + 'T00:00:00Z'), t1 = Date.parse(smartDay(m.to.value, true) + 'T23:59:59Z'), sp = spdDays(m.spd.value), fps = +m.fps.value;
+      var n = sp && isFinite(t0) && isFinite(t1) && t1 > t0 ? Math.floor((t1 - t0) / 864e5 / sp * fps) + 1 : 0, s = n / fps;
       var rot = +m.rot.value || 0, tr = Math.abs(rot) * s;
       m.info.textContent = (n ? smartDay(m.from.value, false) + ' to ' + smartDay(m.to.value, true) + ' (UTC) \u00b7 ' : 'From / Until: a year, a month (2004-02) or a day \u00b7 ') + W + ' \u00d7 ' + H + ' px \u00b7 ' + n + ' frames \u00b7 ' + (s >= 90 ? (s / 60).toFixed(1) + ' min' : s.toFixed(1) + ' s') + (rot ? ' \u00b7 turns ' + (tr >= 720 ? (tr / 360).toFixed(1) + ' times' : Math.round(tr) + '\u00b0') : '') + (m.fmt.value === 'png' ? '' : ' \u00b7 about ' + Math.max(1, Math.round(s * m.br.value / 8)) + ' MB');
       m.go.disabled = !n || n > 100000;
       ['br'].forEach(function (k) { m[k].parentNode.style.display = m.fmt.value === 'png' ? 'none' : ''; });
     }
     m.infoF = info;
-    [m.spd, m.fps, m.hgt, m.br, m.fmt].forEach(function (i) { i.addEventListener('change', info); });
+    [m.fps, m.hgt, m.br, m.fmt].forEach(function (i) { i.addEventListener('change', info); });
     [['fps', 'mvfps'], ['hgt', 'mvh'], ['br', 'mvbr'], ['fmt', 'mvfmt'], ['gpu', 'mvgpu']].forEach(function (k) { m[k[0]].addEventListener('change', function () { lsSet('eusurvey.' + k[1], isNaN(+m[k[0]].value) ? m[k[0]].value : +m[k[0]].value); }); });
     m.date.addEventListener('change', function () { lsSet('eusurvey.mvdate', m.date.checked); });
     x.addEventListener('click', function () { if (g.mvRun) return; p.style.display = 'none'; });
@@ -4581,12 +4617,12 @@
   };
   P._mvOpen = function (g) {
     var m = g.mvc, R = g.rsd; if (!R) return; if (g.mv.style.display !== 'none' && !g.mvRun) { g.mv.style.display = 'none'; return; }
-    m.from.value = g.rsdFrom.value; m.to.value = todayIso(); [m.from, m.to].forEach(function (d) { d.classList.remove('eus-gbad'); }); m.spd.value = g.rsdSpd.value; m.msg.textContent = '';
+    m.from.value = g.rsdFrom.value; m.to.value = todayIso(); [m.from, m.to].forEach(function (d) { d.classList.remove('eus-gbad'); }); m.spd.value = spdTxt(+g.rsdSpd.value); m.spd.classList.remove('eus-gbad'); m.msg.textContent = '';
     g.mv.style.display = ''; m.infoF();
   };
   P._mvRun = function (g) {
     var self = this, m = g.mvc, R = g.rsd, w = g.cv.clientWidth, h = g.cv.clientHeight; if (!R || g.mvRun || !h) return;
-    var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2), k = H / h, fps = +m.fps.value, sp = +m.spd.value, fmt = m.fmt.value, bps = +m.br.value * 1e6, wantDate = m.date.checked;
+    var H = +m.hgt.value, W = 2 * Math.round(w * H / h / 2), k = H / h, fps = +m.fps.value, sp = spdDays(m.spd.value), fmt = m.fmt.value, bps = +m.br.value * 1e6, wantDate = m.date.checked;
     var d0 = smartDay(m.from.value, false), d1 = smartDay(m.to.value, true); if (!d0 || !d1) return;
     var t0 = (Date.parse(d0 + 'T00:00:00Z') - R.t0) / 1000, t1 = (Date.parse(d1 + 'T23:59:59Z') - R.t0) / 1000, dt = sp * DAY / fps, N = Math.floor((t1 - t0) / dt) + 1;
     if (!(N > 0)) return;
@@ -4748,7 +4784,7 @@
     '.eus-gov{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px}.eus-gov .eus-gmh{grid-column:1/-1}.eus-gsrc{display:block}.eus-gtog{column-gap:12px}.eus-gsrc .eus-gtog{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:3px 10px;margin-top:3px}' +
     '.eus-gsr1 .eus-lm{flex:1 1 0;min-width:0;max-width:220px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eus-gsr1 .eus-lm.eus-gwy{flex:0 0 auto}.eus-gsr1 .eus-gwy~.eus-lm:not(.eus-gwy){max-width:none}.eus-lml{position:relative;margin:3px 0 4px}.eus-lmo{padding:3px 8px;color:#d0d6dd;font-size:11px;cursor:pointer}.eus-lmo:hover{background:#28dcff22}.eus-lml .eus-lmo.eus-on{background:#28dcff33;color:#ffe08c}.eus-lmg{padding:4px 8px 2px;font-size:10px;color:#8fa3b8}' +
     '.eus-gsrc{position:relative}.eus-lock{position:absolute;top:0;right:2px;background:none;border:0;padding:1px 3px;color:#6b7785;cursor:pointer;line-height:0}.eus-lock:hover{color:#d0d6dd}.eus-lock.eus-on{color:#ffe08c}' +
-    '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsr1>span.eus-gwl{min-width:0!important}.eus-gsr1 select.eus-gwy{flex:0 0 auto}.eus-gsr1 select.eus-gwy+select{max-width:none}.eus-gsrc input.eus-gfi,.eus-misf input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
+    '.eus-gsr1{display:flex;align-items:center;gap:6px;margin-top:5px}.eus-gwn{color:#9fb0c3;white-space:nowrap}.eus-gsr1 select{flex:1;min-width:0;max-width:220px}.eus-gsr1>span:first-child{flex:0 0 auto;min-width:84px;color:#8fa3b8}.eus-gsr1>span.eus-gwl{min-width:0!important}.eus-gsr1 select.eus-gwy{flex:0 0 auto}.eus-gsr1 select.eus-gwy+select{max-width:none}.eus-gsrc input.eus-gfi,.eus-misf input.eus-gfi{background:#0b1118;border:1px solid #ffffff30;border-radius:4px;color:#e8eef5;font:11px sans-serif;padding:2px 4px}' +
     '.eus-gcln{font-size:11px;color:#9aa7b8;margin:2px 0 0 90px}.eus-gfr{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:4px 6px;margin-top:4px}.eus-gfn{color:#8fa3b8}.eus-gfp{grid-column:2;display:flex;align-items:center;gap:4px}.eus-gfp>span:first-child{min-width:32px}.eus-gfu{white-space:nowrap}.eus-gfp .eus-gdesel{margin-left:auto}.eus-gfr input.eus-gbad{border-color:#ff6b6b}' +
     '.eus-gdesel{background:none;border:1px solid #ffffff30;border-radius:3px;color:#b9c0c9;font-size:11px;padding:0 6px;cursor:pointer}' +
     '.eus-gdesel:hover{border-color:#ffffff70;color:#fff}' +
