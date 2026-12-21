@@ -291,7 +291,7 @@
     pb.addEventListener('click', function (e) { e.stopPropagation(); var r = pb.getBoundingClientRect(), r0 = g.root.getBoundingClientRect(); pm.style.top = (r.bottom - r0.top + 2) + 'px'; pm.style.right = Math.max(4, r0.right - r.right) + 'px'; pm.style.display = pm.style.display === 'none' ? '' : 'none'; });
     g.root.addEventListener('pointerdown', function (e) { if (pm.style.display !== 'none' && !pm.contains(e.target) && e.target !== pb && !pb.contains(e.target)) pm.style.display = 'none'; });
     // About: code licence and data credits (ABOUT), a panel under the header like the PDF menu; inside the page, so it works in frames, embedded and popped out
-    var ab = el('button', 'eus-dx eus-dabout', bx, 'i'); ab.type = 'button'; ab.title = 'About: licence, data credits and acknowledgements'; ab.setAttribute('aria-label', 'About'); ab.setAttribute('aria-expanded', 'false');
+    var ab = el('button', 'eus-dx eus-dabout', bx, 'About'); ab.type = 'button'; ab.title = 'About: licence, data credits and acknowledgements'; ab.setAttribute('aria-expanded', 'false');
     var ap = g.about = el('div', 'eus-about', g.root); ap.style.display = 'none'; ap.setAttribute('role', 'dialog'); ap.setAttribute('aria-label', 'About');
     var aph = el('div', 'eus-abh', ap); el('b', '', aph, 'About'); var apx = el('button', 'eus-dx', aph, '\u2715'); apx.type = 'button'; apx.title = 'Close'; apx.setAttribute('aria-label', 'Close');
     function aLink(p, t, u) { var a = el('a', '', p, t); a.href = u; a.target = '_blank'; a.rel = 'noopener'; return a; }
@@ -4890,7 +4890,7 @@
     '.eus-dlg a{color:#6cc4ff}' +
     '.eus-dprint{display:inline-flex;align-items:center;padding:0 5px!important}.eus-dprint svg{display:block}' +
     '.eus-prm{position:absolute;z-index:30;background:#0e141bf8;border:1px solid #ffffff40;border-radius:5px;box-shadow:0 6px 20px #000a;padding:4px;display:flex;flex-direction:column}' +
-    '.eus-dabout{font:italic 700 15px Georgia,serif!important;width:18px;height:18px;padding:0!important;margin:0 3px;border:1.4px solid currentColor!important;border-radius:50%;line-height:15px;text-align:center}' +
+    '.eus-dabout{font:13px system-ui,sans-serif!important;margin:0 2px;line-height:1}' +
     '.eus-about{position:absolute;z-index:30;right:6px;top:32px;width:min(430px,calc(100% - 12px));max-height:calc(100% - 44px);overflow:auto;box-sizing:border-box;background:#0e141bf8;border:1px solid #ffffff40;border-radius:6px;box-shadow:0 6px 24px #000a;padding:4px 12px 10px;font-size:12px;line-height:1.4;color:#d5dbe3;user-select:text;-webkit-user-select:text;overscroll-behavior:contain}' +
     '.eus-about a{color:#6cc4ff}.eus-about p{margin:6px 0}.eus-abh{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-4px;background:#0e141b;padding:6px 0 4px;font-size:13px}' +
     '.eus-abs{margin:10px 0 3px;color:#9fb0c3;font-size:11px;text-transform:uppercase;letter-spacing:.06em}.eus-abl{margin:0}.eus-abl dt{color:#e8eef5;font-weight:600;margin-top:5px}.eus-abl dd{margin:0 0 0 10px;color:#b9c3cf}.eus-abf{color:#9fb0c3;margin-top:10px}' +

@@ -93,7 +93,7 @@ MIT
 ## Acknowledgements and data credits
 
 The code is under the MIT licence; the data files keep their own licences. `web/data/CREDITS.md` lists every source with its
-credit line, licence, reference and the changes made, and the viewer shows a short version of it under the "i" (About) button in
+credit line, licence, reference and the changes made, and the viewer shows a short version of it under the "About" button in
 its header. In short:
 
 - Gaia DR4 image: ESA/Gaia/DPAC, Sandro Moreira, Andre Moitinho, CC BY-SA 4.0 IGO; SPHEREx all-sky image: NASA/JPL-Caltech, CC BY 4.0;
