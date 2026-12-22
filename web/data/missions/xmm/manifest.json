@@ -216,8 +216,8 @@
  },
  "schedule": {
   "file": "schedule.json",
-  "hash": "9b842b07699b",
-  "n": 36,
+  "hash": "0b9bc00d5c10",
+  "n": 37,
   "end": 61416.62225,
   "end_iso": "2027-01-11 14:56",
   "source": "https://xmm-tools.cosmos.esa.int/external/xmm_sched/short_term_schedule.php"
