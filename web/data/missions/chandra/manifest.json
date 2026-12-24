@@ -231,10 +231,10 @@
  },
  "schedule": {
   "file": "schedule.json",
-  "hash": "0f0723e01a3e",
-  "n": 150,
-  "end": 61402.15027,
-  "end_iso": "2026-12-28 03:36",
+  "hash": "5a25302c53b9",
+  "n": 240,
+  "end": 61416.05699,
+  "end_iso": "2027-01-11 01:22",
   "source": "https://cxc.harvard.edu/target_lists/stscheds/index.html"
  },
  "outlines": [
