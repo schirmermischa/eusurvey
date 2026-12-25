@@ -2,7 +2,7 @@
  "mission": "chandra",
  "name": "Chandra",
  "color": "#b48cff",
- "updated": "2026-12-15T20:36Z",
+ "updated": "2026-12-25T14:18Z",
  "sources": [
   "HEASARC chanmaster, https://heasarc.gsfc.nasa.gov",
   "Chandra Data Archive, https://cda.cfa.harvard.edu (outlines)"
@@ -203,31 +203,30 @@
   },
   {
    "file": "2026.json",
-   "n": 1426,
+   "n": 1447,
    "t0": 61041.04914,
-   "t1": 61402.0,
-   "hash": "016d50f218cb"
+   "t1": 61405.94328,
+   "hash": "b4ad08244391"
   },
   {
    "file": "2027.json",
-   "n": 634,
-   "t0": 61406.0,
+   "n": 670,
+   "t0": 61406.0948,
    "t1": 61759.0,
-   "hash": "1648368c1a77"
+   "hash": "7a7efc8098a1"
   },
   {
    "file": "planned.json",
-   "n": 432,
+   "n": 431,
    "planned": true,
-   "hash": "b5030f8418c1"
+   "hash": "828e35f87788"
   }
  ],
  "fields": [],
- "note": "no roll-angle info",
  "pis": {
   "file": "pis.json",
-  "hash": "354b67472f72",
-  "n": 1253
+  "hash": "b747ee582ee9",
+  "n": 1254
  },
  "schedule": {
   "file": "schedule.json",
@@ -265,6 +264,8 @@
   "outlines-2023.json",
   "outlines-2024.json",
   "outlines-2025.json",
-  "outlines-2026.json"
- ]
+  "outlines-2026.json",
+  "outlines-2027.json"
+ ],
+ "note": "no roll-angle info"
 }

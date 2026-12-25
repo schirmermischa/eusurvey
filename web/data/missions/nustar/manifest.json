@@ -2,7 +2,7 @@
  "mission": "nustar",
  "name": "NuSTAR",
  "color": "#7ee081",
- "updated": "2026-12-16T22:56Z",
+ "updated": "2026-12-25T14:18Z",
  "sources": [
   "HEASARC numaster, https://heasarc.gsfc.nasa.gov"
  ],
@@ -111,10 +111,10 @@
   },
   {
    "file": "2026.json",
-   "n": 421,
+   "n": 434,
    "t0": 61041.6119,
-   "t1": 61379.8827,
-   "hash": "8cc46a7393c5"
+   "t1": 61395.6848,
+   "hash": "3da520447717"
   },
   {
    "file": "planned.json",
@@ -126,8 +126,8 @@
  "fields": [],
  "pis": {
   "file": "pis.json",
-  "hash": "313d05ba351e",
-  "n": 564
+  "hash": "6fdda589be99",
+  "n": 572
  },
  "schedule": {
   "file": "schedule.json",

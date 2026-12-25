@@ -2,7 +2,7 @@
  "mission": "xmm",
  "name": "XMM-Newton",
  "color": "#ff6b6b",
- "updated": "2026-12-15T19:09Z",
+ "updated": "2026-12-25T14:17Z",
  "sources": [
   "HEASARC xmmmaster, https://heasarc.gsfc.nasa.gov",
   "XMM-Newton Science Archive, https://nxsa.esac.esa.int (outlines)"
