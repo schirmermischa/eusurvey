@@ -264,10 +264,10 @@
  },
  "schedule": {
   "file": "schedule.json",
-  "hash": "ed152dda80f8",
-  "n": 566,
-  "end": 61408.9491,
-  "end_iso": "2027-01-03 22:46",
+  "hash": "ece6d4fa0167",
+  "n": 655,
+  "end": 61415.94285,
+  "end_iso": "2027-01-10 22:37",
   "source": "https://www.stsci.edu/ftp/observing/weekly_timeline/"
  }
 }
