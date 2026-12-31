@@ -131,10 +131,10 @@
  },
  "schedule": {
   "file": "schedule.json",
-  "hash": "fa14e9f87a67",
-  "n": 12,
-  "end": 61404.35417,
-  "end_iso": "2026-12-30 08:30",
+  "hash": "9ee357136a3d",
+  "n": 24,
+  "end": 61411.13194,
+  "end_iso": "2027-01-06 03:09",
   "source": "https://nustarsoc.caltech.edu/NuSTAR_Public/NuSTAROperationSite/Schedule.php"
  }
 }
