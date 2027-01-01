@@ -2,7 +2,7 @@
  "mission": "chandra",
  "name": "Chandra",
  "color": "#b48cff",
- "updated": "2026-12-25T14:18Z",
+ "updated": "2027-01-01T15:14Z",
  "sources": [
   "HEASARC chanmaster, https://heasarc.gsfc.nasa.gov",
   "Chandra Data Archive, https://cda.cfa.harvard.edu (outlines)"
@@ -206,20 +206,20 @@
    "n": 1447,
    "t0": 61041.04914,
    "t1": 61405.94328,
-   "hash": "b4ad08244391"
+   "hash": "da24eb352663"
   },
   {
    "file": "2027.json",
-   "n": 670,
+   "n": 669,
    "t0": 61406.0948,
    "t1": 61759.0,
-   "hash": "7a7efc8098a1"
+   "hash": "f528aac3bce8"
   },
   {
    "file": "planned.json",
-   "n": 431,
+   "n": 432,
    "planned": true,
-   "hash": "828e35f87788"
+   "hash": "2d9c3f45df25"
   }
  ],
  "fields": [],

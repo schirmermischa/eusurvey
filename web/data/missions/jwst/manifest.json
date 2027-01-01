@@ -2,7 +2,7 @@
  "mission": "jwst",
  "name": "JWST",
  "color": "#f2b84b",
- "updated": "2026-12-25T14:03Z",
+ "updated": "2027-01-01T15:10Z",
  "sources": [
   "MAST CAOM, https://mast.stsci.edu (calibration level 3: executed; -1: planned)",
   "STScI weekly observing schedules, https://www.stsci.edu/jwst/science-execution/observing-schedules"
@@ -416,24 +416,24 @@
   },
   {
    "file": "2026-12.json",
-   "n": 94,
+   "n": 181,
    "t0": 61375.27093,
-   "t1": 61394.9749,
-   "hash": "671158024948"
+   "t1": 61405.54572,
+   "hash": "13da95ea96aa"
   },
   {
    "file": "planned.json",
-   "n": 2998,
+   "n": 2939,
    "planned": true,
-   "hash": "ff8e6100aebd"
+   "hash": "f9a4a82300eb"
   }
  ],
  "schedule": {
   "file": "schedule.json",
-  "hash": "63ce476715b7",
-  "n": 432,
-  "end": 61409.13053,
-  "end_iso": "2027-01-04 03:07"
+  "hash": "a24b0238fbc9",
+  "n": 503,
+  "end": 61416.10139,
+  "end_iso": "2027-01-11 02:26"
  },
  "fields": [
   {
@@ -608,7 +608,7 @@
  ],
  "pis": {
   "file": "pis.json",
-  "hash": "419179152ef1",
-  "n": 1007
+  "hash": "be5a2a7037cb",
+  "n": 1011
  }
 }

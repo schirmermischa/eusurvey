@@ -2,7 +2,7 @@
  "mission": "hst",
  "name": "HST",
  "color": "#6fa8ff",
- "updated": "2026-12-25T14:19Z",
+ "updated": "2027-01-01T15:14Z",
  "sources": [
   "MAST CAOM, https://mast.stsci.edu (HST, calibration level 3, science); thinned per proposal, instrument and position"
  ],
@@ -244,10 +244,17 @@
   },
   {
    "file": "2026.json",
-   "n": 2896,
+   "n": 2936,
    "t0": 61041.00107,
-   "t1": 61398.95871,
-   "hash": "4f0dc2182623"
+   "t1": 61405.94115,
+   "hash": "ba6b2c2d34c5"
+  },
+  {
+   "file": "2027.json",
+   "n": 1,
+   "t0": 61406.01211,
+   "t1": 61406.01211,
+   "hash": "facef3dd32f8"
   },
   {
    "file": "planned.json",
@@ -259,8 +266,8 @@
  "fields": [],
  "pis": {
   "file": "pis.json",
-  "hash": "c7884d00e144",
-  "n": 3756
+  "hash": "8edcbb5dd098",
+  "n": 3757
  },
  "schedule": {
   "file": "schedule.json",
